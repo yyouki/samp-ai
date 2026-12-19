@@ -13,6 +13,7 @@ Dokumen ini adalah memori teknis permanen di repository. Baca sebelum mengubah a
 - src/adapters/postgres-adapter-task-queue.ts — PostgreSQL queue asinkron dan transactional.
 - src/adapters/postgres-adapter-operation-ledger.ts — durable intent/result ledger untuk action non-idempotent.
 - migrations/0001_adapter_task_queue.sql dan 0002_adapter_operation_ledger.sql — schema PostgreSQL.
+- test/postgres-live-integration.test.ts — integration tests PostgreSQL live dan gateway.
 - src/adapters/adapter-runtime-state-persistence.ts — snapshot file lokal untuk registry dan digest credential.
 - src/protocol/http-adapter-gateway.ts — endpoint adapter.
 - adapters/pawn/samp_ai_adapter.pwn — reference filterscript.
@@ -51,4 +52,4 @@ Release berisi dist, source/config Pawn, schema, docs, dua file AMX, build-info,
 
 Queue lokal tetap in-memory secara default, dengan opsi snapshot file untuk satu proses. PostgresAdapterTaskQueue menyediakan queue asinkron berbasis transaksi PostgreSQL untuk task dan concurrent worker. PostgresAdapterOperationLedger menyimpan intent dan hasil action non-idempotent serta menolak eksekusi ulang otomatis lintas sesi worker; outcome yang tidak diketahui tetap memerlukan pemeriksaan manual. Metadata registry adapter dan digest bearer credential masih memakai file lokal opsional; hasil pemulihan adapter ditandai stale dan wajib handshake ulang. Database registry/credential, revision/approval/audit storage, backend host lengkap, dashboard, signed approval service, dan installer masih belum tersedia.
 
-Langkah berikut: jalankan live integration test PostgreSQL; pindahkan registry/credential/revision/approval/audit ke storage produksi; lanjutkan backend host/admin UI dan mapping catalog, batch, revision, undo/restore.
+Live PostgreSQL integration suite sudah ditambahkan ke CI menggunakan PostgreSQL 16 dan migration yang sama dengan deployment. Setelah hasil CI diverifikasi, langkah berikutnya adalah memindahkan registry/credential/revision/approval/audit ke storage transaksional, lalu melanjutkan backend host/admin UI dan mapping catalog, batch, revision, undo/restore.

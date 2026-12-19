@@ -98,6 +98,8 @@ Queue tidak pernah otomatis mengirim ulang action non-idempotent dengan outcome 
 
 AdapterTaskQueue dan file persistence yang ada tetap berguna untuk development satu proses. Jangan arahkan beberapa proses ke snapshot JSON yang sama.
 
-## Status validasi
+## Validasi
 
-Unit test menggunakan fake PostgreSQL pool terkontrol untuk memeriksa transaksi queue dan operation ledger, idempotency, locking queue limit, SQL claim SKIP LOCKED, penyimpanan digest lease, transisi worker session, replay hasil, validasi lease, dan rollback. Live integration test terhadap server PostgreSQL sungguhan tetap merupakan langkah validasi deployment terpisah.
+Unit test menggunakan fake PostgreSQL pool terkontrol untuk memeriksa transaksi queue dan operation ledger, idempotency, locking queue limit, SQL claim SKIP LOCKED, penyimpanan digest lease, transisi worker session, replay hasil, validasi lease, dan rollback.
+
+Job GitHub Actions terpisah menjalankan PostgreSQL 16 dengan migration repository serta driver `node-postgres` yang sebenarnya. Integration suite membuat schema sementara terisolasi untuk setiap kasus dan mencakup migration, idempotency, advisory lock untuk queue limit, concurrent claim, pemulihan lease, transisi operation ledger, serta urutan HTTP gateway begin/complete/result. Jalankan secara lokal dengan `TEST_DATABASE_URL=postgresql://user:password@localhost:5432/database npm run test:postgres`. Perintah `npm test` biasa melewati live cases kecuali `TEST_DATABASE_URL` dikonfigurasi.
