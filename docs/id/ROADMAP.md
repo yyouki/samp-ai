@@ -38,7 +38,7 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Credential PostgreSQL dengan penyimpanan digest saja, revokasi, dan rotasi atomik.
 - [x] Verifikasi tes live registry/credential pada CI PR #8.
 - [x] PostgreSQL storage untuk mapping revision immutable, approval request/decision, receipt eksternal, dan audit event.
-- [ ] Verifikasi migration 0004 serta live integration test mapping/approval/audit pada CI PR #9.
+- [x] Verifikasi migration 0004 serta live integration test mapping/approval/audit pada CI PR #9 (15/15 tes PostgreSQL live lulus pada run #50517701819).
 - [ ] Bounded object queue dan native-world directive.
 
 ## Fase 4 — Mapping MVP

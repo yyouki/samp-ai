@@ -59,7 +59,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Implement PostgreSQL bearer credential storage with digest-only persistence, revocation, and transactional token rotation.
 - [x] Verify the shared registry/credential live integration tests on the PR #8 CI run.
 - [x] Add PostgreSQL storage for immutable mapping revisions, scoped approval requests/decisions, external receipt persistence, and tool audit events.
-- [ ] Verify migration 0004 and mapping/approval/audit live integration tests on the PR #9 CI run.
+- [x] Verify migration 0004 and mapping/approval/audit live integration tests on the PR #9 CI run (15/15 PostgreSQL live tests passed on run #50517701819).
 - [x] Add a Pawn reference filterscript for authenticated hello, task polling, heartbeat, result submission, player-state reads, global object creation, session-bound per-player previews, and interactive preview editing (runtime compilation/live validation remains open).
 - [ ] Compile and connect the Pawn reference adapter to a real SA-MP/open.mp server with the documented HTTPS/JSON dependencies.
 - [x] Report server/runtime metadata and the six implemented Pawn capabilities in the handshake.
