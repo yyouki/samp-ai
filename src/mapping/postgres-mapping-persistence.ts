@@ -643,7 +643,9 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
       receipt.toolId !== request.tool_id ||
       receipt.draftHash.toLowerCase() !== String(request.draft_hash).trim().toLowerCase() ||
       receipt.serverInstanceId !== request.server_instance_id ||
-      receipt.projectId !== request.project_id
+      receipt.projectId !== request.project_id ||
+      (receipt.approvalRequestId !== undefined && receipt.approvalRequestId !== request.approval_request_id) ||
+      (receipt.revisionId !== undefined && receipt.revisionId !== request.revision_id)
     ) {
       throw new SampAiError(
         "Approval receipt does not match the requested tool, immutable revision hash, server, and project.",
