@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { SampAiError } from "../core/errors.js";
-import type { AutonomyMode, AutonomyPolicy } from "./execution-context-factory.js";
-import type { AutonomyPolicyResolver } from "./execution-context-factory.js";
+import type { AutonomyMode } from "../shared/contracts.js";
+import type { AutonomyPolicy, AutonomyPolicyResolver } from "./execution-context-factory.js";
 import type { PostgresClientLike, PostgresPoolLike } from "../adapters/postgres-adapter-task-queue.js";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
