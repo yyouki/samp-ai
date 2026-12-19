@@ -583,9 +583,18 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
   ): Promise<StoredMappingApprovalRequest> {
     assertUuid(approvalRequestId, "approvalRequestId");
     assertText(rejectedBy, "rejectedBy");
-    if (typeof reason !== "string" || reason.trim().length === 0 || reason.length > 2048) {
-      throw new SampAiError("Approval rejection reason must be at most 2048 characters.", "APPROVAL_REJECTION_INVALID");
+    if (
+      typeof reason !== "string" ||
+      reason.trim().length === 0 ||
+      reason.length > 2048 ||
+      Array.from(reason).some((character) => {
+        const code = character.charCodeAt(0);
+        return (code < 32 && code !== 9 && code !== 10) || code === 127;
+      })
+    ) {
+      throw new SampAiError("Approval rejection reason must contain 1-2048 characters without invalid control characters.", "APPROVAL_REJECTION_INVALID");
     }
+    const normalizedReason = reason.trim();
 
     return withTransaction(this.pool, async (client) => {
       const selected = await client.query(
@@ -597,7 +606,7 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
         throw new SampAiError("Approval request was not found.", "APPROVAL_REQUEST_NOT_FOUND");
       }
       if (existing.status === "rejected") {
-        if (existing.resolved_by === rejectedBy && existing.rejection_reason === reason) {
+        if (existing.resolved_by === rejectedBy && existing.rejection_reason === normalizedReason) {
           return mapApprovalRequestRow(existing);
         }
         throw new SampAiError("A rejected request cannot be overwritten with another decision.", "APPROVAL_REQUEST_STATE_CONFLICT");
@@ -610,7 +619,7 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
         "UPDATE samp_ai_mapping_approval_requests SET status = 'rejected', " +
           "resolved_at = clock_timestamp(), resolved_by = $2, rejection_reason = $3 " +
         "WHERE approval_request_id = $1::uuid AND status = 'pending' RETURNING *",
-        [approvalRequestId, rejectedBy, reason]
+        [approvalRequestId, rejectedBy, normalizedReason]
       );
       const row = updated.rows[0] as ApprovalRequestRow | undefined;
       if (!row) {
