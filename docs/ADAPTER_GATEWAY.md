@@ -37,7 +37,7 @@ The JSON payload follows [the adapter handshake schema](../schemas/protocol/adap
 
 ## Task lifecycle
 
-The initial task implementation is in-memory:
+The task queue is in-memory by default. A single-process local deployment can inject FileAdapterTaskQueuePersistence for atomic file-backed task snapshots. The lifecycle is:
 
 1. Trusted core code registers an `AdapterActionDefinition` in `AdapterActionRegistry`. It declares a stable action ID, payload/result JSON schemas, required capabilities, risk, effect, idempotency, and compensation.
 2. Trusted orchestration code validates user permissions, draft approval, and autonomy before calling `AdapterTaskQueue.enqueue()`.
@@ -101,9 +101,9 @@ The in-memory bearer authenticator stores only SHA-256 digests of configured tok
 
 ## Current limitations
 
-This stage provides adapter registration/liveness plus an in-memory typed task queue. It does not yet provide:
+This stage provides adapter registration/liveness plus a typed task queue that is in-memory by default and can optionally persist local snapshots. It does not yet provide:
 - a compiled and live-tested Pawn adapter; an initial reference filterscript exists for player-state reads, global object creation, and session-bound per-player previews, but it has not been validated against a real SA-MP/open.mp server and plugin combination;
-- a durable queue, database-backed leases, or durable idempotency ledger;
+- a transactional database queue, cross-process database-backed leases, or durable adapter-side operation deduplication;
 - a player/admin authentication endpoint;
 - a public/admin endpoint for enqueueing tasks;
 - a full action dispatcher for all planned mapping/TextDraw/world operations;
