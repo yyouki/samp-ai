@@ -13,6 +13,7 @@
 | Preview editor | [Orkestrasi editor](MAPPING_PREVIEW_EDITOR.md) | [Preview Editor](../MAPPING_PREVIEW_EDITOR.md) |
 | Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
 | Penyimpanan task queue | [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) | [Task Queue Storage](../TASK_QUEUE_STORAGE.md) |
+| PostgreSQL queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) | [PostgreSQL Task Queue](../POSTGRESQL_TASK_QUEUE.md) |
 | Penyimpanan state adapter | [Registry dan Credential](ADAPTER_STATE_STORAGE.md) | [Adapter State Storage](../ADAPTER_STATE_STORAGE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
 | Handoff teknis | [Project Context](PROJECT_CONTEXT.md) | [Project Context](../PROJECT_CONTEXT.md) |

@@ -24,6 +24,7 @@ Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host,
 - [Build dan GitHub Release](RELEASING.md)
 - [Preview Editor](MAPPING_PREVIEW_EDITOR.md)
 - [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md)
+- [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md)
 - [Penyimpanan Registry Adapter dan Credential](ADAPTER_STATE_STORAGE.md)
 - [Roadmap](ROADMAP.md)
 - [Project Context](PROJECT_CONTEXT.md)

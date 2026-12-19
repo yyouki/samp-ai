@@ -9,7 +9,9 @@ Dokumen ini adalah memori teknis permanen di repository. Baca sebelum mengubah a
 - URL: https://github.com/yyouki/samp-ai
 - Branch: main; TypeScript ESM; Node.js 22+.
 - src/adapters/adapter-action-registry.ts — action/schema.
-- src/adapters/adapter-task-queue.ts — queue/lease/idempotency.
+- src/adapters/adapter-task-queue.ts — queue lokal sinkron/lease/idempotency.
+- src/adapters/postgres-adapter-task-queue.ts — PostgreSQL queue asinkron dan transactional.
+- migrations/0001_adapter_task_queue.sql — schema dan index PostgreSQL queue.
 - src/adapters/adapter-runtime-state-persistence.ts — snapshot file lokal untuk registry dan digest credential.
 - src/protocol/http-adapter-gateway.ts — endpoint adapter.
 - adapters/pawn/samp_ai_adapter.pwn — reference filterscript.
@@ -46,6 +48,6 @@ Release berisi dist, source/config Pawn, schema, docs, dua file AMX, build-info,
 
 ## Keterbatasan dan langkah berikutnya
 
-Queue tetap in-memory secara default, dengan opsi snapshot file lokal untuk satu proses. Metadata registry adapter dan digest bearer credential juga dapat disimpan ke file terpisah; adapter hasil pemulihan ditandai stale dan wajib handshake ulang. Ini bukan database multi-instance. Revision store dan preview state masih in-memory. Belum ada backend host lengkap, dashboard, production auth, database transaksional, signed approval service, atau installer.
+Queue lokal tetap in-memory secara default, dengan opsi snapshot file untuk satu proses. PostgresAdapterTaskQueue menyediakan queue asinkron berbasis transaksi PostgreSQL untuk task dan concurrent worker. Metadata registry adapter dan digest bearer credential masih memakai file lokal opsional; hasil pemulihan adapter ditandai stale dan wajib handshake ulang. Belum ada worker-side operation deduplication, database registry/credential, revision/approval/audit storage, backend host lengkap, dashboard, signed approval service, atau installer.
 
-Langkah berikut: pastikan Pawn compile hijau dan live-test; buat backend host/admin UI; ganti storage dengan database; tambah signed approvals/audit/object inventory; lanjutkan catalog, batch, revision, undo/restore.
+Langkah berikut: jalankan live integration test PostgreSQL; implementasikan durable worker-side operation deduplication; pindahkan registry/credential/revision/approval/audit ke storage produksi; lanjutkan backend host/admin UI dan mapping catalog, batch, revision, undo/restore.

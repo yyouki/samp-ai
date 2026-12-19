@@ -34,7 +34,8 @@ npm run build
 | `src/protocol/http-adapter-gateway.ts` | Registration, heartbeat, task claim/renew/result, adapter inspection, and disconnect routes |
 | `src/adapters/adapter-action-registry.ts` | Allowlist and schemas for typed server-side actions |
 | `src/adapters/adapter-task-queue-persistence.ts` | Persistence port and atomic single-process file snapshot backend |
-| `src/adapters/adapter-task-queue.ts` | Typed task queue with leases, idempotency, retry policy, and optional persistence |
+| `src/adapters/adapter-task-queue.ts` | Synchronous typed task queue with leases, idempotency, retry policy, and optional local-file persistence |
+| `src/adapters/postgres-adapter-task-queue.ts` | Asynchronous PostgreSQL queue with transactional enqueue, SKIP LOCKED claims, lease validation, and result completion |
 | `src/adapters/bearer-adapter-authenticator.ts` | Hashed bearer authenticator with optional digest persistence |
 | `src/adapters/adapter-runtime-state-persistence.ts` | Atomic local-file persistence for adapter metadata and bearer-token digests |
 | `src/adapters/adapter-registry.ts` | Stores authenticated adapter identities, advertised capabilities, and heartbeat expiry |
@@ -63,6 +64,10 @@ See [HTTP Adapter Gateway](ADAPTER_GATEWAY.md) for the route contract and produc
 The adapter registry accepts a validated hello only when the server instance and adapter name match identity supplied by trusted transport authentication. It replaces stale capabilities on reconnect and exposes the union of capabilities for a server instance.
 
 The registry does not implement credential authentication itself. The HTTP gateway authenticates the adapter first and passes the trusted identity into `registerHello`. Registry metadata can optionally use `FileAdapterRegistryPersistence`; the authenticator can optionally use `FileBearerAdapterCredentialPersistence`, which persists digests rather than plaintext tokens. These synchronous file backends are single-process only. Restored registrations are marked stale and must complete a new hello handshake. `ExecutionContextFactory` similarly resolves user permissions and autonomy from trusted backend services and can attach a server-verified approval receipt.
+
+## PostgreSQL task queue
+
+`PostgresAdapterTaskQueue` is the optional asynchronous backend for multi-process deployments. It uses a transaction-scoped advisory lock for per-adapter enqueue limits, a database unique constraint for idempotency, and `FOR UPDATE SKIP LOCKED` for concurrent task claims. Only SHA-256 digests of lease tokens are stored. It persists task queue state only; it does not persist adapter registry metadata, credentials, mapping revisions, approval records, audit events, or worker-side operation ledgers. The host supplies and owns a PostgreSQL connection pool, and must apply `migrations/0001_adapter_task_queue.sql` first. See [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md).
 
 ## Execution context
 
@@ -127,6 +132,6 @@ The included in-memory conversation store is for tests and local development onl
 - Tool handlers must honor their `AbortSignal`. A timeout stops awaiting the result but cannot forcibly stop JavaScript code that ignores cancellation.
 - A non-read tool (draft, mutate, delete, publish, execute) is blocked unless an audit sink is configured. Production deployments need a durable append-only audit implementation. If the final success event cannot be persisted after a tool ran, the executor returns `AUDIT_PERSISTENCE_FAILED`; callers must check the operation state before retrying.
 - The OpenAI provider uses the Responses API. Configure it with a server-side API key and model name; do not expose credentials to game clients.
-- Durable conversation storage, a transactional multi-instance task/adapter store, centralized credential management, production Pawn runtime validation, and dashboard are not implemented in this phase. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
+- Durable conversation storage, transactional adapter registry/credential storage, durable worker-side operation deduplication, mapping revision/approval/audit storage, production Pawn runtime validation, and dashboard are not implemented in this phase. The optional PostgreSQL backend persists tasks only. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
 
 This is an implementation scaffold, not a production-ready server integration.

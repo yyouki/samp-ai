@@ -13,6 +13,7 @@
 | Preview editing | [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
+| PostgreSQL task queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) |
 | Adapter state storage | [Adapter Registry and Credential Storage](ADAPTER_STATE_STORAGE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
