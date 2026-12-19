@@ -62,7 +62,7 @@ Idempotency key dipulihkan bersama task. Penggunaan ulang key dengan action dan 
 - **State terpisah:** registrasi adapter, bearer credential, conversation, mapping revision, approval, dan mock runtime tidak disimpan backend ini.
 - **Tidak menjamin exactly-once worker:** side effect game bisa terjadi sebelum hasilnya tersimpan. Karena itu task non-idempotent yang masih leased tidak pernah dikirim ulang otomatis setelah restart.
 
-Untuk operasi multi-proses atau multi-server, implementasikan store berbasis database dengan transaksi enqueue/claim/renew lease/complete result serta unique constraint untuk idempotency. Kontrak storage asinkron mungkin lebih tepat saat menggunakan database remote atau service storage Rust; port persistence queue saat ini bersifat sinkron dan lokal.
+Untuk dispatch task multi-proses atau multi-server, gunakan `PostgresAdapterTaskQueue` asinkron opsional dengan migration dan perilaku transaksi yang dijelaskan di [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md). Backend ini terpisah dari class file sinkron pada halaman ini. Worker-side operation deduplication serta penyimpanan registry adapter, credential, revision, approval, dan audit tetap menjadi kebutuhan terpisah.
 
 ## Pruning
 

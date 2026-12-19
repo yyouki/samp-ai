@@ -62,7 +62,7 @@ A task's idempotency key is restored with it. Reusing the same key and identical
 - **Separate state:** adapter registrations, bearer credentials, conversations, mapping revisions, approvals, and the mock runtime are not persisted by this backend.
 - **No worker exactly-once guarantee:** a game-side effect can happen before a result is stored. A non-idempotent leased task is therefore never automatically redispatched after restart.
 
-For multi-process or multi-server operation, implement a database-backed store with transactional enqueue/claim/lease renewal/result completion and unique idempotency constraints. A later asynchronous storage contract may be appropriate for a remote database or a Rust storage service; the current queue persistence port is synchronous and local.
+For multi-process or multi-server task dispatch, use the optional asynchronous `PostgresAdapterTaskQueue` with the migration and transaction behavior documented in [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md). It remains separate from this synchronous file-backed class. Worker-side operation deduplication and persistent adapter registry, credentials, revisions, approvals, and audit events are still separate requirements.
 
 ## Pruning
 

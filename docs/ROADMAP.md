@@ -51,7 +51,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add authenticated HTTP task claim, lease renewal, and result submission routes.
 - [x] Add optional atomic file-backed task snapshots and conservative restart recovery for leased tasks (single core process only).
 - [x] Add optional atomic file snapshots for adapter metadata and SHA-256 bearer-token digests; restored adapters must reconnect (single core process only).
-- [ ] Implement transactional database storage for multi-instance deployments and durable worker-side operation deduplication.
+- [x] Add an optional PostgreSQL-backed asynchronous task queue with transactional enqueue, idempotency constraints, concurrent claims, lease renewal, and result completion.
+- [ ] Implement durable worker-side operation deduplication and transactional database storage for adapter registry, credentials, revisions, approvals, and audit records.
 - [x] Add a Pawn reference filterscript for authenticated hello, task polling, heartbeat, result submission, player-state reads, global object creation, session-bound per-player previews, and interactive preview editing (runtime compilation/live validation remains open).
 - [ ] Compile and connect the Pawn reference adapter to a real SA-MP/open.mp server with the documented HTTPS/JSON dependencies.
 - [x] Report server/runtime metadata and the six implemented Pawn capabilities in the handshake.
