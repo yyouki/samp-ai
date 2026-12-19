@@ -4,7 +4,8 @@ import type {
   ModelProvider,
   ModelProviderRequest,
   ModelProviderResponse,
-  ProviderToolCall
+  ProviderToolCall,
+  ModelProviderUsage
 } from "../agent/contracts.js";
 
 export interface OpenAIResponsesProviderOptions {
@@ -92,6 +93,32 @@ function toResponsesInput(messages: readonly AgentMessage[]): JsonObject[] {
   return input;
 }
 
+function extractUsage(payload: Record<string, unknown>): ModelProviderUsage | undefined {
+  if (payload.usage === undefined || payload.usage === null) return undefined;
+  if (!isRecord(payload.usage)) {
+    throw new SampAiError("OpenAI returned malformed token usage metadata.", "PROVIDER_INVALID_USAGE");
+  }
+
+  const inputTokens = payload.usage.input_tokens;
+  const outputTokens = payload.usage.output_tokens;
+  const details = payload.usage.input_tokens_details;
+  const cachedInputTokens = isRecord(details) ? details.cached_tokens ?? 0 : 0;
+  if (
+    !Number.isSafeInteger(inputTokens) || (inputTokens as number) < 0 ||
+    !Number.isSafeInteger(outputTokens) || (outputTokens as number) < 0 ||
+    !Number.isSafeInteger(cachedInputTokens) || (cachedInputTokens as number) < 0 ||
+    (cachedInputTokens as number) > (inputTokens as number)
+  ) {
+    throw new SampAiError("OpenAI returned invalid token usage counts.", "PROVIDER_INVALID_USAGE");
+  }
+
+  return {
+    inputTokens: inputTokens as number,
+    outputTokens: outputTokens as number,
+    cachedInputTokens: cachedInputTokens as number
+  };
+}
+
 function extractResponse(payload: unknown): ModelProviderResponse {
   if (!isRecord(payload)) {
     throw new SampAiError(
@@ -161,13 +188,23 @@ function extractResponse(payload: unknown): ModelProviderResponse {
 
   return {
     content: outputText,
-    ...(toolCalls.length > 0 ? { toolCalls } : {})
+    ...(toolCalls.length > 0 ? { toolCalls } : {}),
+    ...(extractUsage(payload) ? { usage: extractUsage(payload) } : {})
   };
 }
 
 export class OpenAIResponsesProvider implements ModelProvider {
+  readonly providerId = "openai";
   private readonly endpoint: string;
   private readonly fetcher: typeof fetch;
+
+  get modelId(): string {
+    return this.options.model;
+  }
+
+  get maxOutputTokens(): number {
+    return this.options.maxOutputTokens ?? 2048;
+  }
 
   constructor(private readonly options: OpenAIResponsesProviderOptions) {
     if (!options.apiKey.trim()) {
@@ -239,9 +276,10 @@ export class OpenAIResponsesProvider implements ModelProvider {
       tools
     };
 
-    if (this.options.maxOutputTokens !== undefined) {
-      body.max_output_tokens = this.options.maxOutputTokens;
-    }
+    const outputLimit = this.options.maxOutputTokens === undefined
+      ? request.maxOutputTokens
+      : Math.min(this.options.maxOutputTokens, request.maxOutputTokens);
+    body.max_output_tokens = outputLimit;
 
     let response: Response;
 
