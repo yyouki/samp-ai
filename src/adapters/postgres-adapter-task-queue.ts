@@ -257,6 +257,7 @@ export class PostgresAdapterTaskQueue {
     }
 
     return this.withTransaction(async (client) => {
+      await this.reconcileExpiredTasks(client);
       // Serialize enqueue operations for an adapter so its active-task cap is race-safe.
       const lockKey = JSON.stringify([input.serverInstanceId, input.adapterId]);
       await client.query(
@@ -434,6 +435,7 @@ export class PostgresAdapterTaskQueue {
       throw new Error("Task retention must be a non-negative integer.");
     }
     return this.withTransaction(async (client) => {
+      await this.reconcileExpiredTasks(client);
       const deleted = await client.query(
         "DELETE FROM " + TABLE +
         " WHERE state = ANY($2::text[]) " +
