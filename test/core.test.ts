@@ -1043,6 +1043,48 @@ test("agent runner exposes only active skill tools and executes through the skil
   assert.equal(result.stoppedBecause, "completed");
   assert.equal(usageEvents.filter((event) => event === "reserve").length, 2);
   assert.equal(usageEvents.filter((event) => event === "settle").length, 2);
+
+  let deniedProviderCalled = false;
+  const deniedRunner = new AgentRunner(
+    {
+      providerId: "mock-provider",
+      modelId: "mock-model",
+      complete: async () => {
+        deniedProviderCalled = true;
+        return { content: "This call must not happen." };
+      }
+    },
+    new InMemoryAgentConversationStore(),
+    skills,
+    dispatcher,
+    contexts,
+    {
+      reserve: async () => {
+        throw Object.assign(
+          new Error("Configured provider usage budget is exhausted."),
+          { code: "PROVIDER_USAGE_TOKEN_BUDGET_EXCEEDED" }
+        );
+      },
+      settle: async () => {
+        throw new Error("No reservation should be settled.");
+      },
+      release: async () => undefined
+    }
+  );
+  await assert.rejects(
+    () => deniedRunner.run({
+      principal: { subject: "mapper-01" },
+      serverInstanceId: "server-agent",
+      projectId: "hospital",
+      sessionId: "session-budget-denied",
+      userMessage: "This request should be blocked before provider dispatch."
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "PROVIDER_USAGE_TOKEN_BUDGET_EXCEEDED"
+  );
+  assert.equal(deniedProviderCalled, false);
 });
 
 test("agent runner cannot call a tool absent from the current enabled skill set", async () => {
