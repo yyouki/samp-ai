@@ -404,7 +404,7 @@ function mapApprovalDecisionRow(row: ApprovalDecisionRow): StoredMappingApproval
     !UUID_PATTERN.test(row.revision_id) ||
     !IDENTIFIER_PATTERN.test(row.server_instance_id) ||
     !IDENTIFIER_PATTERN.test(row.project_id) ||
-    !/^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_-]*)+$/.test(row.tool_id) ||
+    !/^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$/.test(row.tool_id) ||
     !HASH_PATTERN.test(String(row.draft_hash).trim()) ||
     !["approved", "rejected"].includes(row.decision) ||
     typeof row.decided_by !== "string" ||
