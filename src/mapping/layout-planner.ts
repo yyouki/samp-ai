@@ -4,7 +4,7 @@ const MAX_LAYOUT_ITEMS = 1000;
 const MAX_WORLD_COORDINATE = 100000;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
-export interface MappingVector3 {
+export interface MappingLayoutVector3 {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -12,7 +12,7 @@ export interface MappingVector3 {
 
 export interface MappingLayoutAnchor {
   readonly anchorId: string;
-  readonly position: MappingVector3;
+  readonly position: MappingLayoutVector3;
   /** GTA:SA heading: 0=north, 90=west, 180=south, 270=east. */
   readonly headingDegrees: number;
   readonly interiorId: number;
@@ -23,20 +23,20 @@ export interface MappingLayoutItem {
   readonly objectId: string;
   readonly modelId: number;
   /** Euler rotation offset relative to the anchor heading. */
-  readonly rotationOffset?: MappingVector3;
+  readonly rotationOffset?: MappingLayoutVector3;
 }
 
 export interface MappingLayoutEntry {
   readonly item: MappingLayoutItem;
   /** Local offset: +x=right, +y=forward, +z=up. */
-  readonly offset: MappingVector3;
+  readonly offset: MappingLayoutVector3;
 }
 
 export interface LinearMappingLayoutOptions {
   readonly spacing: number;
   readonly axis: "right" | "forward";
   readonly centered?: boolean;
-  readonly originOffset?: MappingVector3;
+  readonly originOffset?: MappingLayoutVector3;
 }
 
 export interface GridMappingLayoutOptions {
@@ -44,7 +44,7 @@ export interface GridMappingLayoutOptions {
   readonly columnSpacing: number;
   readonly rowSpacing: number;
   readonly centered?: boolean;
-  readonly originOffset?: MappingVector3;
+  readonly originOffset?: MappingLayoutVector3;
 }
 
 export interface ResolveMappingLayoutOptions {
@@ -57,8 +57,8 @@ export interface ResolveMappingLayoutOptions {
 export interface ResolvedMappingPlacement {
   readonly objectId: string;
   readonly modelId: number;
-  readonly position: MappingVector3;
-  readonly rotation: MappingVector3;
+  readonly position: MappingLayoutVector3;
+  readonly rotation: MappingLayoutVector3;
   readonly interiorId: number;
   readonly virtualWorldId: number;
 }
@@ -73,7 +73,7 @@ function assertIdentifier(value: string, field: string): void {
   }
 }
 
-function assertVector(value: MappingVector3, field: string): void {
+function assertVector(value: MappingLayoutVector3, field: string): void {
   if (!value || typeof value !== "object") {
     invalid(field + " must be a three-dimensional vector.");
   }
@@ -166,7 +166,7 @@ function assertAnchor(anchor: MappingLayoutAnchor): void {
   }
 }
 
-function normalizedOriginOffset(offset: MappingVector3 | undefined): MappingVector3 {
+function normalizedOriginOffset(offset: MappingLayoutVector3 | undefined): MappingLayoutVector3 {
   const value = offset ?? { x: 0, y: 0, z: 0 };
   assertVector(value, "originOffset");
   return { x: value.x, y: value.y, z: value.z };
@@ -192,14 +192,13 @@ export function createLinearMappingLayout(
 
   return items.map((item, index) => {
     const distance = firstStep + index * options.spacing;
-    return {
-      item: { ...item },
-      offset: {
-        x: origin.x + (options.axis === "right" ? distance : 0),
-        y: origin.y + (options.axis === "forward" ? distance : 0),
-        z: origin.z
-      }
+    const offset = {
+      x: origin.x + (options.axis === "right" ? distance : 0),
+      y: origin.y + (options.axis === "forward" ? distance : 0),
+      z: origin.z
     };
+    assertVector(offset, "generated offset");
+    return { item: { ...item }, offset };
   });
 }
 
@@ -232,14 +231,13 @@ export function createGridMappingLayout(
       ? (row - (rowCount - 1) / 2) * options.rowSpacing
       : row * options.rowSpacing;
 
-    return {
-      item: { ...item },
-      offset: {
-        x: origin.x + right,
-        y: origin.y + forward,
-        z: origin.z
-      }
+    const offset = {
+      x: origin.x + right,
+      y: origin.y + forward,
+      z: origin.z
     };
+    assertVector(offset, "generated offset");
+    return { item: { ...item }, offset };
   });
 }
 
