@@ -1,6 +1,5 @@
 import {
   closeSync,
-  existsSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -109,10 +108,9 @@ export class FileAdapterTaskQueuePersistence implements AdapterTaskQueuePersiste
         } finally {
           closeSync(directoryDescriptor);
         }
-      } catch (error) {
-        if (process.platform !== "win32") {
-          throw error;
-        }
+      } catch {
+        // Some filesystems do not allow opening directories for fsync.
+        // The snapshot file itself has already been fsynced and atomically renamed.
       }
     } catch (error) {
       if (descriptor !== undefined) {
