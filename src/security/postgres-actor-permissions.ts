@@ -195,12 +195,13 @@ function permissionGrantLockKey(input: {
   readonly projectId?: string;
   readonly permission: string;
 }): string {
-  return [
+  // JSON encoding is collision-safe for the tuple and contains no PostgreSQL-forbidden NUL bytes.
+  return JSON.stringify([
     input.actorId,
     input.serverInstanceId,
-    input.projectId ?? "<server>",
+    input.projectId ?? null,
     input.permission
-  ].join("\u0000");
+  ]);
 }
 
 /** Resolves only active server-level and exact-project grants; project grants never leak across projects. */
