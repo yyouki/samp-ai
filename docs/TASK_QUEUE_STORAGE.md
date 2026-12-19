@@ -52,7 +52,7 @@ When the core starts again:
 | leased, idempotent action but attempts exhausted | Becomes failed with TASK_LEASE_EXHAUSTED. |
 | Terminal task | Remains terminal with its result. |
 
-A task's idempotency key is restored with it. Reusing the same key and identical action/payload returns that task, including an TASK_OUTCOME_UNKNOWN result. The idempotency entry is removed only when the task is pruned.
+A task's idempotency key is restored with it. Reusing the same key and identical action/payload returns that task, including a TASK_OUTCOME_UNKNOWN result. The idempotency entry is removed only when the task is pruned.
 
 ## Operational limits
 
