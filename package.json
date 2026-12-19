@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "test": "tsx --test test/*.test.ts",
+    "test:postgres": "tsx --test test/postgres-live-integration.test.ts",
     "test:watch": "tsx --test --watch test/*.test.ts",
     "docs:check": "node scripts/check-doc-links.mjs"
   },
@@ -20,6 +21,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

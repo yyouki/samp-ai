@@ -98,6 +98,8 @@ The queue never automatically redispatches an uncertain non-idempotent action. O
 
 The existing AdapterTaskQueue and file persistence remain useful for single-process development. Do not point multiple processes at the same JSON snapshot.
 
-## Validation status
+## Validation
 
-Unit tests use scripted fake PostgreSQL pools to verify queue and operation-ledger transaction boundaries, idempotency, active queue locking, SKIP LOCKED claim SQL, digest-only lease storage, worker-session transitions, result replay, lease validation, and rollback behavior. A live PostgreSQL integration test against a real server remains a separate deployment validation step.
+Unit tests use scripted fake PostgreSQL pools to verify queue and operation-ledger transaction boundaries, idempotency, active queue locking, SKIP LOCKED claim SQL, digest-only lease storage, worker-session transitions, result replay, lease validation, and rollback behavior.
+
+A separate GitHub Actions job starts PostgreSQL 16 and runs the suite using the checked-in migrations and `node-postgres` driver. The integration suite creates an isolated temporary schema for each case and covers migrations, idempotency, advisory-lock queue limits, concurrent claims, lease recovery, operation-ledger state transitions, and the HTTP gateway begin/complete/result sequence. Run it locally with `TEST_DATABASE_URL=postgresql://user:password@localhost:5432/database npm run test:postgres`. The regular `npm test` command skips live cases unless `TEST_DATABASE_URL` is configured.

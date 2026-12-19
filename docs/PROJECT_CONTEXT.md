@@ -85,6 +85,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - `src/adapters/postgres-adapter-task-queue.ts` — asynchronous PostgreSQL transactions and concurrent claims.
 - `migrations/0001_adapter_task_queue.sql` — PostgreSQL task schema and indexes.
 - `migrations/0002_adapter_operation_ledger.sql` — durable worker operation intent/result schema.
+- `test/postgres-live-integration.test.ts` — real PostgreSQL migration, concurrency, lease, ledger, and gateway integration suite.
 - `src/protocol/http-adapter-gateway.ts` — authenticated adapter HTTP routes.
 - `src/adapters/pawn/register-pawn-actions.ts` — Pawn-specific allowlisted action schemas and policies.
 - `adapters/pawn/samp_ai_adapter.pwn` — reference filterscript and native dispatch.
@@ -102,7 +103,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - Pawn contract tests validate the TypeScript schemas and task queue behavior; they do not compile Pawn.
 - The Pawn filterscript has **not** been compiled against a real SA-MP/open.mp server include set or live-tested with `https_samp` and `pawn-json-parser`. Treat it as a reference implementation only.
 - The file-backed task queue, adapter registry, and bearer credential snapshots are single-process only and perform synchronous full-snapshot writes. Adapter records are restored as stale; credentials are stored as SHA-256 digests only.
-- The PostgreSQL queue persists tasks with transactions and concurrent claims. The operation ledger stores non-idempotent operation intent/results and does not replay unfinished operations across worker sessions. Neither component persists registry/credentials or makes game-side execution exactly-once. Automated tests use fake PostgreSQL pools; live PostgreSQL integration testing remains outstanding.
+- The PostgreSQL queue persists tasks with transactions and concurrent claims. The operation ledger stores non-idempotent operation intent/results and does not replay unfinished operations across worker sessions. Neither component persists registry/credentials or makes game-side execution exactly-once. Unit tests use fake pools; `test/postgres-live-integration.test.ts` now exercises both migrations and the queue/ledger/gateway against a PostgreSQL 16 CI service. The latest run for this branch must be checked before reporting live-test success.
 - No production actor authenticator, signed approval receipt store, recoverable object index, packaged installer, or complete runnable AI/dashboard host application is complete.
 - Preview revision storage and approval-request integration are interfaces; the included revision store is in-memory only. The gateway has no public admin endpoint for enqueuing tasks.
 - Verify the latest Actions run and repository head before reporting a test result. Do not reuse an old CI result after changing code.
