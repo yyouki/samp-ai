@@ -9,7 +9,7 @@ import type {
   ProviderUsageScope,
   SetProviderUsageBudgetPolicyInput,
   StoredProviderUsageBudgetPolicy
-} from "./provider-usage-budget.js";
+} from "../agent/provider-usage-budget.js";
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const PROVIDER_ID = /^[a-z][a-z0-9._-]{0,63}$/;
