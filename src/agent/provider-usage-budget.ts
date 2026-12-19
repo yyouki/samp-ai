@@ -558,6 +558,9 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
 
       const periods = await getCurrentPeriods(client);
       const reservedTokens = estimatedInputTokens + maxOutputTokens;
+      if (!Number.isSafeInteger(reservedTokens)) {
+        fail("Estimated provider token reservation exceeds the safe accounting range.", "PROVIDER_USAGE_TOKEN_OVERFLOW");
+      }
       const reservedCost = costMicros(policy, estimatedInputTokens, maxOutputTokens, 0);
       for (const period of ["day", "month"] as const) {
         const periodStart = period === "day" ? periods.day : periods.month;
@@ -580,12 +583,12 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
       }
 
       const reservationId = randomUUID();
-      await client.query(
+      const insertedReservation = await client.query(
         "INSERT INTO samp_ai_provider_usage_reservations (" +
         "reservation_id, policy_id, request_id, day_period_start, month_period_start, " +
         "input_tokens_reserved, output_tokens_reserved, cost_micros_reserved, expires_at" +
         ") VALUES ($1::uuid, $2::uuid, $3, $4::date, $5::date, $6, $7, $8, " +
-        "clock_timestamp() + ($9::integer * interval '1 minute'))",
+        "clock_timestamp() + ($9::integer * interval '1 minute')) RETURNING expires_at",
         [
           reservationId, policy.policyId, requestId, periods.day, periods.month,
           String(estimatedInputTokens), String(maxOutputTokens), String(reservedCost), RESERVATION_TTL_MINUTES
@@ -600,12 +603,16 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
           0, 0, reservedTokens, 0, reservedCost
         );
       }
+      const insertedRow = insertedReservation.rows[0];
+      if (!insertedRow) {
+        fail("PostgreSQL did not return the inserted provider usage reservation.", "PROVIDER_USAGE_STORAGE_FAILED");
+      }
       return Object.freeze({
         reservationId,
         inputTokensReserved: estimatedInputTokens,
         outputTokensReserved: maxOutputTokens,
         costMicrosReserved: reservedCost,
-        expiresAt: new Date(Date.now() + RESERVATION_TTL_MINUTES * 60_000).toISOString()
+        expiresAt: parseTimestamp(insertedRow.expires_at, "reservation expires_at")
       });
     });
   }

@@ -186,10 +186,11 @@ function extractResponse(payload: unknown): ModelProviderResponse {
     ? textParts.join("\n")
     : getString(payload, "output_text") ?? "";
 
+  const usage = extractUsage(payload);
   return {
     content: outputText,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
-    ...(extractUsage(payload) ? { usage: extractUsage(payload) } : {})
+    ...(usage ? { usage } : {})
   };
 }
 
@@ -276,10 +277,12 @@ export class OpenAIResponsesProvider implements ModelProvider {
       tools
     };
 
-    const outputLimit = this.options.maxOutputTokens === undefined
-      ? request.maxOutputTokens
-      : Math.min(this.options.maxOutputTokens, request.maxOutputTokens);
-    body.max_output_tokens = outputLimit;
+    const outputLimit = request.maxOutputTokens === undefined
+      ? this.options.maxOutputTokens
+      : this.options.maxOutputTokens === undefined
+        ? request.maxOutputTokens
+        : Math.min(this.options.maxOutputTokens, request.maxOutputTokens);
+    if (outputLimit !== undefined) body.max_output_tokens = outputLimit;
 
     let response: Response;
 

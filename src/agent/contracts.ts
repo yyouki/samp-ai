@@ -29,7 +29,7 @@ export interface ModelProviderRequest {
   readonly systemInstructions: string;
   readonly messages: readonly AgentMessage[];
   readonly tools: readonly ProviderTool[];
-  readonly maxOutputTokens: number;
+  readonly maxOutputTokens?: number;
   readonly signal: AbortSignal;
 }
 
