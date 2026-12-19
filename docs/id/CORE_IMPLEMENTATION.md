@@ -17,3 +17,6 @@ Task queue dapat memakai `FileAdapterTaskQueuePersistence` untuk snapshot atomik
 
 
 Lihat [Penyimpanan Percakapan PostgreSQL](POSTGRESQL_CONVERSATIONS.md). Host harus menserialisasi seluruh agent turn untuk scope yang sama.
+
+
+Budget provider opsional tersedia melalui `PostgresProviderUsageBudgetStore`. Reservasi token/biaya dilakukan sebelum provider dipanggil, usage metadata dinormalisasi setelah respons, dan limit harian/bulanan berscope server/actor/project/provider/model. Lihat [Anggaran Token dan Biaya Provider](PROVIDER_USAGE_BUDGETS.md).
