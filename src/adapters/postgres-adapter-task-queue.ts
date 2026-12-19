@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { SampAiError } from "../core/errors.js";
 import { AdapterActionRegistry } from "./adapter-action-registry.js";
-import { AdapterRegistry } from "./adapter-registry.js";
+import type { AdapterRegistryLookupPort } from "./adapter-registry.js";
 import { JsonSchemaValidator } from "../validation/json-schema-validator.js";
 import type { AdapterActionDefinition } from "./adapter-action-registry.js";
 import type {
@@ -205,7 +205,7 @@ export class PostgresAdapterTaskQueue {
 
   constructor(
     private readonly pool: PostgresPoolLike,
-    private readonly adapters: AdapterRegistry,
+    private readonly adapters: AdapterRegistryLookupPort,
     private readonly actions: AdapterActionRegistry,
     private readonly schemas: JsonSchemaValidator,
     options: PostgresAdapterTaskQueueOptions = {}
@@ -235,7 +235,7 @@ export class PostgresAdapterTaskQueue {
     }
 
     const action = this.actions.get(input.actionId);
-    const adapter = this.adapters.getAdapter(input.serverInstanceId, input.adapterId);
+    const adapter = await this.adapters.getAdapter(input.serverInstanceId, input.adapterId);
     const missingCapabilities = action.requiredCapabilities.filter(
       (capability) => !adapter.capabilities.includes(capability)
     );

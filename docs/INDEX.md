@@ -16,6 +16,7 @@
 | PostgreSQL task queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) |
 | Durable worker operations | [Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) |
 | Adapter state storage | [Adapter Registry and Credential Storage](ADAPTER_STATE_STORAGE.md) |
+| PostgreSQL adapter runtime state | [Shared Registry and Credentials](POSTGRESQL_ADAPTER_RUNTIME_STATE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
 

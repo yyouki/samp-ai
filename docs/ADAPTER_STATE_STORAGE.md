@@ -67,4 +67,4 @@ Credentials can be added and revoked through trusted host code using addCredenti
 - **No encryption at rest:** use protected filesystem access and encrypted backups.
 - **No credential administration API:** provisioning and rotation must be performed by trusted host code.
 
-For multi-instance deployments, replace these file adapters with a transactional database-backed registry and a secret manager or protected credential store. The current interfaces are synchronous; a remote database implementation will likely require a future asynchronous storage contract.
+For multi-instance deployments, the optional asynchronous PostgreSQL implementations are documented in [PostgreSQL Adapter Registry and Credential Storage](POSTGRESQL_ADAPTER_RUNTIME_STATE.md). They share adapter metadata across gateway processes and store bearer-token digests with revocation and atomic rotation. The local file classes remain synchronous and single-process only. Production deployments still need protected database access, secure secret delivery, trusted human/actor authorization, and an administrative provisioning workflow.

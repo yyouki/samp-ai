@@ -12,7 +12,9 @@ Dokumen ini adalah memori teknis permanen di repository. Baca sebelum mengubah a
 - src/adapters/adapter-task-queue.ts — queue lokal sinkron/lease/idempotency.
 - src/adapters/postgres-adapter-task-queue.ts — PostgreSQL queue asinkron dan transactional.
 - src/adapters/postgres-adapter-operation-ledger.ts — durable intent/result ledger untuk action non-idempotent.
-- migrations/0001_adapter_task_queue.sql dan 0002_adapter_operation_ledger.sql — schema PostgreSQL.
+- migrations/0001_adapter_task_queue.sql, 0002_adapter_operation_ledger.sql, dan 0003_adapter_registry_and_credentials.sql — schema PostgreSQL.
+- src/adapters/postgres-adapter-registry.ts — registry adapter async yang dibagikan melalui PostgreSQL.
+- src/adapters/postgres-bearer-adapter-authenticator.ts — autentikasi bearer, revokasi, dan rotasi credential berbasis PostgreSQL.
 - test/postgres-live-integration.test.ts — integration tests PostgreSQL live dan gateway.
 - src/adapters/adapter-runtime-state-persistence.ts — snapshot file lokal untuk registry dan digest credential.
 - src/protocol/http-adapter-gateway.ts — endpoint adapter.
@@ -50,6 +52,6 @@ Release berisi dist, source/config Pawn, schema, docs, dua file AMX, build-info,
 
 ## Keterbatasan dan langkah berikutnya
 
-Queue lokal tetap in-memory secara default, dengan opsi snapshot file untuk satu proses. PostgresAdapterTaskQueue menyediakan queue asinkron berbasis transaksi PostgreSQL untuk task dan concurrent worker. PostgresAdapterOperationLedger menyimpan intent dan hasil action non-idempotent serta menolak eksekusi ulang otomatis lintas sesi worker; outcome yang tidak diketahui tetap memerlukan pemeriksaan manual. Metadata registry adapter dan digest bearer credential masih memakai file lokal opsional; hasil pemulihan adapter ditandai stale dan wajib handshake ulang. Database registry/credential, revision/approval/audit storage, backend host lengkap, dashboard, signed approval service, dan installer masih belum tersedia.
+Queue lokal tetap in-memory secara default, dengan opsi snapshot file untuk satu proses. PostgresAdapterTaskQueue menyediakan queue asinkron berbasis transaksi PostgreSQL untuk task dan concurrent worker. PostgresAdapterOperationLedger menyimpan intent dan hasil action non-idempotent serta menolak eksekusi ulang otomatis lintas sesi worker; outcome yang tidak diketahui tetap memerlukan pemeriksaan manual. PostgresAdapterRegistry menyimpan metadata adapter bersama dan menghitung heartbeat menggunakan jam database. PostgresBearerAdapterAuthenticator menyimpan digest SHA-256 saja, serta mendukung revokasi dan rotasi token atomik lintas gateway. Kedua implementasi menerima pool PostgreSQL melalui interface sehingga core tidak memerlukan driver database sebagai dependency runtime. Snapshot file lokal tetap tersedia untuk satu proses. Penyimpanan revision/approval/audit, autentikasi actor produksi, backend host lengkap, dashboard, signed approval service, dan installer masih belum tersedia.
 
-Live PostgreSQL integration suite sudah ditambahkan ke CI menggunakan PostgreSQL 16 dan migration yang sama dengan deployment. Setelah hasil CI diverifikasi, langkah berikutnya adalah memindahkan registry/credential/revision/approval/audit ke storage transaksional, lalu melanjutkan backend host/admin UI dan mapping catalog, batch, revision, undo/restore.
+Live PostgreSQL integration suite untuk queue dan operation ledger telah lulus pada CI PR #7 dengan PostgreSQL 16. Cabang PR #8 menambahkan tes live untuk registry lintas instance, heartbeat, rotasi/revokasi credential, dan dua gateway yang berbagi storage; hasil CI PR #8 harus diverifikasi secara terpisah. Langkah berikutnya adalah menyimpan mapping revision, approval, dan audit secara transaksional, lalu melanjutkan backend host/admin UI serta mapping catalog, batch, revision, dan undo/restore.

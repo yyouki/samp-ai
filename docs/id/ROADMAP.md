@@ -32,7 +32,11 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Task polling, heartbeat, result submission terautentikasi.
 - [x] Player state, global object create terbatas, private preview, native editor, cleanup session.
 - [ ] Live test pada server SA-MP dan open.mp.
-- [ ] Transactional database/operation storage multi-instance, bounded object queue, native-world directive.
+- [x] PostgreSQL task queue dan worker operation ledger transaksional.
+- [x] PostgreSQL adapter registry bersama dengan heartbeat berbasis database clock.
+- [x] Credential PostgreSQL dengan penyimpanan digest saja, revokasi, dan rotasi atomik.
+- [ ] Verifikasi tes live registry/credential pada CI PR #8.
+- [ ] Storage transaksional untuk mapping revision, approval, dan audit; bounded object queue dan native-world directive.
 
 ## Fase 4 — Mapping MVP
 
