@@ -48,7 +48,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add in-memory skill lifecycle: candidate → maintainer review → server-owner enablement.
 - [x] Enforce per-skill tool allowlists through a dedicated dispatcher.
 - [x] Add bounded steps/tool calls, time budget, and cancellation propagation to tool handlers.
-- [ ] Add provider token/cost usage budgets.
+- [x] Add PostgreSQL provider/model token and cost budgets with pre-call reservations, provider usage settlement, UTC daily/monthly limits, and conservative handling for missing usage metadata.
 
 **Exit condition:** AI can discuss a request, ask clarifying questions, produce a structured plan, and cannot apply it without approval.
 
