@@ -12,8 +12,6 @@ export * from "./adapters/adapter-action-registry.js";
 export * from "./adapters/adapter-task-queue.js";
 export * from "./adapters/postgres-adapter-task-queue.js";
 export * from "./adapters/postgres-adapter-operation-ledger.js";
-export * from "./adapters/postgres-adapter-registry.js";
-export * from "./adapters/postgres-bearer-adapter-authenticator.js";
 export * from "./adapters/adapter-task-queue-persistence.js";
 export * from "./adapters/bearer-adapter-authenticator.js";
 export * from "./protocol/http-adapter-gateway.js";
