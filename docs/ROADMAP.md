@@ -53,8 +53,11 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add optional atomic file snapshots for adapter metadata and SHA-256 bearer-token digests; restored adapters must reconnect (single core process only).
 - [x] Add an optional PostgreSQL-backed asynchronous task queue with transactional enqueue, idempotency constraints, concurrent claims, lease renewal, and result completion.
 - [x] Add a PostgreSQL worker operation ledger that persists non-idempotent operation intent/results and fences unfinished operations by worker session (at-most-once attempt; uncertain outcomes require manual inspection).
-- [x] Add live PostgreSQL integration tests and a PostgreSQL 16 CI service job for migrations, idempotency, advisory-lock capacity, concurrent claims, lease recovery, operation-ledger transitions, and gateway flow.
-- [ ] Add transactional database storage for adapter registry, credentials, revisions, approvals, and audit records.
+- [x] Add live PostgreSQL integration tests and a PostgreSQL 16 CI service job for task/ledger migrations, idempotency, advisory-lock capacity, concurrent claims, lease recovery, and gateway flow.
+- [x] Implement a shared PostgreSQL adapter registry with database-clock heartbeat checks and multi-instance visibility.
+- [x] Implement PostgreSQL bearer credential storage with digest-only persistence, revocation, and transactional token rotation.
+- [ ] Verify the new registry/credential live integration tests on the PR #8 CI run.
+- [ ] Add transactional database storage for mapping revisions, approvals, and audit records.
 - [x] Add a Pawn reference filterscript for authenticated hello, task polling, heartbeat, result submission, player-state reads, global object creation, session-bound per-player previews, and interactive preview editing (runtime compilation/live validation remains open).
 - [ ] Compile and connect the Pawn reference adapter to a real SA-MP/open.mp server with the documented HTTPS/JSON dependencies.
 - [x] Report server/runtime metadata and the six implemented Pawn capabilities in the handshake.

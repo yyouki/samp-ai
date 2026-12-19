@@ -5,9 +5,9 @@ import {
   type ServerResponse
 } from "node:http";
 import { SampAiError } from "../core/errors.js";
-import {
-  AdapterRegistry,
-  type AuthenticatedAdapterIdentity
+import type {
+  AdapterRegistryGatewayPort,
+  AuthenticatedAdapterIdentity
 } from "../adapters/adapter-registry.js";
 import type {
   AdapterTaskResult,
@@ -99,7 +99,7 @@ export class HttpAdapterGateway {
   private server: Server | undefined;
 
   constructor(
-    private readonly adapters: AdapterRegistry,
+    private readonly adapters: AdapterRegistryGatewayPort,
     private readonly authenticator: AdapterAuthenticator,
     private readonly options: HttpAdapterGatewayOptions = {},
     private readonly tasks?: AdapterTaskQueueGatewayPort,
@@ -212,7 +212,7 @@ export class HttpAdapterGateway {
       if (request.method === "POST" && path === "/v1/adapters/hello") {
         this.assertJsonContentType(request);
         const payload = await this.readJsonBody(request);
-        const registered = this.adapters.registerHello(payload, identity);
+        const registered = await this.adapters.registerHello(payload, identity);
 
         this.sendJson(response, 201, {
           ok: true,
@@ -232,7 +232,7 @@ export class HttpAdapterGateway {
       }
 
       if (request.method === "POST" && path === "/v1/adapters/heartbeat") {
-        const registered = this.adapters.touch(
+        const registered = await this.adapters.touch(
           identity.serverInstanceId,
           identity.adapterId
         );
@@ -247,7 +247,7 @@ export class HttpAdapterGateway {
       }
 
       if (request.method === "GET" && path === "/v1/adapters/me") {
-        const registered = this.adapters.getAdapter(
+        const registered = await this.adapters.getAdapter(
           identity.serverInstanceId,
           identity.adapterId
         );
@@ -264,7 +264,7 @@ export class HttpAdapterGateway {
       }
 
       if (request.method === "DELETE" && path === "/v1/adapters/me") {
-        const removed = this.adapters.unregister(
+        const removed = await this.adapters.unregister(
           identity.serverInstanceId,
           identity.adapterId
         );
@@ -285,7 +285,7 @@ export class HttpAdapterGateway {
 
       if (request.method === "GET" && path === "/v1/adapters/tasks/next") {
         // Polling also refreshes the adapter's liveness.
-        this.adapters.touch(identity.serverInstanceId, identity.adapterId);
+        await this.adapters.touch(identity.serverInstanceId, identity.adapterId);
 
         const task = await this.tasks!.claimNext(
           identity.serverInstanceId,

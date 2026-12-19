@@ -24,6 +24,30 @@ export interface RegisteredAdapter {
   readonly lastSeenAt: string;
 }
 
+export type AdapterRegistryMaybePromise<T> = T | Promise<T>;
+
+export interface AdapterRegistryLookupPort {
+  getAdapter(
+    serverInstanceId: string,
+    adapterId: string
+  ): AdapterRegistryMaybePromise<RegisteredAdapter>;
+}
+
+export interface AdapterRegistryGatewayPort extends AdapterRegistryLookupPort {
+  registerHello(
+    input: unknown,
+    authenticatedIdentity: AuthenticatedAdapterIdentity
+  ): AdapterRegistryMaybePromise<RegisteredAdapter>;
+  touch(
+    serverInstanceId: string,
+    adapterId: string
+  ): AdapterRegistryMaybePromise<RegisteredAdapter>;
+  unregister(
+    serverInstanceId: string,
+    adapterId: string
+  ): AdapterRegistryMaybePromise<boolean>;
+}
+
 export class AdapterRegistry {
   private readonly adapters = new Map<string, RegisteredAdapter>();
   private readonly supportedProtocols: ReadonlySet<string>;

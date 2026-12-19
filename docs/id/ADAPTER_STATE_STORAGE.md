@@ -67,4 +67,4 @@ Credential dapat ditambah dan dicabut melalui host code tepercaya menggunakan ad
 - **Tidak ada enkripsi saat disimpan:** gunakan akses filesystem terlindungi dan backup terenkripsi.
 - **Belum ada API administrasi credential:** provisioning dan rotasi harus dilakukan melalui host code tepercaya.
 
-Untuk deployment multi-instance, ganti backend file dengan registry berbasis database transaksional dan secret manager atau credential store terlindungi. Interface saat ini sinkron; implementasi database remote kemungkinan membutuhkan kontrak storage asinkron pada tahap berikutnya.
+Untuk deployment multi-instance, implementasi PostgreSQL asinkron opsional tersedia dalam [Registry Adapter dan Credential PostgreSQL](POSTGRESQL_ADAPTER_RUNTIME_STATE.md). Implementasi tersebut membagikan metadata adapter antarproses gateway serta menyimpan digest bearer token dengan dukungan revokasi dan rotasi atomik. Class file lokal tetap sinkron dan hanya untuk satu proses. Deployment produksi tetap memerlukan perlindungan akses database, pengiriman secret yang aman, autentikasi actor/manusia tepercaya, dan workflow provisioning administratif.

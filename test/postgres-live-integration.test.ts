@@ -12,6 +12,8 @@ import {
   InMemoryBearerAdapterAuthenticator,
   JsonSchemaValidator,
   PostgresAdapterOperationLedger,
+  PostgresAdapterRegistry,
+  PostgresBearerAdapterAuthenticator,
   PostgresAdapterTaskQueue,
   ProtocolValidator,
   createDefaultSchemaValidator,
@@ -82,6 +84,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0002_adapter_operation_ledger.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0003_adapter_registry_and_credentials.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -193,11 +198,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_operations", "samp_ai_adapter_tasks"]
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters"].sort()
     );
   } finally {
     await context.dispose();
@@ -593,6 +598,237 @@ test("live PostgreSQL HTTP gateway runs the durable begin-complete-result sequen
     assert.deepEqual(taskResultBody.task.result, result);
   } finally {
     await gateway.close();
+    await context.dispose();
+  }
+});
+
+
+function createHelloMessage() {
+  return {
+    protocol: "sampai/0.1",
+    message_id: "shared_registry_hello_" + randomUUID(),
+    type: "event" as const,
+    server_instance_id: identity.serverInstanceId,
+    timestamp: new Date().toISOString(),
+    event: "adapter.hello",
+    payload: {
+      adapter: {
+        name: identity.adapterId,
+        version: "0.2.0",
+        runtime: "open.mp",
+        runtime_version: "1.2.0"
+      },
+      capabilities: ["mapping.preview", "mapping.create"],
+      limits: {
+        max_operations_per_batch: 32,
+        max_objects_per_project: 2500
+      }
+    }
+  };
+}
+
+test("live PostgreSQL adapter registry is shared across instances and uses database heartbeat time", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const protocol = new ProtocolValidator(createDefaultSchemaValidator());
+    const firstInstance = new PostgresAdapterRegistry(
+      context.pool, protocol, ["sampai/0.1"], 2000
+    );
+    const secondInstance = new PostgresAdapterRegistry(
+      context.pool, protocol, ["sampai/0.1"], 2000
+    );
+
+    const registered = await firstInstance.registerHello(createHelloMessage(), identity);
+    assert.equal(registered.adapterId, identity.adapterId);
+    assert.deepEqual(
+      [...(await secondInstance.getServerCapabilities(identity.serverInstanceId))].sort(),
+      ["mapping.create", "mapping.preview"]
+    );
+
+    const visibleFromSecond = await secondInstance.getAdapter(
+      identity.serverInstanceId, identity.adapterId
+    );
+    assert.equal(visibleFromSecond.version, "0.2.0");
+
+    const heartbeat = await secondInstance.touch(
+      identity.serverInstanceId, identity.adapterId
+    );
+    const visibleFromFirst = await firstInstance.getAdapter(
+      identity.serverInstanceId, identity.adapterId
+    );
+    assert.ok(Date.parse(visibleFromFirst.lastSeenAt) >= Date.parse(heartbeat.lastSeenAt));
+
+    assert.equal(
+      await secondInstance.unregister(identity.serverInstanceId, identity.adapterId),
+      true
+    );
+    await assert.rejects(
+      () => firstInstance.getAdapter(identity.serverInstanceId, identity.adapterId),
+      hasErrorCode("ADAPTER_NOT_CONNECTED")
+    );
+
+    await firstInstance.registerHello(createHelloMessage(), identity);
+    await context.pool.query(
+      "UPDATE samp_ai_adapters SET last_seen_at = clock_timestamp() - INTERVAL '10 seconds' " +
+      "WHERE server_instance_id = $1 AND adapter_id = $2",
+      [identity.serverInstanceId, identity.adapterId]
+    );
+
+    await assert.rejects(
+      () => secondInstance.getAdapter(identity.serverInstanceId, identity.adapterId),
+      hasErrorCode("ADAPTER_STALE")
+    );
+    assert.equal((await firstInstance.list(identity.serverInstanceId)).length, 0);
+    assert.equal((await firstInstance.list(identity.serverInstanceId, true)).length, 1);
+    assert.equal(await secondInstance.pruneStale(), 1);
+    assert.equal((await firstInstance.list(identity.serverInstanceId, true)).length, 0);
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL bearer credentials authenticate across instances and rotate atomically", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  const first = new PostgresBearerAdapterAuthenticator(context.pool);
+  const second = new PostgresBearerAdapterAuthenticator(context.pool);
+  const initialToken = "pg-adapter-token-initial-0123456789-abcdefgh";
+  const replacementToken = "pg-adapter-token-rotated-0123456789-abcdef";
+  try {
+    const created = await first.addCredential(initialToken, identity, {
+      label: "primary integration credential"
+    });
+    assert.match(created.credentialId, /^[0-9a-f-]{36}$/i);
+    assert.deepEqual(
+      await second.authenticate("Bearer " + initialToken),
+      identity
+    );
+
+    const stored = await context.pool.query(
+      "SELECT credential_id, token_digest, label, revoked_at " +
+      "FROM samp_ai_adapter_credentials WHERE credential_id = $1::uuid",
+      [created.credentialId]
+    );
+    assert.equal(stored.rows.length, 1);
+    assert.equal(
+      stored.rows[0]?.token_digest,
+      createHash("sha256").update(initialToken, "utf8").digest("hex")
+    );
+    assert.equal(JSON.stringify(stored.rows).includes(initialToken), false);
+
+    await second.rotateCredential(initialToken, replacementToken, {
+      label: "rotated integration credential"
+    });
+    assert.equal(await first.authenticate("Bearer " + initialToken), undefined);
+    assert.deepEqual(
+      await first.authenticate("Bearer " + replacementToken),
+      identity
+    );
+
+    assert.equal(await first.revokeCredential(replacementToken), true);
+    assert.equal(await second.revokeCredential(replacementToken), false);
+    assert.equal(await second.authenticate("Bearer " + replacementToken), undefined);
+
+    await assert.rejects(
+      () => first.rotateCredential(initialToken, "pg-adapter-token-never-registered-0123456789"),
+      hasErrorCode("ADAPTER_CREDENTIAL_NOT_FOUND")
+    );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL HTTP gateways share adapter registration and credential revocation", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  const protocol = new ProtocolValidator(createDefaultSchemaValidator());
+  const adaptersA = new PostgresAdapterRegistry(context.pool, protocol);
+  const adaptersB = new PostgresAdapterRegistry(context.pool, protocol);
+  const authenticatorA = new PostgresBearerAdapterAuthenticator(context.pool);
+  const authenticatorB = new PostgresBearerAdapterAuthenticator(context.pool);
+  const token = "pg-gateway-shared-token-0123456789-abcdefghijk";
+  const gatewayA = new HttpAdapterGateway(adaptersA, authenticatorA);
+  const gatewayB = new HttpAdapterGateway(adaptersB, authenticatorB);
+  let addressA: { host: string; port: number } | undefined;
+  let addressB: { host: string; port: number } | undefined;
+
+  try {
+    await authenticatorA.addCredential(token, identity);
+    addressA = await gatewayA.listen(0, "127.0.0.1");
+    addressB = await gatewayB.listen(0, "127.0.0.1");
+    const baseA = "http://" + addressA.host + ":" + addressA.port;
+    const baseB = "http://" + addressB.host + ":" + addressB.port;
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json"
+    };
+
+    const hello = await fetch(baseA + "/v1/adapters/hello", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(createHelloMessage())
+    });
+    assert.equal(hello.status, 201);
+
+    const readFromOtherGateway = await fetch(baseB + "/v1/adapters/me", { headers });
+    assert.equal(readFromOtherGateway.status, 200);
+
+    const heartbeat = await fetch(baseB + "/v1/adapters/heartbeat", {
+      method: "POST",
+      headers
+    });
+    assert.equal(heartbeat.status, 200);
+
+    assert.equal(await authenticatorB.revokeCredential(token), true);
+    const afterRevocation = await fetch(baseA + "/v1/adapters/me", { headers });
+    assert.equal(afterRevocation.status, 401);
+  } finally {
+    await gatewayA.close();
+    await gatewayB.close();
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL task queue awaits the shared asynchronous adapter registry", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const registry = new PostgresAdapterRegistry(
+      context.pool,
+      new ProtocolValidator(createDefaultSchemaValidator())
+    );
+    const baseHello = createHelloMessage();
+    await registry.registerHello({
+      ...baseHello,
+      payload: {
+        ...baseHello.payload,
+        capabilities: ["test.run"]
+      }
+    }, identity);
+
+    // Both enqueue and worker claiming must await the async registry lookup.
+    const queue = new PostgresAdapterTaskQueue(
+      context.pool,
+      registry,
+      context.actions,
+      context.schemas,
+      { leaseMs: 5000 }
+    );
+    const queued = await queue.enqueue(
+      enqueueInput("test.mutate", "live-shared-registry-queue-0001")
+    );
+    const leased = await queue.claimNext(identity.serverInstanceId, identity.adapterId);
+
+    assert.ok(leased);
+    assert.equal(leased.taskId, queued.taskId);
+    assert.equal(leased.state, "leased");
+  } finally {
     await context.dispose();
   }
 });
