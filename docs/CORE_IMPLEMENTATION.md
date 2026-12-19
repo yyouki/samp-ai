@@ -49,6 +49,7 @@ npm run build
 | `src/extensions/skill-tool-dispatcher.ts` | Enforces skill tool allowlists before dispatch |
 | `src/agent/contracts.ts` | Provider-neutral model and conversation contracts |
 | `src/agent/in-memory-conversation-store.ts` | Development conversation history store |
+| `src/agent/postgres-conversation-store.ts` | Durable server/actor/project/session-scoped PostgreSQL history |
 | `src/agent/agent-runner.ts` | Bounded model/tool orchestration loop |
 | `src/providers/openai-responses-provider.ts` | Optional OpenAI Responses API provider adapter |
 | `src/adapters/mock/register-mock-tools.ts` | Deterministic mock mapping inspection tool |
@@ -121,7 +122,7 @@ The mock tool is for tests and development. It does not connect to an open.mp se
 
 The provider-neutral agent runner exposes only tools attached to skills enabled for the current server and visible to the authenticated actor. Every tool call is routed through the skill dispatcher and the permission-aware executor. The loop has capped steps, capped tool calls, a time budget, and cancellation support.
 
-The included in-memory conversation store is for tests and local development only. The agent loop exposes only tools from enabled skills, caps history/steps/tool calls/time/output, uses provider-compatible tool names, and propagates cancellation to tool handlers. An optional OpenAI Responses API provider is included; other providers remain independent adapters.
+The included in-memory conversation store is for tests and local development only. PostgresAgentConversationStore provides durable scoped history, transactional append batches, bounded retention, and exact-scope deletion. See [PostgreSQL Conversation Storage](POSTGRESQL_CONVERSATIONS.md). The agent loop exposes only tools from enabled skills, caps history/steps/tool calls/time/output, uses provider-compatible tool names, and propagates cancellation to tool handlers. An optional OpenAI Responses API provider is included; other providers remain independent adapters.
 
 ## Important boundaries
 
@@ -133,6 +134,6 @@ The included in-memory conversation store is for tests and local development onl
 - Tool handlers must honor their `AbortSignal`. A timeout stops awaiting the result but cannot forcibly stop JavaScript code that ignores cancellation.
 - A non-read tool (draft, mutate, delete, publish, execute) is blocked unless an audit sink is configured. Production deployments need a durable append-only audit implementation. If the final success event cannot be persisted after a tool ran, the executor returns `AUDIT_PERSISTENCE_FAILED`; callers must check the operation state before retrying.
 - The OpenAI provider uses the Responses API. Configure it with a server-side API key and model name; do not expose credentials to game clients.
-- Durable conversation storage, transactional adapter registry/credential storage, mapping revision/approval/audit storage, production Pawn runtime validation, and dashboard are not implemented in this phase. PostgreSQL now supports task persistence and a separate durable worker operation ledger, but it does not make external game-side effects exactly-once or provide shared adapter registry/credential state.
+- Optional durable PostgreSQL conversation storage, transactional adapter registry/credential storage, mapping revision/approval/audit storage, and production Pawn runtime validation are implemented. A dashboard and production host integration remain outstanding. PostgreSQL now supports task persistence and a separate durable worker operation ledger, but it does not make external game-side effects exactly-once or provide shared adapter registry/credential state.
 
 This is an implementation scaffold, not a production-ready server integration.
