@@ -72,7 +72,12 @@ export class AgentRunner {
   ) {}
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
-    if (!request.principal.subject.trim() || !request.serverInstanceId.trim()) {
+    if (
+      typeof request.principal?.subject !== "string" ||
+      !request.principal.subject.trim() ||
+      typeof request.serverInstanceId !== "string" ||
+      !request.serverInstanceId.trim()
+    ) {
       throw new SampAiError("Authenticated principal and server scope are required.", "TRUSTED_IDENTITY_REQUIRED");
     }
     if (

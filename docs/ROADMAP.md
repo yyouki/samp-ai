@@ -34,6 +34,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add an optional OpenAI Responses API provider adapter with injected fetch for testing.
 - [ ] Add another cloud or local model provider to verify provider portability.
 - [x] Add optional PostgreSQL conversation/session storage with server/actor/project/session isolation, transactional append batches, bounded retention, and exact-scope deletion.
+- [x] Serialize complete AgentRunner turns by conversation scope using FIFO in-memory locks and cross-process PostgreSQL session advisory locks.
 - [x] Add an in-memory tool registry with capability metadata.
 - [x] Add permission, autonomy, and approval-verifier gates for tool execution.
 - [x] Add a trusted execution-context factory backed by actor/policy resolvers and adapter capabilities.

@@ -22,7 +22,7 @@ Setiap append berjalan dalam satu transaksi PostgreSQL. Store membuat atau mengu
 
 Default: 500 pesan per load, 5.000 pesan tersimpan per percakapan, 100 pesan per append, 256 KiB per batch, dan 20.000 karakter per pesan. Opsi constructor dapat mengubah nilai dalam batas maksimum.
 
-Store hanya menserialisasi append batch, bukan seluruh siklus model/tool. Host harus menserialisasi pemanggilan AgentRunner.run untuk scope server/actor/project/session yang sama agar dua turn tidak memproses riwayat lama secara bersamaan.
+Interface ConversationStore sekarang memiliki `acquireTurn(conversationKey, signal)`. AgentRunner memperoleh lock eksklusif sebelum membaca riwayat dan menahannya sampai pemanggilan provider, dispatch tool, serta append akhir selesai. Implementasi PostgreSQL menggunakan session-level advisory lock pada koneksi pool khusus, sehingga beberapa proses Node.js berbagi koordinasi melalui database yang sama. Penantian lock mendukung cancellation dan dibatasi 30 detik; jika lock tidak diperoleh, run menghasilkan status timeout/cancelled tanpa memanggil provider. Karena satu turn menahan satu koneksi sementara operasi store memakai koneksi pool lainnya, kapasitas pool harus cukup untuk jumlah turn aktif ditambah query databasenya (minimal dua koneksi untuk satu turn aktif). Implementasi in-memory memakai mutex FIFO per key dan hanya mengoordinasikan satu proses.
 
 ## Wiring
 
@@ -37,10 +37,10 @@ Store hanya menserialisasi append batch, bukan seluruh siklus model/tool. Host h
       executionContexts
     );
 
-InMemoryAgentConversationStore tetap tersedia untuk tes dan pengembangan lokal. PostgresAgentConversationStore.clear(conversationKey) menghapus satu scope percakapan beserta seluruh pesannya. Panggil hanya setelah host mengotorisasi permintaan penghapusan actor.
+InMemoryAgentConversationStore tetap tersedia untuk tes dan pengembangan lokal. PostgresAgentConversationStore.clear(conversationKey) memperoleh turn lock yang sama sebelum menghapus satu scope percakapan beserta seluruh pesannya. Panggil hanya setelah host mengotorisasi permintaan penghapusan actor.
 
 ## Privasi dan operasional
 
-Row percakapan berisi teks pengguna, respons assistant, dan output tool. Batasi akses database untuk AI host, aktifkan enkripsi database dan backup melalui kontrol deployment, tetapkan retensi, serta hindari memasukkan secret atau data pribadi pemain yang tidak diperlukan ke prompt dan hasil tool. Batas pesan berlaku per percakapan, bukan kuota global database. Host produksi juga perlu membatasi total penyimpanan dan menserialisasi turn dalam scope yang sama.
+Row percakapan berisi teks pengguna, respons assistant, dan output tool. Batasi akses database untuk AI host, aktifkan enkripsi database dan backup melalui kontrol deployment, tetapkan retensi, serta hindari memasukkan secret atau data pribadi pemain yang tidak diperlukan ke prompt dan hasil tool. Batas pesan berlaku per percakapan, bukan kuota global database. Host produksi tetap perlu membatasi total penyimpanan dan menyesuaikan ukuran pool PostgreSQL untuk turn aktif sekaligus query store.
 
 Modul ini belum menyediakan dashboard, pencarian, ekspor, memori lintas project, atau identity provider produksi.

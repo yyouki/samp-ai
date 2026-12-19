@@ -9,6 +9,7 @@ const DEFAULT_MAX_STORED_MESSAGES = 5000;
 const DEFAULT_MAX_BATCH_MESSAGES = 100;
 const DEFAULT_MAX_BATCH_BYTES = 256 * 1024;
 const DEFAULT_MAX_MESSAGE_CHARS = 20_000;
+const TURN_LOCK_RETRY_MS = 25;
 
 export interface PostgresAgentConversationStoreOptions {
   readonly maxLoadMessages?: number;
@@ -165,6 +166,33 @@ function mapMessageRow(value: unknown, maxMessageChars: number): AgentMessage {
   }
 }
 
+function waitForTurnLockRetry(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new SampAiError(
+      "Conversation turn lock acquisition was cancelled.",
+      "CONVERSATION_TURN_LOCK_CANCELLED"
+    ));
+  }
+
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    };
+    const timer = setTimeout(finish, TURN_LOCK_RETRY_MS);
+    const abort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      reject(new SampAiError(
+        "Conversation turn lock acquisition was cancelled.",
+        "CONVERSATION_TURN_LOCK_CANCELLED"
+      ));
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+  });
+}
+
 function parseSequence(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 1) {
@@ -244,6 +272,62 @@ export class PostgresAgentConversationStore implements ConversationStore {
         throw new Error(name + " is outside its supported range.");
       }
     }
+  }
+
+  /**
+   * Holds a PostgreSQL session advisory lock on a dedicated pooled connection.
+   * The lock is shared across application processes using the same database.
+   */
+  async acquireTurn(
+    conversationKey: string,
+    signal?: AbortSignal
+  ): Promise<{ release(): Promise<void> }> {
+    if (typeof conversationKey !== "string" || conversationKey.length === 0) {
+      fail("Conversation key is required for turn locking.", "CONVERSATION_KEY_INVALID");
+    }
+    if (signal?.aborted) {
+      fail("Conversation turn lock acquisition was cancelled.", "CONVERSATION_TURN_LOCK_CANCELLED");
+    }
+
+    const client = await this.pool.connect();
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          fail("Conversation turn lock acquisition was cancelled.", "CONVERSATION_TURN_LOCK_CANCELLED");
+        }
+        const result = await client.query(
+          "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+          [conversationKey]
+        );
+        if (result.rows[0]?.acquired === true) break;
+        await waitForTurnLockRetry(signal);
+      }
+    } catch (error) {
+      client.release(error instanceof Error ? error : new Error("Conversation turn lock acquisition failed."));
+      throw error;
+    }
+
+    let released = false;
+    return {
+      release: async () => {
+        if (released) return;
+        released = true;
+        try {
+          const result = await client.query(
+            "SELECT pg_advisory_unlock(hashtextextended($1, 0)) AS released",
+            [conversationKey]
+          );
+          if (result.rows[0]?.released !== true) {
+            fail("PostgreSQL did not release the conversation turn lock.", "CONVERSATION_TURN_LOCK_LOST");
+          }
+        } catch (error) {
+          // Discard a client that may still own a session-level advisory lock.
+          client.release(error instanceof Error ? error : new Error("Conversation turn unlock failed."));
+          throw error;
+        }
+        client.release();
+      }
+    };
   }
 
   async load(conversationKey: string): Promise<readonly AgentMessage[]> {
@@ -330,12 +414,17 @@ export class PostgresAgentConversationStore implements ConversationStore {
   /** Delete exactly one server/actor/project/session scope; authorize at the host boundary. */
   async clear(conversationKey: string): Promise<void> {
     const scope = parseConversationKey(conversationKey);
-    await withClient(this.pool, async (client) => {
-      await client.query(
-        "DELETE FROM samp_ai_conversations WHERE server_instance_id = $1 AND actor_id = $2 " +
-        "AND project_id IS NOT DISTINCT FROM $3::text AND session_id = $4",
-        [scope.serverInstanceId, scope.actorId, scope.projectId ?? null, scope.sessionId]
-      );
-    });
+    const turnLock = await this.acquireTurn(conversationKey);
+    try {
+      await withClient(this.pool, async (client) => {
+        await client.query(
+          "DELETE FROM samp_ai_conversations WHERE server_instance_id = $1 AND actor_id = $2 " +
+          "AND project_id IS NOT DISTINCT FROM $3::text AND session_id = $4",
+          [scope.serverInstanceId, scope.actorId, scope.projectId ?? null, scope.sessionId]
+        );
+      });
+    } finally {
+      await turnLock.release();
+    }
   }
 }

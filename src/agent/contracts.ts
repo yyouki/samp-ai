@@ -56,9 +56,16 @@ export interface ModelProvider {
   complete(request: ModelProviderRequest): Promise<ModelProviderResponse>;
 }
 
+export interface ConversationTurnLock {
+  /** Releases the conversation turn; repeated calls must be safe. */
+  release(): Promise<void>;
+}
+
 export interface ConversationStore {
   load(conversationKey: string): Promise<readonly AgentMessage[]>;
   append(conversationKey: string, messages: readonly AgentMessage[]): Promise<void>;
+  /** Holds an exclusive lock across one complete AgentRunner turn. */
+  acquireTurn(conversationKey: string, signal?: AbortSignal): Promise<ConversationTurnLock>;
 }
 
 export interface AgentRunLimits {
