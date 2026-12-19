@@ -27,6 +27,7 @@ Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host,
 - [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md)
 - [Registry adapter dan credential PostgreSQL](POSTGRESQL_ADAPTER_RUNTIME_STATE.md)
 - [Mapping revision, approval, dan audit PostgreSQL](POSTGRESQL_MAPPING_STORAGE.md)
+- [Penyimpanan percakapan PostgreSQL](POSTGRESQL_CONVERSATIONS.md)
 - [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md)
 - [Penyimpanan Registry Adapter dan Credential](ADAPTER_STATE_STORAGE.md)
 - [Roadmap](ROADMAP.md)

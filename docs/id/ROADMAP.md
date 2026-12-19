@@ -25,7 +25,9 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 
 - [x] Agent loop provider-neutral dan OpenAI Responses API provider opsional.
 - [x] Tool registry, permission/autonomy gate, approval verifier interface.
-- [ ] Provider alternatif, conversation store persisten, token/cost budget.
+- [ ] Provider alternatif untuk menguji portabilitas.
+- [x] Penyimpanan percakapan/session PostgreSQL opsional dengan isolasi server/actor/project/session, append transaksional, retensi terbatas, dan penghapusan scope tepat.
+- [ ] Provider token/cost budget.
 - [x] Komponen host Ed25519 untuk menerbitkan dan memverifikasi receipt mapping dengan reviewer tepercaya, larangan self-approval, expiry, ikatan revision, dan pemeriksaan revokasi kunci. Identity provider serta UI reviewer produksi tetap menjadi tanggung jawab host.
 - [x] Service penolakan tepercaya dan audit keputusan approval PostgreSQL transaksional dengan riwayat terbatas serta backfill migration.
 - [x] Service query approval read-only untuk antrean request dan riwayat keputusan dengan scope terikat; identitas reviewer tetap di-resolve host dan query tidak mengekspos byte signature mentah.
@@ -60,3 +62,5 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [ ] TextDraw MVP, project memory, adapter C++/TypeScript/Rust, conformance suite, dashboard, extension manager.
 
 Fitur selesai bila schema/protokol, authorization, capability/fallback, failure tests, dokumentasi pengguna, serta preview/audit mutasi tersedia.
+
+Lihat [Penyimpanan Percakapan PostgreSQL](POSTGRESQL_CONVERSATIONS.md). Host harus menserialisasi seluruh agent turn untuk scope yang sama.

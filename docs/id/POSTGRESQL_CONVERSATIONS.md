@@ -1,0 +1,46 @@
+# Penyimpanan Percakapan PostgreSQL
+
+> Bahasa: Indonesia | English (../POSTGRESQL_CONVERSATIONS.md) · Indeks dokumentasi (INDEX.md)
+
+## Cakupan
+
+PostgresAgentConversationStore mengimplementasikan interface ConversationStore yang netral terhadap provider. Pesan agent disimpan melalui pool PostgreSQL yang diinjeksi; core tidak menambahkan dependency driver database.
+
+Jalankan migration secara berurutan sampai 0008_postgres_conversations.sql setelah 0007_scoped_autonomy_policies.sql.
+
+## Pemisahan scope
+
+AgentRunner membentuk conversation key dari tuple JSON berikut:
+
+    JSON.stringify([serverInstanceId, actorSubject, projectId ?? null, sessionId])
+
+Store memvalidasi key dan memisahkan server, actor, project opsional, serta session. Session ID yang sama pada project atau actor berbeda tidak akan membuka riwayat yang salah.
+
+## Append dan retensi
+
+Setiap append berjalan dalam satu transaksi PostgreSQL. Store membuat atau mengunci row percakapan, mengalokasikan nomor sequence berurutan, menyimpan seluruh batch, memperbarui sequence, lalu menghapus pesan yang melewati batas retensi. Batch append bersamaan tidak akan saling menyela. Hasil load dikembalikan dalam urutan kronologis.
+
+Default: 500 pesan per load, 5.000 pesan tersimpan per percakapan, 100 pesan per append, 256 KiB per batch, dan 20.000 karakter per pesan. Opsi constructor dapat mengubah nilai dalam batas maksimum.
+
+Store hanya menserialisasi append batch, bukan seluruh siklus model/tool. Host harus menserialisasi pemanggilan AgentRunner.run untuk scope server/actor/project/session yang sama agar dua turn tidak memproses riwayat lama secara bersamaan.
+
+## Wiring
+
+    import { AgentRunner, PostgresAgentConversationStore } from "samp-ai";
+
+    const conversations = new PostgresAgentConversationStore(pool);
+    const runner = new AgentRunner(
+      provider,
+      conversations,
+      skills,
+      dispatcher,
+      executionContexts
+    );
+
+InMemoryAgentConversationStore tetap tersedia untuk tes dan pengembangan lokal. PostgresAgentConversationStore.clear(conversationKey) menghapus satu scope percakapan beserta seluruh pesannya. Panggil hanya setelah host mengotorisasi permintaan penghapusan actor.
+
+## Privasi dan operasional
+
+Row percakapan berisi teks pengguna, respons assistant, dan output tool. Batasi akses database untuk AI host, aktifkan enkripsi database dan backup melalui kontrol deployment, tetapkan retensi, serta hindari memasukkan secret atau data pribadi pemain yang tidak diperlukan ke prompt dan hasil tool. Batas pesan berlaku per percakapan, bukan kuota global database. Host produksi juga perlu membatasi total penyimpanan dan menserialisasi turn dalam scope yang sama.
+
+Modul ini belum menyediakan dashboard, pencarian, ekspor, memori lintas project, atau identity provider produksi.
