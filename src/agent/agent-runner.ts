@@ -10,6 +10,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   ConversationStore,
+  ConversationTurnLock,
   ModelProvider,
   ProviderTool,
   ProviderToolCall
