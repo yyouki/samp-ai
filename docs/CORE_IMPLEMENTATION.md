@@ -52,7 +52,7 @@ npm run build
 
 ## HTTP adapter gateway
 
-The gateway exposes `GET /health`, adapter registration/liveness routes, and authenticated task claim/renew/result routes. Tasks come only from the typed internal action registry and in-memory queue. It binds each authenticated bearer credential to one adapter/server identity and applies a request body limit. The default bind address is loopback.
+The gateway exposes `GET /health`, adapter registration/liveness routes, and authenticated task claim/renew/result routes. Tasks come only from the typed internal action registry and AdapterTaskQueue. The queue is in-memory by default; optional file persistence is available for a single core process. It binds each authenticated bearer credential to one adapter/server identity and applies a request body limit. The default bind address is loopback.
 
 See [HTTP Adapter Gateway](ADAPTER_GATEWAY.md) for the route contract and production deployment warnings.
 
@@ -117,13 +117,13 @@ The included in-memory conversation store is for tests and local development onl
 
 ## Important boundaries
 
-- The registry is in-memory; persistent tool/extension storage is not implemented.
+- The adapter registry and tool/extension registry are in-memory; persistent tool/extension storage is not implemented.\n- AdapterTaskQueue supports an optional FileAdapterTaskQueuePersistence backend for one local core process. It atomically replaces a bounded file snapshot and recovers idempotent/non-idempotent leases conservatively. It is not a multi-process database queue; see [Task Queue Storage](TASK_QUEUE_STORAGE.md).
 - The loader validates candidates and computes a SHA-256 hash from the manifest and referenced instruction files, but does not install or activate them. The in-memory skill registry provides an initial review/enable lifecycle with injected verifiers; production persistence and cryptographic review/owner tokens are still required.
 - The permission engine requires a trusted `ApprovalVerifier`; this repository does not yet contain a production signature/identity service.
 - The `ExecutionContext` must be created by trusted backend authentication and policy code. Never construct it from model output or an untrusted game-client request.
 - Tool handlers must honor their `AbortSignal`. A timeout stops awaiting the result but cannot forcibly stop JavaScript code that ignores cancellation.
 - A non-read tool (draft, mutate, delete, publish, execute) is blocked unless an audit sink is configured. Production deployments need a durable append-only audit implementation. If the final success event cannot be persisted after a tool ran, the executor returns `AUDIT_PERSISTENCE_FAILED`; callers must check the operation state before retrying.
 - The OpenAI provider uses the Responses API. Configure it with a server-side API key and model name; do not expose credentials to game clients.
-- Durable conversation storage, generic adapter action/task dispatch, real Pawn adapter, and dashboard are not implemented in this phase. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
+- Durable conversation storage, persistent adapter registry/credentials, transactional multi-instance task storage, production Pawn runtime validation, and dashboard are not implemented in this phase. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
 
 This is an implementation scaffold, not a production-ready server integration.
