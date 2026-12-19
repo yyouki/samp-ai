@@ -11,7 +11,8 @@
 | Pawn adapter | [Panduan Pawn](PAWN_ADAPTER.md) | [Pawn Adapter](../PAWN_ADAPTER.md) |
 | Build dan release | [Panduan release](RELEASING.md) | [Releasing](../RELEASING.md) |
 | Preview editor | [Orkestrasi editor](MAPPING_PREVIEW_EDITOR.md) | [Preview Editor](../MAPPING_PREVIEW_EDITOR.md) |
-| Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) | [Anchor-relative Layout Planner](../MAPPING_LAYOUT_PLANNER.md) |
+| Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
+| Penyimpanan task queue | [Task Queue Storage](TASK_QUEUE_STORAGE.md) | [Anchor-relative Layout Planner](../MAPPING_LAYOUT_PLANNER.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
 | Handoff teknis | [Project Context](PROJECT_CONTEXT.md) | [Project Context](../PROJECT_CONTEXT.md) |
 
