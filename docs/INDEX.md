@@ -11,6 +11,7 @@
 | Pawn integration | [Pawn Adapter](PAWN_ADAPTER.md) |
 | Build and GitHub Releases | [Releasing](RELEASING.md) |
 | Preview editing | [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md) |
+| Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
 
