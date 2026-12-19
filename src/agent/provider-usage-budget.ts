@@ -4,7 +4,7 @@ import type { PostgresClientLike, PostgresPoolLike } from "../adapters/postgres-
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const PROVIDER_ID = /^[a-z][a-z0-9._-]{0,63}$/;
-const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 const TOKENS_PER_MILLION = 1_000_000n;
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 const RESERVATION_TTL_MINUTES = 60;
@@ -525,10 +525,12 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
         const inTokens = parseSafeInteger(expired.input_tokens_reserved, "reserved input tokens");
         const outTokens = parseSafeInteger(expired.output_tokens_reserved, "reserved output tokens");
         const cost = parseSafeInteger(expired.cost_micros_reserved, "reserved cost");
-        await updatePeriod(client, policy.policyId, "day", day, 0, 0, -(inTokens + outTokens), 0, -cost);
-        await updatePeriod(client, policy.policyId, "month", month, 0, 0, -(inTokens + outTokens), 0, -cost);
+        await updatePeriod(client, policy.policyId, "day", day, inTokens, outTokens, -(inTokens + outTokens), cost, -cost);
+        await updatePeriod(client, policy.policyId, "month", month, inTokens, outTokens, -(inTokens + outTokens), cost, -cost);
         await client.query(
-          "UPDATE samp_ai_provider_usage_reservations SET status = 'expired', finalized_at = clock_timestamp() " +
+          "UPDATE samp_ai_provider_usage_reservations SET status = 'expired', " +
+          "actual_input_tokens = input_tokens_reserved, actual_output_tokens = output_tokens_reserved, " +
+          "actual_cost_micros = cost_micros_reserved, usage_reported = FALSE, finalized_at = clock_timestamp() " +
           "WHERE reservation_id = $1::uuid AND status = 'reserved'",
           [expired.reservation_id]
         );
@@ -680,6 +682,15 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
       const day = parseDate(row.day_period_start, "day_period_start");
       const month = parseDate(row.month_period_start, "month_period_start");
       const stillReserved = row.status === "reserved";
+      const expiredInput = row.status === "expired"
+        ? parseSafeInteger(row.actual_input_tokens, "expired estimated input tokens")
+        : 0;
+      const expiredOutput = row.status === "expired"
+        ? parseSafeInteger(row.actual_output_tokens, "expired estimated output tokens")
+        : 0;
+      const expiredCost = row.status === "expired"
+        ? parseSafeInteger(row.actual_cost_micros, "expired estimated cost")
+        : 0;
       for (const period of ["day", "month"] as const) {
         await ensurePeriod(client, policy.policyId, period, period === "day" ? day : month);
         await updatePeriod(
@@ -687,10 +698,10 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
           policy.policyId,
           period,
           period === "day" ? day : month,
-          inputTokens,
-          outputTokens,
+          inputTokens - expiredInput,
+          outputTokens - expiredOutput,
           stillReserved ? -(reservedInput + reservedOutput) : 0,
-          actualCost,
+          actualCost - expiredCost,
           stillReserved ? -reservedCost : 0
         );
       }

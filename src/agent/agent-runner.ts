@@ -259,6 +259,12 @@ export class AgentRunner {
           messages: Object.freeze([...messages]),
           tools: Object.freeze([...providerTools])
         };
+        if (this.usageBudget && (!this.provider.providerId || !this.provider.modelId)) {
+          throw new SampAiError(
+            "Usage-budget enforcement requires stable providerId and modelId values on the provider adapter.",
+            "PROVIDER_USAGE_IDENTITY_REQUIRED"
+          );
+        }
         const budgetReservation = this.usageBudget
           ? await this.usageBudget.reserve({
               serverInstanceId: request.serverInstanceId,
