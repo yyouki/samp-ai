@@ -75,7 +75,8 @@ export class PermissionEngine {
       toolId: tool.id,
       draftHash,
       serverInstanceId: context.serverInstanceId,
-      ...(context.projectId ? { projectId: context.projectId } : {})
+      ...(context.projectId ? { projectId: context.projectId } : {}),
+      ...(context.revisionId ? { revisionId: context.revisionId } : {})
     });
 
     if (!verified) {
