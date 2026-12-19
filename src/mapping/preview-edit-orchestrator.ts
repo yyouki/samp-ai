@@ -33,6 +33,7 @@ export interface MappingDraftContent {
 }
 
 export interface MappingDraftRevision extends MappingDraftContent {
+  readonly serverInstanceId: string;
   readonly revisionId: string;
   readonly parentRevisionId?: string;
   readonly sourceRequestId: string;
@@ -42,6 +43,7 @@ export interface MappingDraftRevision extends MappingDraftContent {
 }
 
 export interface CreateMappingDraftRevisionInput {
+  readonly serverInstanceId: string;
   readonly sourceRequestId: string;
   readonly createdBy: string;
   readonly parentRevisionId?: string;
@@ -313,7 +315,8 @@ export class InMemoryMappingDraftRevisionStore implements MappingDraftRevisionSt
     const contentHash = createHash("sha256")
       .update(canonicalJson(content), "utf8")
       .digest("hex");
-    const priorRevisionId = this.sourceRequests.get(input.sourceRequestId);
+    const requestKey = input.serverInstanceId + "::" + content.projectId + "::" + input.sourceRequestId;
+    const priorRevisionId = this.sourceRequests.get(requestKey);
 
     if (priorRevisionId) {
       const prior = this.revisions.get(priorRevisionId);
@@ -328,6 +331,7 @@ export class InMemoryMappingDraftRevisionStore implements MappingDraftRevisionSt
 
     const revision: MappingDraftRevision = Object.freeze({
       ...content,
+      serverInstanceId: input.serverInstanceId,
       revisionId: randomUUID(),
       ...(input.parentRevisionId ? { parentRevisionId: input.parentRevisionId } : {}),
       sourceRequestId: input.sourceRequestId,
@@ -336,7 +340,7 @@ export class InMemoryMappingDraftRevisionStore implements MappingDraftRevisionSt
       createdAt: new Date().toISOString()
     });
     this.revisions.set(revision.revisionId, revision);
-    this.sourceRequests.set(input.sourceRequestId, revision.revisionId);
+    this.sourceRequests.set(requestKey, revision.revisionId);
     return structuredClone(revision);
   }
 
@@ -527,6 +531,7 @@ export class MappingPreviewEditOrchestrator {
           rotation: structuredClone(result.rotation)
         };
         const revision = await this.revisions.createRevision({
+          serverInstanceId: input.context.serverInstanceId,
           sourceRequestId: input.requestId,
           createdBy: input.context.actor.id,
           ...(input.parentRevisionId ? { parentRevisionId: input.parentRevisionId } : {}),
@@ -576,7 +581,7 @@ export class MappingPreviewEditOrchestrator {
     if (!revision) {
       throw new SampAiError("Mapping draft revision was not found.", "DRAFT_REVISION_NOT_FOUND");
     }
-    assertProjectContext(input.context, input.context.serverInstanceId, revision.projectId);
+    assertProjectContext(input.context, revision.serverInstanceId, revision.projectId);
 
     if (revision.interiorId !== 0 || revision.virtualWorldId !== 0) {
       throw new SampAiError(

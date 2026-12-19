@@ -52,9 +52,9 @@ The constructor takes:
 - A `MappingApprovalRequestPort`.
 - Optional polling/task-wait configuration.
 
-`InMemoryMappingDraftRevisionStore` is provided for tests and local experiments only. Implement `MappingDraftRevisionStore` with durable storage before using this across restarts or multiple backend instances. Implement `MappingApprovalRequestPort` using the application's actual approval UI/notification system. The orchestrator does not invent or sign approval receipts.
+`InMemoryMappingDraftRevisionStore` is provided for tests and local experiments. Optional PostgreSQL implementations are available: `PostgresMappingDraftRevisionStore` persists immutable revisions scoped by server/project and `PostgresMappingApprovalStore` persists approval requests, decisions, and externally-issued receipts. Both enforce database-level idempotency keys. Revisions carry `serverInstanceId`; applying a revision from another server scope is rejected.
 
-The orchestrator deduplicates a repeated `requestId` within one process. This is not durable cross-process idempotency. Production deployments need database-level uniqueness for request IDs, revisions, approvals, and operation IDs.
+The approval store does not authenticate human reviewers, sign receipts, or verify signatures. The host must connect it to a trusted approval UI/service and configure `ApprovalVerifier` to validate reviewer permission and the exact receipt target. See [PostgreSQL Mapping, Approval, and Audit Storage](POSTGRESQL_MAPPING_STORAGE.md).
 
 ## Basic call flow
 
