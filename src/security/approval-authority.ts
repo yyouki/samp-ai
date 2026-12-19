@@ -141,7 +141,7 @@ function parseSignedReceipt(receipt: ApprovalReceipt): SignedApprovalReceipt | u
     typeof candidate.approvalId !== "string" || !UUID_PATTERN.test(candidate.approvalId) ||
     typeof candidate.approvalRequestId !== "string" || !UUID_PATTERN.test(candidate.approvalRequestId) ||
     typeof candidate.revisionId !== "string" || !UUID_PATTERN.test(candidate.revisionId) ||
-    typeof candidate.approvedBy !== "string" || !IDENTIFIER_PATTERN.test(candidate.approvedBy) ||
+    typeof candidate.approvedBy !== "string" || !isSafeActorId(candidate.approvedBy) ||
     typeof candidate.toolId !== "string" || !TOOL_PATTERN.test(candidate.toolId) ||
     typeof candidate.draftHash !== "string" || !HASH_PATTERN.test(candidate.draftHash) ||
     typeof candidate.serverInstanceId !== "string" || !IDENTIFIER_PATTERN.test(candidate.serverInstanceId) ||
@@ -156,6 +156,13 @@ function parseSignedReceipt(receipt: ApprovalReceipt): SignedApprovalReceipt | u
   return candidate as SignedApprovalReceipt;
 }
 
+function isSafeActorId(value: unknown): value is string {
+  return typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= 128 &&
+    !/[\\u0000-\\u001f\\u007f]/.test(value);
+}
+
 function assertRequestRecord(request: ApprovalAuthorityRequest): void {
   if (
     !request ||
@@ -165,7 +172,7 @@ function assertRequestRecord(request: ApprovalAuthorityRequest): void {
     !HASH_PATTERN.test(request.draftHash) ||
     !IDENTIFIER_PATTERN.test(request.serverInstanceId) ||
     !IDENTIFIER_PATTERN.test(request.projectId) ||
-    !IDENTIFIER_PATTERN.test(request.requestedBy) ||
+    !isSafeActorId(request.requestedBy) ||
     !["pending", "approved", "rejected"].includes(request.status)
   ) {
     fail("Approval storage returned a malformed request.", "APPROVAL_REQUEST_INVALID");
@@ -208,7 +215,7 @@ export class Ed25519ApprovalAuthority implements ApprovalVerifier {
     if (
       !principal ||
       typeof principal.subject !== "string" ||
-      !IDENTIFIER_PATTERN.test(principal.subject) ||
+      !isSafeActorId(principal.subject) ||
       !UUID_PATTERN.test(approvalRequestId)
     ) {
       fail("An authenticated principal and valid approval request ID are required.", "APPROVAL_IDENTITY_REQUIRED");
@@ -229,7 +236,7 @@ export class Ed25519ApprovalAuthority implements ApprovalVerifier {
     if (
       !reviewer ||
       reviewer.id !== principal.subject ||
-      !IDENTIFIER_PATTERN.test(reviewer.id)
+      !isSafeActorId(reviewer.id)
     ) {
       fail("Reviewer identity does not match the authenticated principal.", "APPROVAL_REVIEWER_IDENTITY_MISMATCH");
     }
