@@ -17,6 +17,7 @@
 | Worker operation ledger | [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) | [Worker Operation Ledger](../WORKER_OPERATION_LEDGER.md) |
 | Penyimpanan state adapter | [Registry dan Credential](ADAPTER_STATE_STORAGE.md) | [Adapter State Storage](../ADAPTER_STATE_STORAGE.md) |
 | PostgreSQL adapter runtime | [Registry dan Credential bersama](POSTGRESQL_ADAPTER_RUNTIME_STATE.md) | [PostgreSQL Adapter Runtime State](../POSTGRESQL_ADAPTER_RUNTIME_STATE.md) |
+| Penyimpanan mapping dan audit PostgreSQL | [Revision, Approval, dan Audit](POSTGRESQL_MAPPING_STORAGE.md) | [PostgreSQL Mapping Storage](../POSTGRESQL_MAPPING_STORAGE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
 | Handoff teknis | [Project Context](PROJECT_CONTEXT.md) | [Project Context](../PROJECT_CONTEXT.md) |
 

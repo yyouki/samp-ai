@@ -17,6 +17,7 @@
 | Durable worker operations | [Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) |
 | Adapter state storage | [Adapter Registry and Credential Storage](ADAPTER_STATE_STORAGE.md) |
 | PostgreSQL adapter runtime state | [Shared Registry and Credentials](POSTGRESQL_ADAPTER_RUNTIME_STATE.md) |
+| PostgreSQL mapping and audit storage | [Revisions, Approvals, and Audit](POSTGRESQL_MAPPING_STORAGE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
 

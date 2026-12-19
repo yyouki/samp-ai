@@ -30,4 +30,6 @@ Default: pollIntervalMs 1000, maxPolls 120, taskTimeoutMs 15000. Setiap polling 
 
 Apply memerlukan izin mapping.apply dan ApprovalReceipt yang cocok dengan tool ID, hash revisi, server, serta project. Pawn saat ini menolak interior/virtual world selain 0/0 karena CreateObject bersifat global.
 
-InMemoryMappingDraftRevisionStore hanya untuk tes. Produksi membutuhkan revision store persisten dan MappingApprovalRequestPort yang terhubung ke UI approval. Deduplication request berlaku dalam satu proses saja.
+InMemoryMappingDraftRevisionStore tersedia untuk tes dan eksperimen lokal. Implementasi PostgreSQL opsional tersedia: PostgresMappingDraftRevisionStore menyimpan revision immutable dalam scope server/project dan PostgresMappingApprovalStore menyimpan approval request, keputusan, serta receipt dari layanan eksternal. Keduanya menegakkan idempotency key di database. Revision membawa serverInstanceId; apply dari server berbeda akan ditolak.
+
+Approval store tidak mengautentikasi reviewer manusia, menandatangani receipt, atau memverifikasi signature. Host harus menghubungkannya ke UI/layanan approval tepercaya dan mengonfigurasi ApprovalVerifier untuk memeriksa permission reviewer serta target receipt secara tepat. Lihat [Penyimpanan Mapping, Approval, dan Audit PostgreSQL](POSTGRESQL_MAPPING_STORAGE.md).

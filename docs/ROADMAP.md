@@ -39,7 +39,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a trusted execution-context factory backed by actor/policy resolvers and adapter capabilities.
 - [x] Add tool input/output validation, timeouts, and optional audit events.
 - [x] Integrate provider-specific Responses API function-call and function-output mapping.
-- [ ] Implement signed approval receipts and persistent audit storage.
+- [ ] Implement the trusted human approval service and cryptographic receipt issuer/verifier.
+- [x] Add a PostgreSQL audit sink for tool lifecycle events.
 - [x] Add in-memory skill lifecycle: candidate → maintainer review → server-owner enablement.
 - [x] Enforce per-skill tool allowlists through a dedicated dispatcher.
 - [x] Add bounded steps/tool calls, time budget, and cancellation propagation to tool handlers.
@@ -56,8 +57,9 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add live PostgreSQL integration tests and a PostgreSQL 16 CI service job for task/ledger migrations, idempotency, advisory-lock capacity, concurrent claims, lease recovery, and gateway flow.
 - [x] Implement a shared PostgreSQL adapter registry with database-clock heartbeat checks and multi-instance visibility.
 - [x] Implement PostgreSQL bearer credential storage with digest-only persistence, revocation, and transactional token rotation.
-- [ ] Verify the new registry/credential live integration tests on the PR #8 CI run.
-- [ ] Add transactional database storage for mapping revisions, approvals, and audit records.
+- [x] Verify the shared registry/credential live integration tests on the PR #8 CI run.
+- [x] Add PostgreSQL storage for immutable mapping revisions, scoped approval requests/decisions, external receipt persistence, and tool audit events.
+- [ ] Verify migration 0004 and mapping/approval/audit live integration tests on the PR #9 CI run.
 - [x] Add a Pawn reference filterscript for authenticated hello, task polling, heartbeat, result submission, player-state reads, global object creation, session-bound per-player previews, and interactive preview editing (runtime compilation/live validation remains open).
 - [ ] Compile and connect the Pawn reference adapter to a real SA-MP/open.mp server with the documented HTTPS/JSON dependencies.
 - [x] Report server/runtime metadata and the six implemented Pawn capabilities in the handshake.

@@ -576,7 +576,7 @@ export class MappingPreviewEditOrchestrator {
     if (!revision) {
       throw new SampAiError("Mapping draft revision was not found.", "DRAFT_REVISION_NOT_FOUND");
     }
-    assertProjectContext(input.context, input.context.serverInstanceId, revision.projectId);
+    assertProjectContext(input.context, revision.serverInstanceId, revision.projectId);
 
     if (revision.interiorId !== 0 || revision.virtualWorldId !== 0) {
       throw new SampAiError(

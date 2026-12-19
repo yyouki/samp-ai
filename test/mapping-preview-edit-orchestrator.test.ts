@@ -401,3 +401,30 @@ test("editor request IDs cannot be reused for a different payload", async () => 
       error.code === "ORCHESTRATION_IDEMPOTENCY_CONFLICT"
   );
 });
+
+
+test("global apply rejects a revision persisted for another server instance", async () => {
+  const harness = createHarness();
+  const foreignRevision = await harness.revisionStore.createRevision({
+    serverInstanceId: "another-mapping-server",
+    sourceRequestId: "foreign-server-revision-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+
+  await assert.rejects(
+    harness.orchestrator.enqueueApprovedApply({
+      context: harness.context,
+      adapterId: ADAPTER_ID,
+      revisionId: foreignRevision.revisionId,
+      approval: createApproval(harness.context, foreignRevision.contentHash),
+      operationId: "foreign-server-apply-op-0001",
+      idempotencyKey: "foreign-server-apply-key-0001"
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ORCHESTRATION_SCOPE_MISMATCH"
+  );
+  assert.equal(harness.adapter.getObjects("hospital").length, 0);
+});

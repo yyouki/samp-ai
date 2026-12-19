@@ -15,9 +15,15 @@ import {
   PostgresAdapterRegistry,
   PostgresBearerAdapterAuthenticator,
   PostgresAdapterTaskQueue,
+  PostgresMappingDraftRevisionStore,
+  PostgresMappingApprovalStore,
+  PostgresAuditSink,
   ProtocolValidator,
   createDefaultSchemaValidator,
-  type AdapterTaskResult
+  type AdapterTaskResult,
+  type MappingDraftContent,
+  type ApprovalReceipt,
+  type AuditEvent
 } from "../src/index.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -87,6 +93,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0003_adapter_registry_and_credentials.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0004_mapping_revisions_approvals_audit.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -198,11 +207,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions"].sort()
     );
   } finally {
     await context.dispose();
@@ -828,6 +837,224 @@ test("live PostgreSQL task queue awaits the shared asynchronous adapter registry
     assert.ok(leased);
     assert.equal(leased.taskId, queued.taskId);
     assert.equal(leased.state, "leased");
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+const liveMappingDraft: MappingDraftContent = {
+  draftId: "live-hospital-draft",
+  projectId: "hospital",
+  objectId: "hospital-wall-01",
+  modelId: 19377,
+  position: { x: 101, y: 202, z: 5 },
+  rotation: { x: 0, y: 0, z: 90 },
+  interiorId: 0,
+  virtualWorldId: 0
+};
+
+async function createLiveMappingRevision(
+  context: IntegrationContext,
+  sourceRequestId = "live-mapping-revision-0001",
+  content: MappingDraftContent = liveMappingDraft,
+  parentRevisionId?: string
+) {
+  const store = new PostgresMappingDraftRevisionStore(context.pool);
+  return store.createRevision({
+    serverInstanceId: identity.serverInstanceId,
+    sourceRequestId,
+    createdBy: "live-mapping-author",
+    ...(parentRevisionId ? { parentRevisionId } : {}),
+    content
+  });
+}
+
+test("live PostgreSQL mapping revisions are immutable, scoped, and idempotent", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresMappingDraftRevisionStore(context.pool);
+    const input = {
+      serverInstanceId: identity.serverInstanceId,
+      sourceRequestId: "live-mapping-revision-0001",
+      createdBy: "live-mapping-author",
+      content: liveMappingDraft
+    };
+    const [created, duplicate] = await Promise.all([
+      store.createRevision(input),
+      store.createRevision(input)
+    ]);
+
+    assert.equal(created.revisionId, duplicate.revisionId);
+    assert.equal(created.serverInstanceId, identity.serverInstanceId);
+    assert.match(created.contentHash, /^[0-9a-f]{64}$/);
+    assert.deepEqual(await store.getRevision(created.revisionId), created);
+
+    await assert.rejects(
+      () => store.createRevision({
+        ...input,
+        content: { ...liveMappingDraft, position: { x: 999, y: 202, z: 5 } }
+      }),
+      hasErrorCode("DRAFT_REVISION_IDEMPOTENCY_CONFLICT")
+    );
+
+    const child = await store.createRevision({
+      ...input,
+      sourceRequestId: "live-mapping-revision-child-0001",
+      parentRevisionId: created.revisionId,
+      content: {
+        ...liveMappingDraft,
+        position: { x: 102, y: 203, z: 5 }
+      }
+    });
+    assert.equal(child.parentRevisionId, created.revisionId);
+    assert.deepEqual(
+      (await store.listRevisions(identity.serverInstanceId, "hospital", 10)).map((item) => item.revisionId).sort(),
+      [created.revisionId, child.revisionId].sort()
+    );
+    assert.equal((await store.listRevisions("other-mapping-server", "hospital")).length, 0);
+
+    const stored = await context.pool.query(
+      "SELECT content_hash, content_data, parent_revision_id FROM samp_ai_mapping_draft_revisions " +
+      "WHERE revision_id = $1::uuid",
+      [child.revisionId]
+    );
+    assert.equal(stored.rows[0]?.parent_revision_id, created.revisionId);
+    assert.equal(stored.rows[0]?.content_hash, child.contentHash);
+    assert.deepEqual(stored.rows[0]?.content_data.position, { x: 102, y: 203, z: 5 });
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL approval requests bind to immutable revisions and persist human decisions", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const revision = await createLiveMappingRevision(context);
+    const approvals = new PostgresMappingApprovalStore(context.pool);
+    const request = {
+      requestId: "live-mapping-approval-0001",
+      toolId: "mapping.apply_draft",
+      revisionId: revision.revisionId,
+      draftHash: revision.contentHash,
+      serverInstanceId: identity.serverInstanceId,
+      projectId: revision.projectId,
+      requestedBy: "live-mapping-requester"
+    };
+    const [created, replay] = await Promise.all([
+      approvals.requestApproval(request),
+      approvals.requestApproval(request)
+    ]);
+    assert.equal(created.approvalRequestId, replay.approvalRequestId);
+
+    await assert.rejects(
+      () => approvals.requestApproval({ ...request, draftHash: "0".repeat(64) }),
+      hasErrorCode("APPROVAL_DRAFT_HASH_MISMATCH")
+    );
+
+    const pending = await approvals.getApprovalRequest(created.approvalRequestId);
+    assert.equal(pending?.status, "pending");
+
+    const receipt: ApprovalReceipt = {
+      approvalId: "live-human-approval-0001",
+      approvedBy: "live-authorized-reviewer",
+      toolId: "mapping.apply_draft",
+      draftHash: revision.contentHash,
+      serverInstanceId: identity.serverInstanceId,
+      projectId: revision.projectId,
+      issuedAt: new Date().toISOString(),
+      signature: "signed-receipt-from-external-approval-authority"
+    };
+    const approved = await approvals.recordApprovalReceipt(created.approvalRequestId, receipt);
+    const approvedReplay = await approvals.recordApprovalReceipt(created.approvalRequestId, receipt);
+    assert.equal(approved.status, "approved");
+    assert.deepEqual(approved.receipt, receipt);
+    assert.deepEqual(approvedReplay.receipt, receipt);
+
+    await assert.rejects(
+      () => approvals.recordApprovalReceipt(created.approvalRequestId, {
+        ...receipt,
+        draftHash: "f".repeat(64)
+      }),
+      hasErrorCode("APPROVAL_RECEIPT_SCOPE_MISMATCH")
+    );
+
+    const rejectedRequest = await approvals.requestApproval({
+      ...request,
+      requestId: "live-mapping-rejection-0001"
+    });
+    const rejected = await approvals.rejectRequest(
+      rejectedRequest.approvalRequestId,
+      "live-second-reviewer",
+      "The preview needs another revision."
+    );
+    const rejectedReplay = await approvals.rejectRequest(
+      rejectedRequest.approvalRequestId,
+      "live-second-reviewer",
+      "The preview needs another revision."
+    );
+    assert.equal(rejected.status, "rejected");
+    assert.equal(rejectedReplay.status, "rejected");
+    assert.equal(
+      (await approvals.listApprovalRequests(identity.serverInstanceId, revision.projectId, 10, "pending")).length,
+      0
+    );
+    assert.equal(
+      (await approvals.listApprovalRequests(identity.serverInstanceId, revision.projectId, 10)).length,
+      2
+    );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL audit sink appends scoped tool events and bounds event payloads", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const audit = new PostgresAuditSink(context.pool);
+    const started: AuditEvent = {
+      event: "tool.started",
+      toolId: "mapping.preview.begin_edit",
+      actorId: "live-audit-admin",
+      serverInstanceId: identity.serverInstanceId,
+      projectId: "hospital",
+      timestamp: new Date().toISOString(),
+      details: { request_id: "live-audit-request-0001" }
+    };
+    const succeeded: AuditEvent = {
+      ...started,
+      event: "tool.succeeded",
+      timestamp: new Date(Date.now() + 1).toISOString(),
+      details: { result: "draft_created", revision_id: randomUUID() }
+    };
+
+    await audit.write(started);
+    await audit.write(succeeded);
+
+    const rows = await context.pool.query(
+      "SELECT audit_id, event, tool_id, actor_id, server_instance_id, project_id, details, recorded_at " +
+      "FROM samp_ai_audit_events WHERE server_instance_id = $1 AND project_id = $2 " +
+      "ORDER BY event_at, audit_id",
+      [identity.serverInstanceId, "hospital"]
+    );
+    assert.equal(rows.rows.length, 2);
+    assert.deepEqual(rows.rows.map((row) => row.event), ["tool.started", "tool.succeeded"]);
+    assert.ok(rows.rows.every((row) => typeof row.audit_id === "string"));
+    assert.ok(rows.rows.every((row) => row.recorded_at instanceof Date));
+    assert.deepEqual(rows.rows[0]?.details, { request_id: "live-audit-request-0001" });
+
+    await assert.rejects(
+      () => audit.write({ ...started, details: { oversized: "x".repeat(70 * 1024) } }),
+      hasErrorCode("AUDIT_EVENT_TOO_LARGE")
+    );
+    const count = await context.pool.query("SELECT COUNT(*)::integer AS count FROM samp_ai_audit_events");
+    assert.equal(count.rows[0]?.count, 2);
   } finally {
     await context.dispose();
   }

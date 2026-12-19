@@ -25,7 +25,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 
 - [x] Agent loop provider-neutral dan OpenAI Responses API provider opsional.
 - [x] Tool registry, permission/autonomy gate, approval verifier interface.
-- [ ] Provider alternatif, conversation store persisten, signed approval, audit storage, token/cost budget.
+- [ ] Provider alternatif, conversation store persisten, layanan approval manusia dan signature receipt, token/cost budget.
+- [x] PostgreSQL audit sink untuk lifecycle tool.
 
 ## Fase 3 — Adapter Pawn
 
@@ -35,8 +36,10 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] PostgreSQL task queue dan worker operation ledger transaksional.
 - [x] PostgreSQL adapter registry bersama dengan heartbeat berbasis database clock.
 - [x] Credential PostgreSQL dengan penyimpanan digest saja, revokasi, dan rotasi atomik.
-- [ ] Verifikasi tes live registry/credential pada CI PR #8.
-- [ ] Storage transaksional untuk mapping revision, approval, dan audit; bounded object queue dan native-world directive.
+- [x] Verifikasi tes live registry/credential pada CI PR #8.
+- [x] PostgreSQL storage untuk mapping revision immutable, approval request/decision, receipt eksternal, dan audit event.
+- [ ] Verifikasi migration 0004 serta live integration test mapping/approval/audit pada CI PR #9.
+- [ ] Bounded object queue dan native-world directive.
 
 ## Fase 4 — Mapping MVP
 

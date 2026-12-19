@@ -6,7 +6,7 @@ SAMP.AI adalah proyek open-source untuk membantu pengembangan server SA-MP dan o
 
 **Status: early core scaffold.** Repository memiliki TypeScript core, schema protokol, adapter registry, task queue (in-memory atau optional file persistence lokal), Mock Game Adapter, Pawn reference filterscript, serta orkestrasi preview editor dan approval.
 
-Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host, dashboard admin, autentikasi actor produksi, approval service, dan audit storage belum tersedia. Implementasi PostgreSQL menambahkan registry adapter bersama serta penyimpanan digest bearer credential dengan heartbeat berbasis waktu database, revokasi, dan rotasi token atomik lintas gateway. Snapshot file lokal tetap tersedia untuk satu proses core. Pawn filterscript masih perlu dikompilasi dan diuji pada server target.
+Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host, dashboard admin, autentikasi actor produksi, dan layanan approval manusia tepercaya belum tersedia. Implementasi PostgreSQL menyediakan registry adapter bersama, penyimpanan credential berbasis digest, mapping draft revision immutable, approval request/decision, receipt eksternal, dan audit event. Snapshot file lokal tetap tersedia untuk satu proses core. Pawn filterscript masih perlu diuji pada server target.
 
 ## Komponen saat ini
 
@@ -26,6 +26,7 @@ Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host,
 - [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md)
 - [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md)
 - [Registry adapter dan credential PostgreSQL](POSTGRESQL_ADAPTER_RUNTIME_STATE.md)
+- [Mapping revision, approval, dan audit PostgreSQL](POSTGRESQL_MAPPING_STORAGE.md)
 - [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md)
 - [Penyimpanan Registry Adapter dan Credential](ADAPTER_STATE_STORAGE.md)
 - [Roadmap](ROADMAP.md)
