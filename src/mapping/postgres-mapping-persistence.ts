@@ -75,7 +75,7 @@ function assertText(value: string, field: string, maxLength = 128): void {
     typeof value !== "string" ||
     value.trim().length === 0 ||
     value.length > maxLength ||
-    /[\\u0000-\\u001f\\u007f]/.test(value)
+    /[\u0000-\u001f\u007f]/.test(value)
   ) {
     throw new SampAiError(field + " must be non-empty text without control characters.", "MAPPING_STORAGE_IDENTIFIER_INVALID");
   }
@@ -187,6 +187,9 @@ interface MappingRevisionRow extends Record<string, unknown> {
   revision_id: string;
   server_instance_id: string;
   project_id: string;
+  draft_id: string;
+  object_id: string;
+  model_id: number;
   parent_revision_id: string | null;
   source_request_id: string;
   content_data: unknown;
@@ -206,6 +209,10 @@ function mapRevisionRow(row: MappingRevisionRow): MappingDraftRevision {
     !UUID_PATTERN.test(row.revision_id) ||
     !IDENTIFIER_PATTERN.test(row.server_instance_id) ||
     !IDENTIFIER_PATTERN.test(row.project_id) ||
+    content.projectId !== row.project_id ||
+    content.draftId !== row.draft_id ||
+    content.objectId !== row.object_id ||
+    content.modelId !== row.model_id ||
     !REQUEST_ID_PATTERN.test(row.source_request_id) ||
     typeof row.created_by !== "string" ||
     row.created_by.length === 0 ||
@@ -666,7 +673,7 @@ export class PostgresAuditSink implements AuditSink {
     if (
       !event ||
       !AUDIT_EVENTS.has(event.event) ||
-      !/^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_-]*)+$/.test(event.toolId) ||
+      !/^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$/.test(event.toolId) ||
       typeof event.actorId !== "string" || event.actorId.trim().length === 0 || event.actorId.length > 128 ||
       !IDENTIFIER_PATTERN.test(event.serverInstanceId) ||
       (event.projectId !== undefined && !IDENTIFIER_PATTERN.test(event.projectId)) ||
