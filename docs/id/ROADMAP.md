@@ -30,6 +30,7 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Service penolakan tepercaya dan audit keputusan approval PostgreSQL transaksional dengan riwayat terbatas serta backfill migration.
 - [x] Service query approval read-only untuk antrean request dan riwayat keputusan dengan scope terikat; identitas reviewer tetap di-resolve host dan query tidak mengekspos byte signature mentah.
 - [x] Tambahkan grant/resolver permission actor berscope PostgreSQL, administrasi grant oleh host authorizer, dan audit event grant/revocation append-only dalam transaksi.
+- [x] Simpan mode otonomi server/project dan allowlist tool terbatas dengan prioritas override project, fallback aman `draft_only`, serta audit policy transaksional.
 - [x] PostgreSQL audit sink untuk lifecycle tool.
 
 ## Fase 3 — Adapter Pawn

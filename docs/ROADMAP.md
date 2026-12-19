@@ -43,6 +43,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a trusted rejection decision service and transactional PostgreSQL approval decision audit with bounded history lookup and migration backfill.
 - [x] Add a trusted, read-only approval review query service for scoped request queues and decision history; keep reviewer identity host-resolved and omit raw signature bytes from query views.
 - [x] Add PostgreSQL-scoped actor permission grants/resolution, host-authorized grant administration, and transactional append-only grant/revocation audit events.
+- [x] Persist server/project autonomy modes and bounded tool allowlists with project override precedence, safe `draft_only` fallback, and transactional policy audit.
 - [x] Add a PostgreSQL audit sink for tool lifecycle events.
 - [x] Add in-memory skill lifecycle: candidate → maintainer review → server-owner enablement.
 - [x] Enforce per-skill tool allowlists through a dedicated dispatcher.
