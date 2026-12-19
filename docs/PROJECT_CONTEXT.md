@@ -1,6 +1,6 @@
 # Project Context and Durable Handoff
 
-Last reviewed: 2026-11-25
+Last reviewed: 2026-12-19
 
 This file is the durable project memory for future development sessions and coding agents. Read it before making architectural changes. Keep it updated whenever behavior, boundaries, tests, or the next implementation step changes.
 
@@ -19,13 +19,13 @@ The AI core must remain independent of Pawn. It communicates with game runtimes 
 Core building blocks include:
 
 - Protocol validators and JSON Schema validation.
-- Adapter registry, typed action contracts, authenticated HTTP gateway, and in-memory task queue.
+- Adapter registry, typed action contracts, authenticated HTTP gateway, and typed task queue with optional single-process file persistence.
 - Task leases, idempotency keys, schema-validated results, and protection against automatic retry of non-idempotent tasks.
 - Provider-neutral agent loop and model-provider interface.
 - Tool registry, permission/autonomy gates, approval verification interfaces, and extension/skill lifecycle.
 - Deterministic Mock Game Adapter for end-to-end tests without a live game server.
 
-The queue, adapter registry, mock world, and Pawn preview/editor state are currently in memory. There is no durable task database, operation ledger, conversation store, or production audit store yet.
+The queue remains in-memory by default but now supports an optional atomic file snapshot backend for one core process. The adapter registry, mock world, and Pawn preview/editor state remain in memory. There is still no transactional multi-instance task database, durable worker-side operation ledger, conversation store, or production audit store.
 
 ## Current Pawn reference adapter
 
@@ -74,14 +74,14 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 4. Bind every player-targeted task to the current `player_session_id`; never cache it across reconnects. Check both session ID and logical preview ID before editing, reading, or clearing.
 5. A Pawn preview is private to one player and only one preview is tracked per player. It is volatile and is cleaned on disconnect and filterscript unload.
 6. `CreateObject` is global. The current Pawn action is not per-interior or per-virtual-world despite accepting only 0/0 requested context values.
-7. Non-idempotent mutations must not be blindly retried after an unknown outcome. The current queue is in memory and has no durable deduplication across process restarts.
+7. Non-idempotent mutations must not be blindly retried after an unknown outcome. File-backed queue recovery marks a non-idempotent task that was leased during restart as `TASK_OUTCOME_UNKNOWN`; this does not provide durable game-side operation deduplication.
 8. Never claim exact undo for native GTA world-object removal. The mock records a simulated directive only.
 9. Never execute arbitrary model-generated Pawn, C++, shell, or database code on a server.
 
 ## Important files
 
 - `src/adapters/adapter-action-registry.ts` — typed action definitions and contract registry.
-- `src/adapters/adapter-task-queue.ts` — enqueue/claim/lease/complete lifecycle.
+- `src/adapters/adapter-task-queue.ts` — enqueue/claim/lease/complete lifecycle and restart recovery.\n- `src/adapters/adapter-task-queue-persistence.ts` — persistence port and atomic local-file backend.
 - `src/protocol/http-adapter-gateway.ts` — authenticated adapter HTTP routes.
 - `src/adapters/pawn/register-pawn-actions.ts` — Pawn-specific allowlisted action schemas and policies.
 - `adapters/pawn/samp_ai_adapter.pwn` — reference filterscript and native dispatch.
@@ -98,7 +98,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - Latest verified CI for the interactive preview-editor implementation: [run #45623852494](https://github.com/yyouki/SAMP.AI/actions/runs/45623852494), commit `bf3064878975e370de89f8ffddb09372268e926a` — type-check succeeded, 57 tests passed / 0 failed, and build succeeded.
 - Pawn contract tests validate the TypeScript schemas and task queue behavior; they do not compile Pawn.
 - The Pawn filterscript has **not** been compiled against a real SA-MP/open.mp server include set or live-tested with `https_samp` and `pawn-json-parser`. Treat it as a reference implementation only.
-- No production authenticator, persistent queue/database, durable operation dedupe, signed approval receipt store, recoverable object index, packaged installer, or complete runnable AI/dashboard host application is complete.
+- The file-backed task queue is single-process only and performs synchronous full-snapshot writes. There is no transactional database queue for multiple core instances, no persistent adapter registry/credentials, and no durable game-side worker operation ledger.\n- No production authenticator, signed approval receipt store, recoverable object index, packaged installer, or complete runnable AI/dashboard host application is complete.
 - Preview revision storage and approval-request integration are interfaces; the included revision store is in-memory only. The gateway has no public admin endpoint for enqueuing tasks.
 - Verify the latest Actions run and repository head before reporting a test result. Do not reuse an old CI result after changing code.
 
@@ -117,7 +117,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 
 1. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
 2. Build a runnable backend host and secure admin interface that wires the AI agent, trusted actor resolver, task queue, editor orchestrator, and approval request/verification ports.
-3. Replace in-memory queue, adapter registry, revision store, and operation deduplication with durable transactional storage.
+3. Replace the local file queue and in-memory adapter registry, revision store, and operation deduplication with a transactional database backend for multi-instance deployments. Keep the persistence port replaceable; a future Rust storage service is optional, not required for the TypeScript core.
 4. Add production credentials, signed approval receipts, persistent audit events, and a recoverable server-object inventory.
 5. Continue Mapping MVP with catalog provenance, bounded object batches, undo/restore for server-created objects, and compensation.
 6. Keep English and Indonesian Markdown pages synchronized through docs/INDEX.md and docs/id/INDEX.md.

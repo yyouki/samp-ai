@@ -12,6 +12,7 @@
 | Build and GitHub Releases | [Releasing](RELEASING.md) |
 | Preview editing | [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
+| Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
 
