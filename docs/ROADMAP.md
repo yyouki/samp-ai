@@ -40,6 +40,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add tool input/output validation, timeouts, and optional audit events.
 - [x] Integrate provider-specific Responses API function-call and function-output mapping.
 - [x] Add a host-side Ed25519 mapping approval issuer/verifier with trusted reviewer resolution, self-approval protection, expiry, exact revision binding, and key revocation checks. Production identity provider and reviewer UI remain host responsibilities.
+- [x] Add a trusted rejection decision service and transactional PostgreSQL approval decision audit with bounded history lookup and migration backfill.
 - [x] Add a PostgreSQL audit sink for tool lifecycle events.
 - [x] Add in-memory skill lifecycle: candidate → maintainer review → server-owner enablement.
 - [x] Enforce per-skill tool allowlists through a dedicated dispatcher.
