@@ -11,7 +11,8 @@ Dokumen ini adalah memori teknis permanen di repository. Baca sebelum mengubah a
 - src/adapters/adapter-action-registry.ts — action/schema.
 - src/adapters/adapter-task-queue.ts — queue lokal sinkron/lease/idempotency.
 - src/adapters/postgres-adapter-task-queue.ts — PostgreSQL queue asinkron dan transactional.
-- migrations/0001_adapter_task_queue.sql — schema dan index PostgreSQL queue.
+- src/adapters/postgres-adapter-operation-ledger.ts — durable intent/result ledger untuk action non-idempotent.
+- migrations/0001_adapter_task_queue.sql dan 0002_adapter_operation_ledger.sql — schema PostgreSQL.
 - src/adapters/adapter-runtime-state-persistence.ts — snapshot file lokal untuk registry dan digest credential.
 - src/protocol/http-adapter-gateway.ts — endpoint adapter.
 - adapters/pawn/samp_ai_adapter.pwn — reference filterscript.
@@ -48,6 +49,6 @@ Release berisi dist, source/config Pawn, schema, docs, dua file AMX, build-info,
 
 ## Keterbatasan dan langkah berikutnya
 
-Queue lokal tetap in-memory secara default, dengan opsi snapshot file untuk satu proses. PostgresAdapterTaskQueue menyediakan queue asinkron berbasis transaksi PostgreSQL untuk task dan concurrent worker. Metadata registry adapter dan digest bearer credential masih memakai file lokal opsional; hasil pemulihan adapter ditandai stale dan wajib handshake ulang. Belum ada worker-side operation deduplication, database registry/credential, revision/approval/audit storage, backend host lengkap, dashboard, signed approval service, atau installer.
+Queue lokal tetap in-memory secara default, dengan opsi snapshot file untuk satu proses. PostgresAdapterTaskQueue menyediakan queue asinkron berbasis transaksi PostgreSQL untuk task dan concurrent worker. PostgresAdapterOperationLedger menyimpan intent dan hasil action non-idempotent serta menolak eksekusi ulang otomatis lintas sesi worker; outcome yang tidak diketahui tetap memerlukan pemeriksaan manual. Metadata registry adapter dan digest bearer credential masih memakai file lokal opsional; hasil pemulihan adapter ditandai stale dan wajib handshake ulang. Database registry/credential, revision/approval/audit storage, backend host lengkap, dashboard, signed approval service, dan installer masih belum tersedia.
 
-Langkah berikut: jalankan live integration test PostgreSQL; implementasikan durable worker-side operation deduplication; pindahkan registry/credential/revision/approval/audit ke storage produksi; lanjutkan backend host/admin UI dan mapping catalog, batch, revision, undo/restore.
+Langkah berikut: jalankan live integration test PostgreSQL; pindahkan registry/credential/revision/approval/audit ke storage produksi; lanjutkan backend host/admin UI dan mapping catalog, batch, revision, undo/restore.

@@ -36,6 +36,7 @@ npm run build
 | `src/adapters/adapter-task-queue-persistence.ts` | Persistence port and atomic single-process file snapshot backend |
 | `src/adapters/adapter-task-queue.ts` | Synchronous typed task queue with leases, idempotency, retry policy, and optional local-file persistence |
 | `src/adapters/postgres-adapter-task-queue.ts` | Asynchronous PostgreSQL queue with transactional enqueue, SKIP LOCKED claims, lease validation, and result completion |
+| `src/adapters/postgres-adapter-operation-ledger.ts` | Durable operation intent/result ledger with worker-session fencing for non-idempotent actions |
 | `src/adapters/bearer-adapter-authenticator.ts` | Hashed bearer authenticator with optional digest persistence |
 | `src/adapters/adapter-runtime-state-persistence.ts` | Atomic local-file persistence for adapter metadata and bearer-token digests |
 | `src/adapters/adapter-registry.ts` | Stores authenticated adapter identities, advertised capabilities, and heartbeat expiry |
@@ -55,7 +56,7 @@ npm run build
 
 ## HTTP adapter gateway
 
-The gateway exposes `GET /health`, adapter registration/liveness routes, and authenticated task claim/renew/result routes. Tasks come only from the typed internal action registry and `AdapterTaskQueue`. Queue tasks, adapter metadata, and bearer-token digests can each use optional local-file persistence for a single core process. The credential file stores SHA-256 digests only; restored adapter records are stale until a new hello handshake. The gateway binds each credential to one adapter/server identity and applies a request body limit. The default bind address is loopback.
+The gateway exposes `GET /health`, adapter registration/liveness routes, authenticated task claim/renew/result routes, and optional durable operation begin/complete routes. It accepts a synchronous local task queue or an asynchronous PostgreSQL queue through a shared queue port. When `PostgresAdapterOperationLedger` is configured, non-idempotent adapters must persist operation intent before native execution and persist the result before task finalization. The gateway binds each credential to one adapter/server identity and applies a request body limit. The default bind address is loopback.
 
 See [HTTP Adapter Gateway](ADAPTER_GATEWAY.md) for the route contract and production deployment warnings.
 
@@ -67,7 +68,7 @@ The registry does not implement credential authentication itself. The HTTP gatew
 
 ## PostgreSQL task queue
 
-`PostgresAdapterTaskQueue` is the optional asynchronous backend for multi-process deployments. It uses a transaction-scoped advisory lock for per-adapter enqueue limits, a database unique constraint for idempotency, and `FOR UPDATE SKIP LOCKED` for concurrent task claims. Only SHA-256 digests of lease tokens are stored. It persists task queue state only; it does not persist adapter registry metadata, credentials, mapping revisions, approval records, audit events, or worker-side operation ledgers. The host supplies and owns a PostgreSQL connection pool, and must apply `migrations/0001_adapter_task_queue.sql` first. See [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md).
+`PostgresAdapterTaskQueue` is the optional asynchronous backend for multi-process task dispatch. It uses a transaction-scoped advisory lock for per-adapter enqueue limits, a database unique constraint for idempotency, and `FOR UPDATE SKIP LOCKED` for concurrent task claims. Only SHA-256 digests of lease tokens are stored. `PostgresAdapterOperationLedger` stores operation intent and result records for non-idempotent worker actions and fences unfinished operations by worker session ID. The task queue and operation ledger share a host-owned PostgreSQL connection pool but use separate tables. Apply migrations 0001 and 0002 before starting the gateway. See [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) and [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md).
 
 ## Execution context
 
@@ -132,6 +133,6 @@ The included in-memory conversation store is for tests and local development onl
 - Tool handlers must honor their `AbortSignal`. A timeout stops awaiting the result but cannot forcibly stop JavaScript code that ignores cancellation.
 - A non-read tool (draft, mutate, delete, publish, execute) is blocked unless an audit sink is configured. Production deployments need a durable append-only audit implementation. If the final success event cannot be persisted after a tool ran, the executor returns `AUDIT_PERSISTENCE_FAILED`; callers must check the operation state before retrying.
 - The OpenAI provider uses the Responses API. Configure it with a server-side API key and model name; do not expose credentials to game clients.
-- Durable conversation storage, transactional adapter registry/credential storage, durable worker-side operation deduplication, mapping revision/approval/audit storage, production Pawn runtime validation, and dashboard are not implemented in this phase. The optional PostgreSQL backend persists tasks only. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
+- Durable conversation storage, transactional adapter registry/credential storage, mapping revision/approval/audit storage, production Pawn runtime validation, and dashboard are not implemented in this phase. PostgreSQL now supports task persistence and a separate durable worker operation ledger, but it does not make external game-side effects exactly-once or provide shared adapter registry/credential state.
 
 This is an implementation scaffold, not a production-ready server integration.

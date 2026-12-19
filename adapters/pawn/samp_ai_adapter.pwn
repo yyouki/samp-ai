@@ -26,6 +26,8 @@
 #define SAMP_AI_REQ_POLL 102
 #define SAMP_AI_REQ_HEARTBEAT 103
 #define SAMP_AI_REQ_RESULT 104
+#define SAMP_AI_REQ_OPERATION_BEGIN 105
+#define SAMP_AI_REQ_OPERATION_COMPLETE 106
 
 new g_SampAiGateway[192];
 new g_SampAiToken[256];
@@ -43,6 +45,9 @@ new g_SampAiHeartbeatTimer = -1;
 
 new g_SampAiTaskId[64];
 new g_SampAiLeaseToken[128];
+new g_SampAiWorkerSessionId[128];
+new g_SampAiPendingTaskResponse[SAMP_AI_MAX_BODY];
+new g_SampAiPendingResultBody[SAMP_AI_MAX_BODY];
 new g_SampAiCreatedObjectCount;
 new g_SampAiPreviewObject[MAX_PLAYERS];
 new g_SampAiPreviewId[MAX_PLAYERS][101];
@@ -125,6 +130,7 @@ public OnFilterScriptInit()
         return 0;
     }
 
+    SampAI_CreateWorkerSessionId();
     print("[SAMP.AI] Starting Pawn adapter handshake...");
     SampAI_SendHello();
     return 1;
@@ -451,6 +457,97 @@ public SampAI_OnHttpResponse(index, response[], status, error)
         return 1;
     }
 
+    if (index == SAMP_AI_REQ_OPERATION_BEGIN)
+    {
+        if (error != HTTPS_ERROR_NONE || status != 200)
+        {
+            printf("[SAMP.AI] Operation begin uncertain for task %s. status=%d transport_error=%d",
+                g_SampAiTaskId, status, error);
+            return 1;
+        }
+
+        new documentId;
+        if (!JSON_Parse(response, documentId))
+        {
+            print("[SAMP.AI] Could not parse operation begin response; adapter is paused.");
+            return 1;
+        }
+
+        new root = JSON_GetRootNode(documentId);
+        new disposition[32];
+        new bool:valid = JSON_GetStringByPath(
+            root, "disposition", disposition, sizeof(disposition)
+        );
+        if (!valid)
+        {
+            JSON_DestroyDocument(documentId);
+            print("[SAMP.AI] Operation begin response has no disposition; adapter is paused.");
+            return 1;
+        }
+
+        if (!strcmp(disposition, "execute", true) ||
+            !strcmp(disposition, "bypass", true))
+        {
+            JSON_DestroyDocument(documentId);
+            SampAI_ExecutePendingTask();
+            return 1;
+        }
+
+        if (!strcmp(disposition, "replay", true))
+        {
+            new resultJson[SAMP_AI_MAX_BODY];
+            if (!JSON_GetStringByPath(root, "result_json", resultJson, sizeof(resultJson)))
+            {
+                JSON_DestroyDocument(documentId);
+                print("[SAMP.AI] Operation replay is missing its stored result; adapter is paused.");
+                return 1;
+            }
+            format(
+                g_SampAiPendingResultBody,
+                sizeof(g_SampAiPendingResultBody),
+                "{\"lease_token\":\"%s\",\"worker_session_id\":\"%s\",\"result\":%s}",
+                g_SampAiLeaseToken,
+                g_SampAiWorkerSessionId,
+                resultJson
+            );
+            JSON_DestroyDocument(documentId);
+            SampAI_SubmitPendingTaskResult();
+            return 1;
+        }
+
+        if (!strcmp(disposition, "outcome_unknown", true))
+        {
+            format(
+                g_SampAiPendingResultBody,
+                sizeof(g_SampAiPendingResultBody),
+                "{\"lease_token\":\"%s\",\"worker_session_id\":\"%s\",\"result\":{\"status\":\"failed\",\"error\":{\"code\":\"TASK_OUTCOME_UNKNOWN\",\"message\":\"A previous worker session started this native operation but did not persist its result. Inspect the game server before retrying.\"}}}",
+                g_SampAiLeaseToken,
+                g_SampAiWorkerSessionId
+            );
+            JSON_DestroyDocument(documentId);
+            SampAI_SubmitPendingTaskResult();
+            return 1;
+        }
+
+        JSON_DestroyDocument(documentId);
+        printf("[SAMP.AI] Operation is %s; no native action was executed. Manual inspection is required.", disposition);
+        return 1;
+    }
+
+    if (index == SAMP_AI_REQ_OPERATION_COMPLETE)
+    {
+        if (error != HTTPS_ERROR_NONE || status != 200)
+        {
+            printf("[SAMP.AI] Operation completion uncertain for task %s. status=%d transport_error=%d",
+                g_SampAiTaskId, status, error);
+            return 1;
+        }
+
+        // The durable operation result is committed. It is now safe to finalize the queue task.
+        SampAI_SubmitPendingTaskResult();
+        return 1;
+    }
+
     if (index == SAMP_AI_REQ_RESULT)
     {
         if (error == HTTPS_ERROR_NONE && status == 200)
@@ -459,6 +556,8 @@ public SampAI_OnHttpResponse(index, response[], status, error)
             g_SampAiTaskPending = false;
             g_SampAiTaskId[0] = EOS;
             g_SampAiLeaseToken[0] = EOS;
+            g_SampAiPendingTaskResponse[0] = EOS;
+            g_SampAiPendingResultBody[0] = EOS;
         }
         else
         {
@@ -474,8 +573,16 @@ public SampAI_OnHttpResponse(index, response[], status, error)
 
 stock SampAI_HandleTask(const response[])
 {
+    if (strlen(response) >= sizeof(g_SampAiPendingTaskResponse))
+    {
+        print("[SAMP.AI] Task response is too large; no action was executed.");
+        return 0;
+    }
+
+    format(g_SampAiPendingTaskResponse, sizeof(g_SampAiPendingTaskResponse), "%s", response);
+
     new taskDocument;
-    if (!JSON_Parse(response, taskDocument))
+    if (!JSON_Parse(g_SampAiPendingTaskResponse, taskDocument))
     {
         print("[SAMP.AI] Could not parse task response; no action was executed.");
         return 0;
@@ -487,16 +594,71 @@ stock SampAI_HandleTask(const response[])
         JSON_GetStringByPath(root, "task.taskId", g_SampAiTaskId, sizeof(g_SampAiTaskId)) &&
         JSON_GetStringByPath(root, "task.leaseToken", g_SampAiLeaseToken, sizeof(g_SampAiLeaseToken)) &&
         JSON_GetStringByPath(root, "task.actionId", actionId, sizeof(actionId));
-
     payloadNode = JSON_GetByPath(root, "task.payload");
+
     if (!valid || payloadNode == JSON_INVALID_NODE)
     {
         JSON_DestroyDocument(taskDocument);
         print("[SAMP.AI] Task envelope is incomplete; no action was executed.");
         return 0;
     }
+    JSON_DestroyDocument(taskDocument);
 
     g_SampAiTaskPending = true;
+
+    new body[512], path[160];
+    if (!SampAI_BuildOperationRequest(body, sizeof(body)))
+    {
+        print("[SAMP.AI] Could not build durable operation request; adapter is paused.");
+        return 0;
+    }
+
+    format(path, sizeof(path), "/v1/adapters/operations/%s/begin", g_SampAiTaskId);
+    if (!SampAI_PostJson(
+        SAMP_AI_REQ_OPERATION_BEGIN,
+        path,
+        body,
+        "SampAI_OnHttpResponse"
+    ))
+    {
+        print("[SAMP.AI] Could not submit operation begin; adapter is paused before native execution.");
+        return 0;
+    }
+    return 1;
+}
+
+stock bool:SampAI_BuildOperationRequest(body[], maxlen)
+{
+    new documentId, root = JSON_BuildObject(documentId);
+    if (root == JSON_INVALID_NODE) return false;
+
+    JSON_ObjectSetString(root, "lease_token", g_SampAiLeaseToken);
+    JSON_ObjectSetString(root, "worker_session_id", g_SampAiWorkerSessionId);
+
+    new bool:serialized = JSON_Serialize(root, body, maxlen, false);
+    JSON_DestroyDocument(documentId);
+    return serialized;
+}
+
+stock SampAI_ExecutePendingTask()
+{
+    new taskDocument;
+    if (!JSON_Parse(g_SampAiPendingTaskResponse, taskDocument))
+    {
+        print("[SAMP.AI] Could not reload pending task; no native action was executed.");
+        return 0;
+    }
+
+    new root = JSON_GetRootNode(taskDocument);
+    new actionId[80], payloadNode;
+    new bool:valid = JSON_GetStringByPath(root, "task.actionId", actionId, sizeof(actionId));
+    payloadNode = JSON_GetByPath(root, "task.payload");
+    if (!valid || payloadNode == JSON_INVALID_NODE)
+    {
+        JSON_DestroyDocument(taskDocument);
+        print("[SAMP.AI] Pending task payload is incomplete; no native action was executed.");
+        return 0;
+    }
 
     new resultDocument, resultRoot = JSON_BuildObject(resultDocument);
     new resultNode = JSON_CreateObject(resultDocument);
@@ -515,21 +677,15 @@ stock SampAI_HandleTask(const response[])
     );
 
     JSON_ObjectSetString(resultRoot, "lease_token", g_SampAiLeaseToken);
+    JSON_ObjectSetString(resultRoot, "worker_session_id", g_SampAiWorkerSessionId);
     if (succeeded)
     {
         JSON_ObjectSetString(resultNode, "status", "succeeded");
-    }
-    else
-    {
-        JSON_ObjectSetString(resultNode, "status", "failed");
-    }
-
-    if (succeeded)
-    {
         JSON_ObjectSetValue(resultNode, "output", outputNode);
     }
     else
     {
+        JSON_ObjectSetString(resultNode, "status", "failed");
         new errorNode = JSON_CreateObject(resultDocument);
         JSON_ObjectSetString(errorNode, "code", errorCode);
         JSON_ObjectSetString(errorNode, "message", errorMessage);
@@ -537,33 +693,71 @@ stock SampAI_HandleTask(const response[])
     }
 
     JSON_ObjectSetValue(resultRoot, "result", resultNode);
-
-    new body[SAMP_AI_MAX_BODY];
-    new bool:serialized = JSON_Serialize(resultRoot, body, sizeof(body), false);
-
+    new bool:serialized = JSON_Serialize(
+        resultRoot,
+        g_SampAiPendingResultBody,
+        sizeof(g_SampAiPendingResultBody),
+        false
+    );
     JSON_DestroyDocument(resultDocument);
     JSON_DestroyDocument(taskDocument);
 
     if (!serialized)
     {
-        print("[SAMP.AI] Could not serialize task result. Adapter is paused for manual inspection.");
+        print("[SAMP.AI] Could not serialize operation result. Adapter is paused for manual inspection.");
         return 0;
     }
 
     new path[160];
-    format(path, sizeof(path), "/v1/adapters/tasks/%s/result", g_SampAiTaskId);
+    format(path, sizeof(path), "/v1/adapters/operations/%s/complete", g_SampAiTaskId);
+    if (!SampAI_PostJson(
+        SAMP_AI_REQ_OPERATION_COMPLETE,
+        path,
+        g_SampAiPendingResultBody,
+        "SampAI_OnHttpResponse"
+    ))
+    {
+        print("[SAMP.AI] Could not persist operation result. Adapter is paused before task completion.");
+        return 0;
+    }
+    return 1;
+}
 
+stock SampAI_SubmitPendingTaskResult()
+{
+    new path[160];
+    format(path, sizeof(path), "/v1/adapters/tasks/%s/result", g_SampAiTaskId);
     if (!SampAI_PostJson(
         SAMP_AI_REQ_RESULT,
         path,
-        body,
+        g_SampAiPendingResultBody,
         "SampAI_OnHttpResponse"
     ))
     {
         print("[SAMP.AI] Could not submit task result. Adapter is paused for manual inspection.");
         return 0;
     }
+    return 1;
+}
 
+stock SampAI_CreateWorkerSessionId()
+{
+    new year, month, day, hour, minute, second;
+    getdate(year, month, day);
+    gettime(hour, minute, second);
+    format(
+        g_SampAiWorkerSessionId,
+        sizeof(g_SampAiWorkerSessionId),
+        "pawn_%04d%02d%02d_%02d%02d%02d_%d_%d",
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        GetTickCount(),
+        random(2000000000)
+    );
     return 1;
 }
 

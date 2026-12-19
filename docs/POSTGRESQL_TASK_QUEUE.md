@@ -14,9 +14,10 @@ Apply the migration before creating the queue:
 
 ~~~sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_adapter_task_queue.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0002_adapter_operation_ledger.sql
 ~~~
 
-The migration creates samp_ai_adapter_tasks, a unique idempotency constraint, and partial indexes for claiming, lease expiry, task TTL, and terminal retention.
+Migration 0001 creates samp_ai_adapter_tasks, a unique idempotency constraint, and partial indexes for claiming, lease expiry, task TTL, and terminal retention. Migration 0002 creates the worker operation intent/result ledger; see [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md).
 
 ## Configuration
 
@@ -90,7 +91,7 @@ The queue never automatically redispatches an uncertain non-idempotent action. O
 ## Important boundaries
 
 - This is task-queue persistence, not the full production persistence layer. Adapter registry state, credentials, conversation history, mapping revisions, approvals, and audit events are not stored by this class. Each gateway process still needs a valid adapter-liveness view; this queue does not synchronize registrations or credential changes between processes.
-- This implementation does not create exactly-once game effects. A server-side action may execute before its result reaches the queue. Durable worker-side operation deduplication is still required before production use.
+- This queue implementation does not create exactly-once game effects. Configure `PostgresAdapterOperationLedger` on `HttpAdapterGateway` and require adapters to call operations/begin before non-idempotent native actions and operations/complete before task result submission. The ledger prevents automatic re-execution of unfinished operations across worker sessions, but uncertain effects still require manual inspection.
 - A PostgreSQL transaction cannot roll back an external SA-MP/open.mp native call. Mutating adapters must keep their own operation ledger and report uncertain outcomes conservatively.
 - The queue has no built-in database migration runner, pool shutdown, connection health endpoint, or metrics exporter.
 - Use least-privilege database credentials, TLS, backups, statement/connection timeouts, and operational monitoring.
@@ -99,4 +100,4 @@ The existing AdapterTaskQueue and file persistence remain useful for single-proc
 
 ## Validation status
 
-Unit tests use a scripted fake PostgreSQL pool to verify transaction boundaries, idempotency handling, active queue locking, SKIP LOCKED claim SQL, digest-only lease storage, lease validation, and rollback behavior. A live PostgreSQL integration test against a real server remains a separate deployment validation step.
+Unit tests use scripted fake PostgreSQL pools to verify queue and operation-ledger transaction boundaries, idempotency, active queue locking, SKIP LOCKED claim SQL, digest-only lease storage, worker-session transitions, result replay, lease validation, and rollback behavior. A live PostgreSQL integration test against a real server remains a separate deployment validation step.

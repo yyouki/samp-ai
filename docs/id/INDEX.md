@@ -14,6 +14,7 @@
 | Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
 | Penyimpanan task queue | [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) | [Task Queue Storage](../TASK_QUEUE_STORAGE.md) |
 | PostgreSQL queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) | [PostgreSQL Task Queue](../POSTGRESQL_TASK_QUEUE.md) |
+| Worker operation ledger | [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) | [Worker Operation Ledger](../WORKER_OPERATION_LEDGER.md) |
 | Penyimpanan state adapter | [Registry dan Credential](ADAPTER_STATE_STORAGE.md) | [Adapter State Storage](../ADAPTER_STATE_STORAGE.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
 | Handoff teknis | [Project Context](PROJECT_CONTEXT.md) | [Project Context](../PROJECT_CONTEXT.md) |

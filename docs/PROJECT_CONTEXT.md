@@ -19,13 +19,13 @@ The AI core must remain independent of Pawn. It communicates with game runtimes 
 Core building blocks include:
 
 - Protocol validators and JSON Schema validation.
-- Adapter registry, typed action contracts, authenticated HTTP gateway, synchronous local task queue, and asynchronous PostgreSQL task queue.
+- Adapter registry, typed action contracts, authenticated HTTP gateway, synchronous local task queue, asynchronous PostgreSQL task queue, and durable worker operation ledger.
 - Task leases, idempotency keys, schema-validated results, and protection against automatic retry of non-idempotent tasks.
 - Provider-neutral agent loop and model-provider interface.
 - Tool registry, permission/autonomy gates, approval verification interfaces, and extension/skill lifecycle.
 - Deterministic Mock Game Adapter for end-to-end tests without a live game server.
 
-The synchronous queue remains in-memory by default and supports an optional atomic file snapshot backend for one core process. An optional asynchronous PostgresAdapterTaskQueue persists task state transactionally and supports concurrent workers using row locks and SKIP LOCKED. Adapter metadata and SHA-256 bearer-token digests can also use separate optional local file snapshots; restored adapter records are marked stale and must reconnect. The mock world and Pawn preview/editor state remain in memory. There is still no durable worker-side operation ledger, transactional adapter registry/credential store, conversation store, mapping revision/approval store, or production audit store.
+The synchronous queue remains in-memory by default and supports an optional atomic file snapshot backend for one core process. An optional asynchronous PostgresAdapterTaskQueue persists task state transactionally and supports concurrent workers using row locks and SKIP LOCKED. PostgresAdapterOperationLedger stores intent/results for non-idempotent worker actions and marks unfinished operations outcome_unknown when a different worker session takes over; this is at-most-once attempt protection, not exactly-once game execution. Adapter metadata and SHA-256 bearer-token digests can also use separate optional local file snapshots; restored adapter records are marked stale and must reconnect. The mock world and Pawn preview/editor state remain in memory. Transactional adapter registry/credential storage, conversation store, mapping revision/approval store, and production audit store are still outstanding.
 
 ## Current Pawn reference adapter
 
@@ -84,6 +84,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - `src/adapters/adapter-task-queue.ts` — enqueue/claim/lease/complete lifecycle and restart recovery.\n- `src/adapters/adapter-task-queue-persistence.ts` — persistence port and atomic local-file backend.
 - `src/adapters/postgres-adapter-task-queue.ts` — asynchronous PostgreSQL transactions and concurrent claims.
 - `migrations/0001_adapter_task_queue.sql` — PostgreSQL task schema and indexes.
+- `migrations/0002_adapter_operation_ledger.sql` — durable worker operation intent/result schema.
 - `src/protocol/http-adapter-gateway.ts` — authenticated adapter HTTP routes.
 - `src/adapters/pawn/register-pawn-actions.ts` — Pawn-specific allowlisted action schemas and policies.
 - `adapters/pawn/samp_ai_adapter.pwn` — reference filterscript and native dispatch.
@@ -101,7 +102,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - Pawn contract tests validate the TypeScript schemas and task queue behavior; they do not compile Pawn.
 - The Pawn filterscript has **not** been compiled against a real SA-MP/open.mp server include set or live-tested with `https_samp` and `pawn-json-parser`. Treat it as a reference implementation only.
 - The file-backed task queue, adapter registry, and bearer credential snapshots are single-process only and perform synchronous full-snapshot writes. Adapter records are restored as stale; credentials are stored as SHA-256 digests only.
-- The PostgreSQL queue persists tasks with transactions and concurrent claims; it does not persist registry/credentials or make game-side execution exactly-once. Its automated tests use a fake PostgreSQL pool; a live PostgreSQL integration test remains outstanding. Worker-side operation deduplication is not implemented.
+- The PostgreSQL queue persists tasks with transactions and concurrent claims. The operation ledger stores non-idempotent operation intent/results and does not replay unfinished operations across worker sessions. Neither component persists registry/credentials or makes game-side execution exactly-once. Automated tests use fake PostgreSQL pools; live PostgreSQL integration testing remains outstanding.
 - No production actor authenticator, signed approval receipt store, recoverable object index, packaged installer, or complete runnable AI/dashboard host application is complete.
 - Preview revision storage and approval-request integration are interfaces; the included revision store is in-memory only. The gateway has no public admin endpoint for enqueuing tasks.
 - Verify the latest Actions run and repository head before reporting a test result. Do not reuse an old CI result after changing code.
@@ -121,7 +122,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 
 1. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
 2. Build a runnable backend host and secure admin interface that wires the AI agent, trusted actor resolver, task queue, editor orchestrator, and approval request/verification ports.
-3. Extend transactional PostgreSQL storage to adapter registry, protected credentials, mapping revisions, approvals, and audit events. Implement durable worker-side operation deduplication and add live PostgreSQL integration tests. Use a protected secret manager for production credentials. Keep storage interfaces replaceable; a future Rust storage service is optional, not required for the TypeScript core.
+3. Add live PostgreSQL integration tests and extend transactional storage to adapter registry, protected credentials, mapping revisions, approvals, and audit events. Keep the operation ledger conservative and require manual reconciliation for unknown native outcomes. Use a protected secret manager for production credentials. A future Rust storage service remains optional, not required for the TypeScript core.
 4. Add production credentials, signed approval receipts, persistent audit events, and a recoverable server-object inventory.
 5. Continue Mapping MVP with catalog provenance, bounded object batches, undo/restore for server-created objects, and compensation.
 6. Keep English and Indonesian Markdown pages synchronized through docs/INDEX.md and docs/id/INDEX.md.

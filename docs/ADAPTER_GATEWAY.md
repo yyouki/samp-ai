@@ -20,6 +20,8 @@ An AI Core service or trusted server-side orchestrator may enqueue a task throug
 | GET | `/v1/adapters/tasks/next` | Adapter bearer token | Claim the next leased task for this adapter |
 | POST | `/v1/adapters/tasks/{taskId}/renew` | Adapter bearer token + lease token | Renew a valid task lease |
 | POST | `/v1/adapters/tasks/{taskId}/result` | Adapter bearer token + lease token | Submit a validated task result |
+| POST | `/v1/adapters/operations/{taskId}/begin` | Adapter bearer token + lease token | Persist operation intent before a non-idempotent native action |
+| POST | `/v1/adapters/operations/{taskId}/complete` | Adapter bearer token + lease token | Persist the native action result before task finalization |
 
 The authenticated credential is bound server-side to one `adapterId` and one `serverInstanceId`. The gateway does not trust those identities from an arbitrary request body.
 
@@ -43,9 +45,10 @@ The task queue is in-memory by default. A single-process local deployment can in
 2. Trusted orchestration code validates user permissions, draft approval, and autonomy before calling `AdapterTaskQueue.enqueue()`.
 3. The queue verifies the target adapter is active and advertises every required capability, validates the payload schema, applies a queue limit, and records an idempotency key.
 4. The adapter polls `GET /v1/adapters/tasks/next`. A claimed task includes an opaque lease token and expiry.
-5. The adapter executes the typed action using its own allowlisted native implementation. It must not interpret task fields as source code or shell commands.
-6. The adapter submits a result to `POST /result`. The queue validates the result schema and finalizes the task.
-7. If a lease expires, an idempotent action may be requeued up to its attempt limit. A non-idempotent action is marked `TASK_OUTCOME_UNKNOWN` and is never blindly retried.
+5. Before executing a non-idempotent action, the adapter calls `POST /operations/{taskId}/begin` with its current lease token and a worker-session ID unique to this process. The gateway validates the lease and writes the intent to PostgreSQL.
+6. The adapter executes the typed action using its own allowlisted native implementation. It must not interpret task fields as source code or shell commands.
+7. The adapter calls `POST /operations/{taskId}/complete` with the same worker-session ID and result. It submits `POST /tasks/{taskId}/result` only after the operation result is durably stored.
+8. If a lease expires, an idempotent action may be requeued up to its attempt limit. A non-idempotent action is marked `TASK_OUTCOME_UNKNOWN` and is never blindly retried.
 
 Example result payload:
 
@@ -63,7 +66,7 @@ Example result payload:
 
 A failed result must include `error.code` and `error.message`. Successful and partially successful results must satisfy the registered result schema.
 
-**Important:** lease expiry cannot prove that an adapter did not perform the side effect. Adapters must implement their own durable deduplication keyed by task ID/idempotency key before production use. For non-idempotent actions, the queue stops automatic retry and asks an operator to inspect server state.
+**Important:** lease expiry cannot prove that an adapter did not perform the side effect. Configure `PostgresAdapterOperationLedger` on the gateway and make each worker call begin before native execution and complete before task finalization. For non-idempotent actions, a new worker session encountering an unfinished intent is told `outcome_unknown`; it must not execute the action again. This is at-most-once attempt protection, not exactly-once game execution. See [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md).
 
 ## Idempotency and queue limits
 
@@ -71,9 +74,9 @@ A failed result must include `error.code` and `error.message`. Successful and pa
 - Reusing the same key with the same action and payload returns the original task.
 - Reusing the same key with a different action or payload returns an idempotency conflict.
 - The initial queue has configurable task TTL, lease duration, per-adapter queue limit, and attempt limit.
-- The adapter registry remains in-memory. Queue tasks can survive process restarts when `FileAdapterTaskQueuePersistence` is configured.
+- The adapter registry remains in-memory by default; file snapshots are single-process only. Queue tasks can survive local process restarts with `FileAdapterTaskQueuePersistence`, or use `PostgresAdapterTaskQueue` for transactional task storage.
 - The file backend is single-process only, rewrites a bounded snapshot synchronously, and does not provide transactional cross-process leasing.
-- Multi-instance deployments require a transactional database, worker deduplication, dead-letter handling, and audit retention.
+- Multi-instance deployments need a PostgreSQL-backed adapter registry/credential service, operation ledger, dead-letter handling, and audit retention. The operation ledger is optional at gateway construction and must be configured for non-idempotent worker protection.
 
 ## Heartbeat and stale adapters
 
@@ -125,7 +128,7 @@ See [Task Queue Storage](TASK_QUEUE_STORAGE.md) and [Adapter Registry and Creden
 
 This stage provides adapter registration/liveness plus a typed task queue that is in-memory by default and can optionally persist local snapshots. It does not yet provide:
 - a compiled and live-tested Pawn adapter; an initial reference filterscript exists for player-state reads, global object creation, and session-bound per-player previews, but it has not been validated against a real SA-MP/open.mp server and plugin combination;
-- a transactional database queue, cross-process database-backed leases, or durable adapter-side operation deduplication;
+- a live-tested PostgreSQL deployment; the current operation ledger is transaction-backed but the database migration and driver must be validated against the target PostgreSQL version;
 - a player/admin authentication endpoint;
 - a public/admin endpoint for enqueueing tasks;
 - a full action dispatcher for all planned mapping/TextDraw/world operations;
