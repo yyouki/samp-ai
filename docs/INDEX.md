@@ -21,6 +21,7 @@
 | Trusted mapping approval | [Ed25519 Approval Authority](APPROVAL_AUTHORITY.md) |
 | Approval decisions and audit | [Decision Audit Trail](APPROVAL_DECISION_AUDIT.md) |
 | Approval review queries | [Trusted Review Queue and History](APPROVAL_REVIEW_QUERIES.md) |
+| Scoped actor permissions | [PostgreSQL Actor Permissions](ACTOR_PERMISSIONS.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
 

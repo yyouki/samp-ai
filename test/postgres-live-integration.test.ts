@@ -17,6 +17,9 @@ import {
   PostgresAdapterTaskQueue,
   PostgresMappingDraftRevisionStore,
   PostgresMappingApprovalStore,
+  PostgresActorPermissionResolver,
+  PostgresActorPermissionGrantStore,
+  PostgresApprovalReviewerResolver,
   PostgresAuditSink,
   ProtocolValidator,
   createDefaultSchemaValidator,
@@ -99,6 +102,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0005_mapping_approval_decision_audit.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0006_scoped_actor_permissions.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -210,11 +216,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants"].sort()
     );
   } finally {
     await context.dispose();
@@ -1112,6 +1118,216 @@ test("live PostgreSQL approval decisions and audit rows commit atomically", {
     assert.equal(
       (await approvals.listApprovalDecisions(identity.serverInstanceId, revision.projectId, 10)).length,
       1
+    );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const grants = new PostgresActorPermissionGrantStore(context.pool);
+    const actors = new PostgresActorPermissionResolver(context.pool);
+    const reviewers = new PostgresApprovalReviewerResolver(actors);
+    const serverInstanceId = identity.serverInstanceId;
+    const actorId = "live-mapping-reviewer";
+    const operator = "live-permission-operator";
+
+    const serverGrant = await grants.grantPermission({
+      actorId,
+      serverInstanceId,
+      permission: "mapping.edit",
+      grantedBy: operator,
+      reason: "Server-wide editor access."
+    });
+    const hospitalInput = {
+      actorId,
+      serverInstanceId,
+      projectId: "hospital",
+      permission: "mapping.approve",
+      grantedBy: operator,
+      reason: "Hospital reviewer assignment."
+    } as const;
+    const hospitalGrant = await grants.grantPermission(hospitalInput);
+    const [replayOne, replayTwo] = await Promise.all([
+      grants.grantPermission(hospitalInput),
+      grants.grantPermission(hospitalInput)
+    ]);
+    assert.equal(replayOne.grantId, hospitalGrant.grantId);
+    assert.equal(replayTwo.grantId, hospitalGrant.grantId);
+    const airportGrant = await grants.grantPermission({
+      actorId,
+      serverInstanceId,
+      projectId: "airport",
+      permission: "mapping.delete",
+      grantedBy: operator,
+      reason: "Airport cleanup assignment."
+    });
+
+    const hospitalActor = await actors.resolve(actorId, serverInstanceId, "hospital");
+    assert.deepEqual(hospitalActor.permissions, ["mapping.approve", "mapping.edit"]);
+    const airportActor = await actors.resolve(actorId, serverInstanceId, "airport");
+    assert.deepEqual(airportActor.permissions, ["mapping.delete", "mapping.edit"]);
+    const unrelatedServerActor = await actors.resolve(actorId, "another-live-server", "hospital");
+    assert.deepEqual(unrelatedServerActor.permissions, []);
+
+    const reviewer = await reviewers.resolve(
+      { subject: actorId },
+      serverInstanceId,
+      "hospital"
+    );
+    assert.deepEqual(reviewer.permissions, ["mapping.approve", "mapping.edit"]);
+
+    await assert.rejects(
+      () => grants.revokePermission({
+        grantId: hospitalGrant.grantId,
+        serverInstanceId: "another-live-server",
+        projectId: "hospital",
+        revokedBy: operator,
+        reason: "Wrong-scope revocation attempt."
+      }),
+      { code: "ACTOR_PERMISSION_SCOPE_MISMATCH" }
+    );
+    assert.deepEqual(
+      (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
+      ["mapping.approve", "mapping.edit"]
+    );
+
+    const revoked = await grants.revokePermission({
+      grantId: hospitalGrant.grantId,
+      serverInstanceId,
+      projectId: "hospital",
+      revokedBy: operator,
+      reason: "Reviewer assignment ended."
+    });
+    const revokedReplay = await grants.revokePermission({
+      grantId: hospitalGrant.grantId,
+      serverInstanceId,
+      projectId: "hospital",
+      revokedBy: operator,
+      reason: "Reviewer assignment ended."
+    });
+    assert.equal(revoked.revokedBy, operator);
+    assert.deepEqual(revokedReplay, revoked);
+    assert.deepEqual(
+      (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
+      ["mapping.edit"]
+    );
+    assert.deepEqual(
+      (await actors.resolve(actorId, serverInstanceId, "airport")).permissions,
+      ["mapping.delete", "mapping.edit"]
+    );
+
+    const renewedGrant = await grants.grantPermission({
+      ...hospitalInput,
+      reason: "Reviewer access restored."
+    });
+    assert.notEqual(renewedGrant.grantId, hospitalGrant.grantId);
+    assert.deepEqual(
+      (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
+      ["mapping.approve", "mapping.edit"]
+    );
+
+    const eventRows = await context.pool.query(
+      "SELECT event_type, COUNT(*)::integer AS count FROM samp_ai_actor_permission_events " +
+      "WHERE actor_id = $1 GROUP BY event_type ORDER BY event_type",
+      [actorId]
+    );
+    assert.deepEqual(eventRows.rows, [
+      { event_type: "granted", count: 4 },
+      { event_type: "revoked", count: 1 }
+    ]);
+    assert.ok(serverGrant.grantId);
+    assert.ok(airportGrant.grantId);
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL permission grant and revocation audit writes are atomic", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const grants = new PostgresActorPermissionGrantStore(context.pool);
+    const actors = new PostgresActorPermissionResolver(context.pool);
+    const input = {
+      actorId: "live-atomic-permission-actor",
+      serverInstanceId: identity.serverInstanceId,
+      projectId: "hospital",
+      permission: "mapping.approve",
+      grantedBy: "live-permission-operator",
+      reason: "Atomic audit failure injection."
+    } as const;
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_actor_permission_event_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $function_body$
+      BEGIN
+        RAISE EXCEPTION 'injected actor permission event failure';
+      END;
+      $function_body$;
+      CREATE TRIGGER fail_actor_permission_event_insert
+      BEFORE INSERT ON samp_ai_actor_permission_events
+      FOR EACH ROW EXECUTE FUNCTION fail_actor_permission_event_insert();
+    `);
+
+    await assert.rejects(
+      () => grants.grantPermission(input),
+      /injected actor permission event failure/
+    );
+    const grantsAfterFailedInsert = await context.pool.query(
+      "SELECT COUNT(*)::integer AS count FROM samp_ai_actor_permission_grants"
+    );
+    assert.equal(grantsAfterFailedInsert.rows[0]?.count, 0);
+
+    await context.pool.query("DROP TRIGGER fail_actor_permission_event_insert ON samp_ai_actor_permission_events");
+    await context.pool.query("DROP FUNCTION fail_actor_permission_event_insert()");
+    const grant = await grants.grantPermission(input);
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_actor_permission_event_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $function_body$
+      BEGIN
+        RAISE EXCEPTION 'injected actor permission event failure';
+      END;
+      $function_body$;
+      CREATE TRIGGER fail_actor_permission_event_insert
+      BEFORE INSERT ON samp_ai_actor_permission_events
+      FOR EACH ROW EXECUTE FUNCTION fail_actor_permission_event_insert();
+    `);
+
+    await assert.rejects(
+      () => grants.revokePermission({
+        grantId: grant.grantId,
+        serverInstanceId: input.serverInstanceId,
+        projectId: input.projectId,
+        revokedBy: "live-permission-operator",
+        reason: "Revocation audit failure injection."
+      }),
+      /injected actor permission event failure/
+    );
+    assert.deepEqual(
+      (await actors.resolve(input.actorId, input.serverInstanceId, input.projectId)).permissions,
+      ["mapping.approve"]
+    );
+
+    await context.pool.query("DROP TRIGGER fail_actor_permission_event_insert ON samp_ai_actor_permission_events");
+    await context.pool.query("DROP FUNCTION fail_actor_permission_event_insert()");
+    const revoked = await grants.revokePermission({
+      grantId: grant.grantId,
+      serverInstanceId: input.serverInstanceId,
+      projectId: input.projectId,
+      revokedBy: "live-permission-operator",
+      reason: "Revocation audit failure injection."
+    });
+    assert.ok(revoked.revokedAt);
+    assert.deepEqual(
+      (await actors.resolve(input.actorId, input.serverInstanceId, input.projectId)).permissions,
+      []
     );
   } finally {
     await context.dispose();

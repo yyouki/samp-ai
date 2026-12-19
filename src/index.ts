@@ -6,6 +6,8 @@ export * from "./security/execution-context-factory.js";
 export * from "./security/approval-authority.js";
 export * from "./security/approval-decision-service.js";
 export * from "./security/approval-review-query-service.js";
+export * from "./security/postgres-actor-permissions.js";
+export * from "./security/actor-permission-admin-service.js";
 export * from "./validation/json-schema-validator.js";
 export * from "./validation/create-default-schema-validator.js";
 export * from "./protocol/protocol-validator.js";
