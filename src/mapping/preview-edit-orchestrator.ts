@@ -14,6 +14,7 @@ import {
 } from "../adapters/adapter-task-queue.js";
 import type { AdapterTaskSnapshot } from "../adapters/adapter-task-queue.js";
 import { JsonSchemaValidator } from "../validation/json-schema-validator.js";
+import type { MappingDraftValidatorPort } from "./draft-validator.js";
 
 export interface MappingVector3 {
   readonly x: number;
@@ -128,6 +129,8 @@ export interface MappingPreviewEditOrchestratorOptions {
   readonly maxPolls?: number;
   readonly taskTimeoutMs?: number;
   readonly taskWaiter?: AdapterTaskWaiter;
+  /** Optional host-curated catalog/geometry validation before revision creation. */
+  readonly draftValidator?: MappingDraftValidatorPort;
 }
 
 export interface EditPlayerPreviewInput {
@@ -359,6 +362,7 @@ export class MappingPreviewEditOrchestrator {
   private readonly maxPolls: number;
   private readonly taskTimeoutMs: number;
   private readonly waiter: AdapterTaskWaiter;
+  private readonly draftValidator?: MappingDraftValidatorPort;
   private readonly requests = new Map<string, { fingerprint: string; promise: Promise<EditPlayerPreviewResult> }>();
 
   constructor(
@@ -374,6 +378,7 @@ export class MappingPreviewEditOrchestrator {
     this.maxPolls = options.maxPolls ?? 120;
     this.taskTimeoutMs = options.taskTimeoutMs ?? 15_000;
     this.waiter = options.taskWaiter ?? new QueuePollingAdapterTaskWaiter();
+    this.draftValidator = options.draftValidator;
 
     if (!Number.isInteger(this.pollIntervalMs) || this.pollIntervalMs < 0 || this.pollIntervalMs > 60_000) {
       throw new Error("Editor poll interval must be between 0ms and 60000ms.");
@@ -423,6 +428,15 @@ export class MappingPreviewEditOrchestrator {
   private async runEditPreview(input: EditPlayerPreviewInput): Promise<EditPlayerPreviewResult> {
     assertProjectContext(input.context, input.context.serverInstanceId, input.draft.projectId);
     this.schemas.assert(draftContentSchema, input.draft, "mapping draft content");
+    const validatedInitialDraft = this.draftValidator
+      ? (await this.draftValidator.validate([input.draft], {
+          serverInstanceId: input.context.serverInstanceId,
+          projectId: input.draft.projectId
+        }))[0]
+      : input.draft;
+    if (!validatedInitialDraft) {
+      throw new SampAiError("Mapping draft validator returned no validated object.", "MAPPING_DRAFT_VALIDATION_FAILED");
+    }
 
     const beginAction = this.actions.get(PREVIEW_BEGIN_ACTION);
     const readAction = this.actions.get(PREVIEW_RESULT_ACTION);
@@ -526,16 +540,25 @@ export class MappingPreviewEditOrchestrator {
 
       if (result.status === "completed") {
         const updatedDraft: MappingDraftContent = {
-          ...structuredClone(input.draft),
+          ...structuredClone(validatedInitialDraft),
           position: structuredClone(result.position),
           rotation: structuredClone(result.rotation)
         };
+        const validatedUpdatedDraft = this.draftValidator
+          ? (await this.draftValidator.validate([updatedDraft], {
+              serverInstanceId: input.context.serverInstanceId,
+              projectId: input.draft.projectId
+            }))[0]
+          : updatedDraft;
+        if (!validatedUpdatedDraft) {
+          throw new SampAiError("Mapping draft validator returned no edited object.", "MAPPING_DRAFT_VALIDATION_FAILED");
+        }
         const revision = await this.revisions.createRevision({
           serverInstanceId: input.context.serverInstanceId,
           sourceRequestId: input.requestId,
           createdBy: input.context.actor.id,
           ...(input.parentRevisionId ? { parentRevisionId: input.parentRevisionId } : {}),
-          content: updatedDraft
+          content: validatedUpdatedDraft
         });
         const approvalRequest = await this.approvals.requestApproval({
           requestId: input.requestId,
@@ -582,6 +605,12 @@ export class MappingPreviewEditOrchestrator {
       throw new SampAiError("Mapping draft revision was not found.", "DRAFT_REVISION_NOT_FOUND");
     }
     assertProjectContext(input.context, revision.serverInstanceId, revision.projectId);
+    if (this.draftValidator) {
+      await this.draftValidator.validate([revision], {
+        serverInstanceId: revision.serverInstanceId,
+        projectId: revision.projectId
+      });
+    }
 
     if (revision.interiorId !== 0 || revision.virtualWorldId !== 0) {
       throw new SampAiError(

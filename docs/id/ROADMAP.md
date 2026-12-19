@@ -52,7 +52,9 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 ## Fase 4 — Mapping MVP
 
 - [ ] Katalog object terkurasi beserta sumber/provenance.
+- [x] Port katalog model yang dipasok host dan validator draft berbasis katalog; entri model/provenance tetap dikelola host.
 - [x] Layout linear/kisi berbasis anchor, offset lokal, rotasi mengikuti heading GTA, spacing, dan grid snapping.
+- [x] Validasi model ID via katalog host, koordinat/rotasi, jumlah objek, scope, object ID, dan penempatan duplikat.
 - [ ] Object groups dan template yang dapat digunakan ulang.
 - [x] Private preview per player dan editor.
 - [x] Orkestrasi edit, draft revision, dan approval gate.

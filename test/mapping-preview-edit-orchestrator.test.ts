@@ -14,11 +14,14 @@ import {
   ProtocolValidator,
   createDefaultSchemaValidator,
   registerMockGameActions,
-  registerMockGameAdapter
+  registerMockGameAdapter,
+  MappingDraftValidator,
+  InMemoryMappingObjectCatalog
 } from "../src/index.js";
 import type {
   AdapterTaskWaiter,
-  MappingDraftContent
+  MappingDraftContent,
+  MappingDraftValidatorPort
 } from "../src/index.js";
 import type { ApprovalReceipt, ExecutionContext } from "../src/shared/contracts.js";
 
@@ -28,7 +31,8 @@ const PLAYER_ID = 7;
 const SESSION_ID = "player-7-session-001";
 
 function createHarness(
-  editOutcome: "completed" | "cancelled" | "editing" | "not_found" = "completed"
+  editOutcome: "completed" | "cancelled" | "editing" | "not_found" = "completed",
+  draftValidator?: MappingDraftValidatorPort
 ) {
   const adapters = new AdapterRegistry(
     new ProtocolValidator(createDefaultSchemaValidator())
@@ -67,8 +71,10 @@ function createHarness(
   });
   assert.equal(adapter.processNext()?.state, "succeeded");
 
+  let waiterCalls = 0;
   const waiter: AdapterTaskWaiter = {
     async waitForTerminalTask(taskQueue, taskId, serverInstanceId) {
+      waiterCalls += 1;
       const before = taskQueue.getTask(taskId, serverInstanceId);
       const processed = adapter.processNext();
       assert.ok(processed, "the mock adapter should process the queued task");
@@ -134,7 +140,8 @@ function createHarness(
       pollIntervalMs: 0,
       maxPolls: 2,
       taskTimeoutMs: 1000,
-      taskWaiter: waiter
+      taskWaiter: waiter,
+      ...(draftValidator ? { draftValidator } : {})
     }
   );
 
@@ -168,7 +175,8 @@ function createHarness(
     approvalRequests,
     verifiedApprovals,
     context,
-    draft
+    draft,
+    get waiterCalls() { return waiterCalls; }
   };
 }
 
@@ -426,5 +434,113 @@ test("global apply rejects a revision persisted for another server instance", as
       "code" in error &&
       error.code === "ORCHESTRATION_SCOPE_MISMATCH"
   );
+  assert.equal(harness.adapter.getObjects("hospital").length, 0);
+});
+
+
+test("preview editor validates the initial model against the host catalog before queueing tasks", async () => {
+  const catalog = new InMemoryMappingObjectCatalog([{
+    modelId: 19377,
+    displayName: "Hospital Wall",
+    category: "building.wall",
+    source: {
+      name: "Host-curated SA model catalog",
+      uri: "https://example.org/catalog/objects",
+      license: "Host-managed metadata"
+    }
+  }]);
+  const validator = new MappingDraftValidator(catalog);
+  const harness = createHarness("completed", validator);
+
+  await assert.rejects(
+    () => harness.orchestrator.editPreview({
+      context: harness.context,
+      adapterId: ADAPTER_ID,
+      requestId: "preview-edit-unknown-model-0001",
+      previewId: "preview-hospital-wall-01",
+      playerId: PLAYER_ID,
+      playerSessionId: SESSION_ID,
+      draft: { ...harness.draft, modelId: 19378 }
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "MAPPING_DRAFT_INVALID"
+  );
+
+  assert.equal(harness.waiterCalls, 0, "invalid catalog models must be rejected before adapter queueing");
+  assert.equal(harness.approvalRequests.length, 0);
+});
+
+test("preview editor validates the edited transform again before creating a revision", async () => {
+  const catalog = new InMemoryMappingObjectCatalog([{
+    modelId: 19377,
+    displayName: "Hospital Wall",
+    category: "building.wall",
+    source: {
+      name: "Host-curated SA model catalog",
+      uri: "https://example.org/catalog/objects",
+      license: "Host-managed metadata"
+    }
+  }]);
+  const validator = new MappingDraftValidator(catalog, { maxCoordinateMagnitude: 202 });
+  const harness = createHarness("completed", validator);
+
+  await assert.rejects(
+    () => harness.orchestrator.editPreview({
+      context: harness.context,
+      adapterId: ADAPTER_ID,
+      requestId: "preview-edit-out-of-range-0001",
+      previewId: "preview-hospital-wall-01",
+      playerId: PLAYER_ID,
+      playerSessionId: SESSION_ID,
+      draft: harness.draft
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "MAPPING_DRAFT_INVALID"
+  );
+
+  assert.equal(harness.waiterCalls, 2, "begin and result tasks complete before the edited transform is rejected");
+  assert.equal(harness.approvalRequests.length, 0);
+  assert.deepEqual(await harness.revisionStore.getRevision("nonexistent"), undefined);
+});
+
+
+test("approved apply revalidates immutable revisions against the current host catalog", async () => {
+  const validator = new MappingDraftValidator(new InMemoryMappingObjectCatalog([{
+    modelId: 19378,
+    displayName: "Hospital Door",
+    category: "building.door",
+    source: {
+      name: "Host-curated SA model catalog",
+      uri: "https://example.org/catalog/objects",
+      license: "Host-managed metadata"
+    }
+  }]));
+  const harness = createHarness("completed", validator);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: SERVER_ID,
+    sourceRequestId: "catalog-revoked-model-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+
+  await assert.rejects(
+    () => harness.orchestrator.enqueueApprovedApply({
+      context: harness.context,
+      adapterId: ADAPTER_ID,
+      revisionId: revision.revisionId,
+      approval: createApproval(harness.context, revision.contentHash),
+      operationId: "catalog-revoked-apply-op-0001",
+      idempotencyKey: "catalog-revoked-apply-key-0001"
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "MAPPING_DRAFT_INVALID"
+  );
+
   assert.equal(harness.adapter.getObjects("hospital").length, 0);
 });

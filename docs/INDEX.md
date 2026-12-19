@@ -11,6 +11,7 @@
 | Pawn integration | [Pawn Adapter](PAWN_ADAPTER.md) |
 | Build and GitHub Releases | [Releasing](RELEASING.md) |
 | Preview editing | [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md) |
+| Mapping draft validation | [Catalog-Backed Draft Validation](MAPPING_DRAFT_VALIDATION.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
 | PostgreSQL task queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) |

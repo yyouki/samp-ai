@@ -11,6 +11,7 @@
 | Pawn adapter | [Panduan Pawn](PAWN_ADAPTER.md) | [Pawn Adapter](../PAWN_ADAPTER.md) |
 | Build dan release | [Panduan release](RELEASING.md) | [Releasing](../RELEASING.md) |
 | Preview editor | [Orkestrasi editor](MAPPING_PREVIEW_EDITOR.md) | [Preview Editor](../MAPPING_PREVIEW_EDITOR.md) |
+| Validasi draft mapping | [Validasi Berbasis Katalog](MAPPING_DRAFT_VALIDATION.md) | [Catalog-Backed Draft Validation](../MAPPING_DRAFT_VALIDATION.md) |
 | Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
 | Penyimpanan task queue | [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) | [Task Queue Storage](../TASK_QUEUE_STORAGE.md) |
 | PostgreSQL queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) | [PostgreSQL Task Queue](../POSTGRESQL_TASK_QUEUE.md) |
