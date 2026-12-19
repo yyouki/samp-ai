@@ -18,7 +18,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Mock Game Adapter dan kontrak action Pawn.
 - [x] CI untuk kompilasi Pawn SA-MP dan open.mp menggunakan toolchain yang dipatok.
 - [x] Workflow tag versi untuk GitHub Release setelah semua job validasi sukses.
-- [ ] Durable task storage, worker dedupe, conformance test lintas adapter.
+- [x] File-backed task snapshot atomik dan recovery task lease untuk satu proses core.
+- [ ] Transactional database untuk multi-instance, worker-side dedupe, dan conformance test lintas adapter.
 
 ## Fase 2 — AI Core
 
@@ -31,7 +32,7 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Task polling, heartbeat, result submission terautentikasi.
 - [x] Player state, global object create terbatas, private preview, native editor, cleanup session.
 - [ ] Live test pada server SA-MP dan open.mp.
-- [ ] Durable queue/operation storage, bounded object queue, native-world directive.
+- [ ] Transactional database/operation storage multi-instance, bounded object queue, native-world directive.
 
 ## Fase 4 — Mapping MVP
 
