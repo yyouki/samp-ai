@@ -35,9 +35,12 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 
 ## Fase 4 — Mapping MVP
 
+- [ ] Katalog object terkurasi beserta sumber/provenance.
+- [x] Layout linear/kisi berbasis anchor, offset lokal, rotasi mengikuti heading GTA, spacing, dan grid snapping.
+- [ ] Object groups dan template yang dapat digunakan ulang.
 - [x] Private preview per player dan editor.
-- [x] Orkestrasi edit, draft revision, approval gate.
-- [ ] Object catalog, anchor-relative layout, grid snapping, object groups, undo/restore.
+- [x] Orkestrasi edit, draft revision, dan approval gate.
+- [ ] Undo/restore untuk objek server-created dan history native-world removal.
 
 ## Fase 5–8
 
