@@ -68,7 +68,7 @@ The store supports:
 
 Approval state transitions are one-way: `pending` to `approved` or `rejected`. Replaying the same decision is idempotent; conflicting decisions are rejected.
 
-**This store does not create or cryptographically verify signatures.** The trusted approval service must authenticate the human reviewer, check the reviewer's approval permission, issue the receipt, and configure an `ApprovalVerifier` that verifies the signature and exact target before publishing. Adapter authentication is not human approval.
+**This store does not create or cryptographically verify signatures.** Use [Trusted Ed25519 Mapping Approval Authority](APPROVAL_AUTHORITY.md) as a host-side issuer/verifier building block. The host must still authenticate the human reviewer, resolve the reviewer's server/project permissions, protect signing keys, and provide a user-facing approval path. Adapter authentication is not human approval.
 
 ## Audit events
 
@@ -91,4 +91,4 @@ GRANT INSERT, SELECT ON samp_ai_audit_events TO samp_ai_app;
 - No application actor authentication, reviewer UI, conversation store, server-object recovery index, undo/restore implementation, or complete runnable backend/dashboard is included.
 - Live PostgreSQL integration coverage is present on the PR #9 branch. Verify its current CI run before treating the feature as validated.
 
-See [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md), [AI Behavior and Permissions](AI_BEHAVIOR.md), and [PostgreSQL Adapter Runtime State](POSTGRESQL_ADAPTER_RUNTIME_STATE.md).
+See [Trusted Ed25519 Mapping Approval Authority](APPROVAL_AUTHORITY.md), [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md), [AI Behavior and Permissions](AI_BEHAVIOR.md), and [PostgreSQL Adapter Runtime State](POSTGRESQL_ADAPTER_RUNTIME_STATE.md).

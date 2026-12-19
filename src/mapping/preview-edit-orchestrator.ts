@@ -601,6 +601,7 @@ export class MappingPreviewEditOrchestrator {
     const authorizedContext: ExecutionContext = {
       ...input.context,
       draftHash: revision.contentHash,
+      revisionId: revision.revisionId,
       approval: input.approval
     };
     await this.permissions.assertAuthorized(applyTool, authorizedContext);

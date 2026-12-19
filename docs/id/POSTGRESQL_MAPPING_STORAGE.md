@@ -68,7 +68,7 @@ Store menyediakan:
 
 Transisi status hanya satu arah: `pending` ke `approved` atau `rejected`. Pengulangan keputusan yang sama idempotent; keputusan yang bertentangan ditolak.
 
-**Store ini tidak membuat atau memverifikasi tanda tangan secara kriptografis.** Layanan approval tepercaya harus mengautentikasi reviewer manusia, memeriksa permission approval reviewer, menerbitkan receipt, dan mengonfigurasi `ApprovalVerifier` untuk memverifikasi signature dan target secara tepat sebelum publikasi. Autentikasi adapter bukan persetujuan manusia.
+**Store ini tidak membuat atau memverifikasi tanda tangan secara kriptografis.** Gunakan [Otoritas Approval Mapping Ed25519 Tepercaya](APPROVAL_AUTHORITY.md) sebagai komponen issuer/verifier host. Host tetap harus mengautentikasi reviewer manusia, mengambil permission untuk scope server/project, melindungi private key, dan menyediakan alur approval pengguna. Autentikasi adapter bukan persetujuan manusia.
 
 ## Audit events
 
@@ -91,4 +91,4 @@ GRANT INSERT, SELECT ON samp_ai_audit_events TO samp_ai_app;
 - Autentikasi actor aplikasi, UI reviewer, conversation store, recoverable server-object index, undo/restore, dan backend/dashboard lengkap belum tersedia.
 - Live PostgreSQL integration test untuk fitur ini ada pada branch PR #9. Verifikasi CI terbaru sebelum menyatakan fitur tervalidasi.
 
-Lihat [Mapping Preview Editor](../MAPPING_PREVIEW_EDITOR.md), [Perilaku AI dan Permission](AI_BEHAVIOR.md), dan [PostgreSQL Adapter Runtime State](../POSTGRESQL_ADAPTER_RUNTIME_STATE.md).
+Lihat [Otoritas Approval Mapping Ed25519 Tepercaya](APPROVAL_AUTHORITY.md), [Mapping Preview Editor](../MAPPING_PREVIEW_EDITOR.md), [Perilaku AI dan Permission](AI_BEHAVIOR.md), dan [PostgreSQL Adapter Runtime State](../POSTGRESQL_ADAPTER_RUNTIME_STATE.md).

@@ -38,6 +38,11 @@ export interface ApprovalReceipt {
   readonly projectId?: string;
   readonly issuedAt: string;
   readonly signature: string;
+  /** Populated by trusted approval authorities; legacy external receipts may omit these. */
+  readonly approvalRequestId?: string;
+  readonly revisionId?: string;
+  readonly keyId?: string;
+  readonly expiresAt?: string;
 }
 
 export interface ExecutionContext {
@@ -48,6 +53,7 @@ export interface ExecutionContext {
   readonly autonomy: AutonomyMode;
   readonly autoAllowedToolIds?: readonly string[];
   readonly draftHash?: string;
+  readonly revisionId?: string;
   readonly approval?: ApprovalReceipt;
   /** Cancellation signal inherited from an agent request. */
   readonly signal?: AbortSignal;
@@ -86,6 +92,7 @@ export interface ApprovalTarget {
   readonly draftHash: string;
   readonly serverInstanceId: string;
   readonly projectId?: string;
+  readonly revisionId?: string;
 }
 
 export interface ApprovalVerifier {
