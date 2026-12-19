@@ -173,6 +173,13 @@ test("PostgreSQL queue wraps enqueue in a transaction and persists a validated t
   const task = await createQueue(pool).enqueue(enqueueInput());
 
   assert.equal(task.state, "queued");
+  const expirySweepIndex = pool.queries.findIndex((query) =>
+    query.sql.startsWith("UPDATE samp_ai_adapter_tasks")
+  );
+  const idempotencyReadIndex = pool.queries.findIndex((query) =>
+    query.sql.includes("idempotency_key = $3")
+  );
+  assert.ok(expirySweepIndex >= 0 && expirySweepIndex < idempotencyReadIndex);
   assert.equal(task.actionId, "mapping.inspect");
   assert.equal(task.serverInstanceId, serverInstanceId);
   assert.equal(task.adapterId, adapterId);
