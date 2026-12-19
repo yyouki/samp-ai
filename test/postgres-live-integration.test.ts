@@ -20,6 +20,7 @@ import {
   PostgresActorPermissionResolver,
   PostgresActorPermissionGrantStore,
   PostgresApprovalReviewerResolver,
+  PostgresAutonomyPolicyResolver,
   PostgresAuditSink,
   ProtocolValidator,
   createDefaultSchemaValidator,
@@ -105,6 +106,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0006_scoped_actor_permissions.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0007_scoped_autonomy_policies.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -216,11 +220,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events"].sort()
     );
   } finally {
     await context.dispose();
@@ -1329,6 +1333,168 @@ test("live PostgreSQL permission grant and revocation audit writes are atomic", 
       (await actors.resolve(input.actorId, input.serverInstanceId, input.projectId)).permissions,
       []
     );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL autonomy policies prefer project overrides and default safely", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const policies = new PostgresAutonomyPolicyResolver(context.pool);
+    const serverInstanceId = "live-autonomy-policy-server";
+    const defaultPolicy = await policies.resolve("autonomy-test-actor", serverInstanceId);
+    assert.equal(defaultPolicy.mode, "draft_only");
+    assert.deepEqual(defaultPolicy.autoAllowedToolIds, []);
+
+    const serverPolicy = await policies.setPolicy({
+      serverInstanceId,
+      mode: "restricted_automation",
+      autoAllowedToolIds: ["mapping.preview", "project.get_context"],
+      updatedBy: "live-autonomy-admin",
+      reason: "Enable bounded server-wide safe automation."
+    });
+    assert.equal(serverPolicy.mode, "restricted_automation");
+    assert.deepEqual(serverPolicy.autoAllowedToolIds, ["mapping.preview", "project.get_context"]);
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId),
+      {
+        mode: "restricted_automation",
+        autoAllowedToolIds: ["mapping.preview", "project.get_context"]
+      }
+    );
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId, "airport"),
+      {
+        mode: "restricted_automation",
+        autoAllowedToolIds: ["mapping.preview", "project.get_context"]
+      }
+    );
+
+    const projectPolicy = await policies.setPolicy({
+      serverInstanceId,
+      projectId: "hospital",
+      mode: "apply_with_approval",
+      autoAllowedToolIds: [],
+      updatedBy: "live-autonomy-admin",
+      reason: "Hospital changes require explicit approval."
+    });
+    assert.equal(projectPolicy.mode, "apply_with_approval");
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId, "hospital"),
+      { mode: "apply_with_approval", autoAllowedToolIds: [] }
+    );
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId, "airport"),
+      {
+        mode: "restricted_automation",
+        autoAllowedToolIds: ["mapping.preview", "project.get_context"]
+      }
+    );
+
+    const projectOverride = await policies.setPolicy({
+      serverInstanceId,
+      projectId: "hospital",
+      mode: "observe",
+      autoAllowedToolIds: [],
+      updatedBy: "live-autonomy-admin",
+      reason: "Temporarily pause hospital automation."
+    });
+    const replay = await policies.setPolicy({
+      serverInstanceId,
+      projectId: "hospital",
+      mode: "observe",
+      autoAllowedToolIds: [],
+      updatedBy: "live-autonomy-admin",
+      reason: "Temporarily pause hospital automation."
+    });
+    assert.equal(projectOverride.updatedAt, replay.updatedAt);
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId, "hospital"),
+      { mode: "observe", autoAllowedToolIds: [] }
+    );
+
+    const exactProjectPolicy = await policies.getPolicy(serverInstanceId, "hospital");
+    const exactServerPolicy = await policies.getPolicy(serverInstanceId);
+    assert.equal(exactProjectPolicy?.mode, "observe");
+    assert.equal(exactServerPolicy?.mode, "restricted_automation");
+    const events = await context.pool.query(
+      "SELECT COUNT(*)::integer AS count FROM samp_ai_autonomy_policy_events " +
+      "WHERE server_instance_id = $1",
+      [serverInstanceId]
+    );
+    assert.equal(events.rows[0]?.count, 3);
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL autonomy policy changes roll back when audit insertion fails", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const policies = new PostgresAutonomyPolicyResolver(context.pool);
+    const serverInstanceId = "live-autonomy-atomic-server";
+    await policies.setPolicy({
+      serverInstanceId,
+      mode: "draft_only",
+      autoAllowedToolIds: [],
+      updatedBy: "live-autonomy-admin",
+      reason: "Initial restrictive policy."
+    });
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_autonomy_policy_event_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $function_body$
+      BEGIN
+        RAISE EXCEPTION 'injected autonomy policy audit failure';
+      END;
+      $function_body$;
+      CREATE TRIGGER fail_autonomy_policy_event_insert
+      BEFORE INSERT ON samp_ai_autonomy_policy_events
+      FOR EACH ROW EXECUTE FUNCTION fail_autonomy_policy_event_insert();
+    `);
+
+    await assert.rejects(
+      () => policies.setPolicy({
+        serverInstanceId,
+        mode: "observe",
+        autoAllowedToolIds: [],
+        updatedBy: "live-autonomy-admin",
+        reason: "This update must roll back."
+      }),
+      /injected autonomy policy audit failure/
+    );
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId),
+      { mode: "draft_only", autoAllowedToolIds: [] }
+    );
+    const storedAfterRollback = await policies.getPolicy(serverInstanceId);
+    assert.equal(storedAfterRollback?.reason, "Initial restrictive policy.");
+
+    await context.pool.query("DROP TRIGGER fail_autonomy_policy_event_insert ON samp_ai_autonomy_policy_events");
+    await context.pool.query("DROP FUNCTION fail_autonomy_policy_event_insert()");
+    const updated = await policies.setPolicy({
+      serverInstanceId,
+      mode: "observe",
+      autoAllowedToolIds: [],
+      updatedBy: "live-autonomy-admin",
+      reason: "This update is now audited."
+    });
+    assert.equal(updated.mode, "observe");
+    assert.deepEqual(
+      await policies.resolve("autonomy-test-actor", serverInstanceId),
+      { mode: "observe", autoAllowedToolIds: [] }
+    );
+    const events = await context.pool.query(
+      "SELECT COUNT(*)::integer AS count FROM samp_ai_autonomy_policy_events " +
+      "WHERE server_instance_id = $1",
+      [serverInstanceId]
+    );
+    assert.equal(events.rows[0]?.count, 2);
   } finally {
     await context.dispose();
   }

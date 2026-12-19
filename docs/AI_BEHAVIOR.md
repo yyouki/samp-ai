@@ -135,6 +135,12 @@ Default policy:
 
 Approval records bind to the immutable draft content hash. Any subsequent edit invalidates the previous approval. For high-impact actions, require a second authorized reviewer if the server owner configures that policy.
 
+### Persisted autonomy policy
+
+The host can store an autonomy mode per server and optionally override it for an exact project. Project policy replaces the server policy for that project; other projects continue to inherit the server policy. When neither policy exists, use the restrictive `draft_only` default with no automatic tool allowlist.
+
+The five modes are `observe`, `suggest`, `draft_only`, `apply_with_approval`, and `restricted_automation`. Only `restricted_automation` accepts a bounded allowlist of tool IDs. That allowlist does not grant actor permissions or bypass the PermissionEngine's risk, capability, effect, and approval checks. Only a trusted host administrator may change persisted policy.
+
 ## 6. AI tool boundary
 
 The model can request allowlisted typed tools, for example:

@@ -22,6 +22,7 @@
 | Audit keputusan approval | [Jejak Audit Keputusan](APPROVAL_DECISION_AUDIT.md) | [Decision Audit Trail](../APPROVAL_DECISION_AUDIT.md) |
 | Query review approval | [Antrean dan Riwayat Tepercaya](APPROVAL_REVIEW_QUERIES.md) | [Trusted Review Queries](../APPROVAL_REVIEW_QUERIES.md) |
 | Permission actor berscope | [Izin Actor PostgreSQL](ACTOR_PERMISSIONS.md) | [PostgreSQL Actor Permissions](../ACTOR_PERMISSIONS.md) |
+| Kebijakan otonomi berscope | [Autonomy Policy PostgreSQL](POSTGRESQL_AUTONOMY_POLICIES.md) | [PostgreSQL Autonomy Policies](../POSTGRESQL_AUTONOMY_POLICIES.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
 | Handoff teknis | [Project Context](PROJECT_CONTEXT.md) | [Project Context](../PROJECT_CONTEXT.md) |
 
