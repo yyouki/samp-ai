@@ -1,5 +1,6 @@
 import { SampAiError } from "../core/errors.js";
 import { ProtocolValidator } from "../protocol/protocol-validator.js";
+import type { AdapterRegistryPersistence } from "./adapter-runtime-state-persistence.js";
 
 export interface AuthenticatedAdapterIdentity {
   readonly adapterId: string;
@@ -30,12 +31,16 @@ export class AdapterRegistry {
   constructor(
     private readonly protocol: ProtocolValidator,
     supportedProtocols: readonly string[] = ["sampai/0.1"],
-    private readonly staleAfterMs = 60_000
+    private readonly staleAfterMs = 60_000,
+    private readonly persistence?: AdapterRegistryPersistence
   ) {
     if (!Number.isFinite(staleAfterMs) || staleAfterMs < 1000) {
       throw new Error("Adapter staleAfterMs must be at least 1000 milliseconds.");
     }
     this.supportedProtocols = new Set(supportedProtocols);
+
+    const persisted = this.persistence?.load();
+    if (persisted !== undefined) this.restore(persisted);
   }
 
   registerHello(
@@ -98,6 +103,10 @@ export class AdapterRegistry {
       lastSeenAt: now
     });
 
+    const records = [...this.adapters.entries()]
+      .filter(([entryKey]) => entryKey !== key)
+      .map(([, adapter]) => adapter);
+    this.persistRecords([...records, registered]);
     this.adapters.set(key, registered);
     return registered;
   }
@@ -185,20 +194,31 @@ export class AdapterRegistry {
   }
 
   unregister(serverInstanceId: string, adapterId: string): boolean {
-    return this.adapters.delete(this.getKey(serverInstanceId, adapterId));
+    const key = this.getKey(serverInstanceId, adapterId);
+    if (!this.adapters.has(key)) return false;
+
+    const records = [...this.adapters.entries()]
+      .filter(([entryKey]) => entryKey !== key)
+      .map(([, adapter]) => adapter);
+    this.persistRecords(records);
+    return this.adapters.delete(key);
   }
 
   pruneStale(): number {
-    let removed = 0;
+    const staleKeys = [...this.adapters.entries()]
+      .filter(([, adapter]) => !this.isFresh(adapter))
+      .map(([key]) => key);
 
-    for (const [key, adapter] of this.adapters) {
-      if (!this.isFresh(adapter)) {
-        this.adapters.delete(key);
-        removed += 1;
-      }
-    }
+    if (staleKeys.length === 0) return 0;
 
-    return removed;
+    const stale = new Set(staleKeys);
+    const records = [...this.adapters.entries()]
+      .filter(([key]) => !stale.has(key))
+      .map(([, adapter]) => adapter);
+    this.persistRecords(records);
+
+    for (const key of staleKeys) this.adapters.delete(key);
+    return staleKeys.length;
   }
 
   list(
@@ -215,6 +235,85 @@ export class AdapterRegistry {
     return Object.freeze(records);
   }
 
+  private persistRecords(records: readonly RegisteredAdapter[]): void {
+    this.persistence?.save({ version: 1, adapters: records });
+  }
+
+  private restore(snapshot: unknown): void {
+    if (
+      !isRecord(snapshot) ||
+      snapshot.version !== 1 ||
+      !Array.isArray(snapshot.adapters) ||
+      snapshot.adapters.length > 10_000
+    ) {
+      throw new Error("Persisted adapter registry snapshot is invalid or unsupported.");
+    }
+
+    const staleTimestamp = new Date(0).toISOString();
+
+    for (const value of snapshot.adapters) {
+      if (!isRecord(value)) {
+        throw new Error("Persisted adapter registry contains an invalid record.");
+      }
+
+      const adapterId = value.adapterId;
+      const serverInstanceId = value.serverInstanceId;
+      const protocol = value.protocol;
+      const name = value.name;
+      const version = value.version;
+      const runtime = value.runtime;
+      const runtimeVersion = value.runtimeVersion;
+      const capabilities = value.capabilities;
+      const limits = value.limits;
+      const connectedAt = value.connectedAt;
+      const lastSeenAt = value.lastSeenAt;
+
+      if (
+        !isNonEmptyString(adapterId) ||
+        !isNonEmptyString(serverInstanceId) ||
+        !isNonEmptyString(protocol) ||
+        !isNonEmptyString(name) ||
+        !isNonEmptyString(version) ||
+        !isNonEmptyString(runtime) ||
+        (runtimeVersion !== undefined && !isNonEmptyString(runtimeVersion)) ||
+        !Array.isArray(capabilities) ||
+        !capabilities.every(isNonEmptyString) ||
+        !isRecord(limits) ||
+        !isNonNegativeSafeInteger(limits.maxOperationsPerBatch) ||
+        !isNonNegativeSafeInteger(limits.maxObjectsPerProject) ||
+        !isValidTimestamp(connectedAt) ||
+        !isValidTimestamp(lastSeenAt)
+      ) {
+        throw new Error("Persisted adapter registry contains an invalid record.");
+      }
+
+      const adapter: RegisteredAdapter = Object.freeze({
+        adapterId,
+        serverInstanceId,
+        protocol,
+        name,
+        version,
+        runtime,
+        ...(runtimeVersion === undefined ? {} : { runtimeVersion }),
+        capabilities: Object.freeze([...capabilities]),
+        limits: Object.freeze({
+          maxOperationsPerBatch: limits.maxOperationsPerBatch,
+          maxObjectsPerProject: limits.maxObjectsPerProject
+        }),
+        connectedAt,
+        // A prior process cannot prove that the adapter is still connected.
+        lastSeenAt: staleTimestamp
+      });
+
+      const key = this.getKey(serverInstanceId, adapterId);
+      if (this.adapters.has(key)) {
+        throw new Error("Persisted adapter registry contains a duplicate identity.");
+      }
+
+      this.adapters.set(key, adapter);
+    }
+  }
+
   private isFresh(adapter: RegisteredAdapter): boolean {
     const lastSeen = Date.parse(adapter.lastSeenAt);
     return Number.isFinite(lastSeen) &&
@@ -224,4 +323,21 @@ export class AdapterRegistry {
   private getKey(serverInstanceId: string, adapterId: string): string {
     return serverInstanceId + "::" + adapterId;
   }
+}
+
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isValidTimestamp(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
 }
