@@ -22,6 +22,7 @@ import {
   PostgresApprovalReviewerResolver,
   PostgresAutonomyPolicyResolver,
   PostgresAuditSink,
+  PostgresAgentConversationStore,
   ProtocolValidator,
   createDefaultSchemaValidator,
   type AdapterTaskResult,
@@ -109,6 +110,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0007_scoped_autonomy_policies.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0008_postgres_conversations.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -1543,6 +1547,91 @@ test("live PostgreSQL audit sink appends scoped tool events and bounds event pay
     );
     const count = await context.pool.query("SELECT COUNT(*)::integer AS count FROM samp_ai_audit_events");
     assert.equal(count.rows[0]?.count, 2);
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL conversations isolate scopes and serialize append batches", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresAgentConversationStore(context.pool);
+    const key = JSON.stringify([identity.serverInstanceId, "mapper-live-01", "project-live-a", "session-live-01"]);
+    const otherProject = JSON.stringify([identity.serverInstanceId, "mapper-live-01", "project-live-b", "session-live-01"]);
+    const otherActor = JSON.stringify([identity.serverInstanceId, "mapper-live-02", "project-live-a", "session-live-01"]);
+    const otherServer = JSON.stringify(["another-live-server", "mapper-live-01", "project-live-a", "session-live-01"]);
+
+    await store.append(key, [
+      { role: "user", content: "Initial request" },
+      { role: "assistant", content: "Initial response" }
+    ]);
+    await Promise.all([
+      store.append(key, [
+        { role: "user", content: "Concurrent request A" },
+        { role: "assistant", content: "Concurrent response A" }
+      ]),
+      store.append(key, [
+        { role: "user", content: "Concurrent request B" },
+        { role: "assistant", content: "Concurrent response B" }
+      ])
+    ]);
+
+    const history = await store.load(key);
+    assert.equal(history.length, 6);
+    assert.deepEqual(history.slice(0, 2).map((message) => message.content), [
+      "Initial request",
+      "Initial response"
+    ]);
+    const tail = history.slice(2).map((message) => message.content);
+    assert.ok(
+      JSON.stringify(tail) === JSON.stringify([
+        "Concurrent request A", "Concurrent response A",
+        "Concurrent request B", "Concurrent response B"
+      ]) ||
+      JSON.stringify(tail) === JSON.stringify([
+        "Concurrent request B", "Concurrent response B",
+        "Concurrent request A", "Concurrent response A"
+      ]),
+      "concurrent append batches must remain contiguous"
+    );
+
+    assert.deepEqual(await store.load(otherProject), []);
+    assert.deepEqual(await store.load(otherActor), []);
+    assert.deepEqual(await store.load(otherServer), []);
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL conversations enforce retention and exact-scope deletion", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresAgentConversationStore(context.pool, { maxStoredMessages: 3 });
+    const key = JSON.stringify([identity.serverInstanceId, "mapper-retention-01", "project-retention", "session-retention"]);
+    const otherKey = JSON.stringify([identity.serverInstanceId, "mapper-retention-01", "project-retention-other", "session-retention"]);
+    await store.append(key, [
+      { role: "user", content: "old-1" },
+      { role: "assistant", content: "old-2" },
+      { role: "user", content: "keep-1" },
+      { role: "assistant", content: "keep-2" }
+    ]);
+    await store.append(otherKey, [{ role: "user", content: "other-project" }]);
+
+    assert.deepEqual(
+      (await store.load(key)).map((message) => message.content),
+      ["old-2", "keep-1", "keep-2"]
+    );
+    await store.clear(key);
+    assert.deepEqual(await store.load(key), []);
+    assert.deepEqual(
+      (await store.load(otherKey)).map((message) => message.content),
+      ["other-project"]
+    );
   } finally {
     await context.dispose();
   }
