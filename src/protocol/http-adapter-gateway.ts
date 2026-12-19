@@ -9,15 +9,25 @@ import {
   AdapterRegistry,
   type AuthenticatedAdapterIdentity
 } from "../adapters/adapter-registry.js";
-import {
-  AdapterTaskQueue,
-  type AdapterTaskResult
+import type {
+  AdapterTaskResult,
+  AdapterTaskSnapshot,
+  LeasedAdapterTask
 } from "../adapters/adapter-task-queue.js";
+import type { AdapterOperationLedgerPort } from "../adapters/postgres-adapter-operation-ledger.js";
 
 export interface AdapterAuthenticator {
   authenticate(
     authorizationHeader: string | undefined
   ): Promise<AuthenticatedAdapterIdentity | undefined>;
+}
+
+export type MaybePromise<T> = T | Promise<T>;
+
+export interface AdapterTaskQueueGatewayPort {
+  claimNext(serverInstanceId: string, adapterId: string): MaybePromise<LeasedAdapterTask | undefined>;
+  renewLease(serverInstanceId: string, adapterId: string, taskId: string, leaseToken: string): MaybePromise<LeasedAdapterTask>;
+  complete(serverInstanceId: string, adapterId: string, taskId: string, leaseToken: string, result: AdapterTaskResult): MaybePromise<AdapterTaskSnapshot>;
 }
 
 export interface HttpAdapterGatewayOptions {
@@ -92,7 +102,8 @@ export class HttpAdapterGateway {
     private readonly adapters: AdapterRegistry,
     private readonly authenticator: AdapterAuthenticator,
     private readonly options: HttpAdapterGatewayOptions = {},
-    private readonly tasks?: AdapterTaskQueue
+    private readonly tasks?: AdapterTaskQueueGatewayPort,
+    private readonly operations?: AdapterOperationLedgerPort
   ) {}
 
   async listen(
@@ -151,9 +162,11 @@ export class HttpAdapterGateway {
     const url = new URL(request.url ?? "/", "http://localhost");
     const path = url.pathname;
     const taskRoute = /^\/v1\/adapters\/tasks\/([0-9a-f-]{36})\/(renew|result)$/i.exec(path);
+    const operationRoute = /^\/v1\/adapters\/operations\/([0-9a-f-]{36})\/(begin|complete)$/i.exec(path);
     const isTaskRoute =
       path === "/v1/adapters/tasks/next" ||
       taskRoute !== null;
+    const isOperationRoute = operationRoute !== null;
 
     if (request.method === "GET" && path === "/health") {
       this.sendJson(response, 200, {
@@ -167,7 +180,8 @@ export class HttpAdapterGateway {
       path !== "/v1/adapters/hello" &&
       path !== "/v1/adapters/heartbeat" &&
       path !== "/v1/adapters/me" &&
-      !isTaskRoute
+      !isTaskRoute &&
+      !isOperationRoute
     ) {
       this.sendJson(response, 404, {
         error: { code: "NOT_FOUND", message: "Route not found." }
@@ -273,7 +287,7 @@ export class HttpAdapterGateway {
         // Polling also refreshes the adapter's liveness.
         this.adapters.touch(identity.serverInstanceId, identity.adapterId);
 
-        const task = this.tasks!.claimNext(
+        const task = await this.tasks!.claimNext(
           identity.serverInstanceId,
           identity.adapterId
         );
@@ -291,6 +305,77 @@ export class HttpAdapterGateway {
         return;
       }
 
+      if (isOperationRoute && request.method === "POST") {
+        if (!this.tasks || !this.operations) {
+          this.sendJson(response, 503, {
+            error: {
+              code: "OPERATION_LEDGER_UNAVAILABLE",
+              message: "Durable adapter operation ledger is not configured."
+            }
+          });
+          return;
+        }
+
+        this.assertJsonContentType(request);
+        const body = await this.readJsonBody(request);
+        if (
+          !isRecord(body) ||
+          typeof body.lease_token !== "string" ||
+          typeof body.worker_session_id !== "string"
+        ) {
+          throw new HttpRequestError(
+            "Operation request requires lease_token and worker_session_id.",
+            400
+          );
+        }
+
+        const operationId = operationRoute![1]!;
+        const operation = operationRoute![2]!;
+        // Renew validates task ownership and the current lease before any ledger mutation.
+        const leasedTask = await this.tasks.renewLease(
+          identity.serverInstanceId,
+          identity.adapterId,
+          operationId,
+          body.lease_token
+        );
+
+        if (operation === "begin") {
+          const begun = await this.operations.begin(
+            identity,
+            leasedTask,
+            body.worker_session_id
+          );
+          this.sendJson(response, 200, {
+            ok: true,
+            operation_id: operationId,
+            disposition: begun.disposition,
+            tracked: begun.tracked,
+            ...(begun.result ? {
+              result: begun.result,
+              result_json: JSON.stringify(begun.result)
+            } : {})
+          });
+          return;
+        }
+
+        const result = parseTaskResult(body.result);
+        const completed = await this.operations.complete(
+          identity,
+          leasedTask,
+          body.worker_session_id,
+          result
+        );
+        this.sendJson(response, 200, {
+          ok: true,
+          operation_id: operationId,
+          disposition: completed.disposition,
+          tracked: completed.tracked,
+          result: completed.result,
+          result_json: JSON.stringify(completed.result)
+        });
+        return;
+      }
+
       if (taskRoute && request.method === "POST") {
         this.assertJsonContentType(request);
         const body = await this.readJsonBody(request);
@@ -303,7 +388,7 @@ export class HttpAdapterGateway {
         const operation = taskRoute[2]!;
 
         if (operation === "renew") {
-          const task = this.tasks!.renewLease(
+          const task = await this.tasks!.renewLease(
             identity.serverInstanceId,
             identity.adapterId,
             taskId,
@@ -315,7 +400,7 @@ export class HttpAdapterGateway {
         }
 
         const result = parseTaskResult(body.result);
-        const completed = this.tasks!.complete(
+        const completed = await this.tasks!.complete(
           identity.serverInstanceId,
           identity.adapterId,
           taskId,
@@ -347,6 +432,12 @@ export class HttpAdapterGateway {
           error.code === "TASK_NOT_FOUND" ? 404 :
           error.code === "TASK_LEASE_INVALID" ? 409 :
           error.code === "TASK_EXPIRED" ? 409 :
+          error.code === "OPERATION_NOT_FOUND" ? 404 :
+          error.code === "OPERATION_IDENTITY_MISMATCH" ? 403 :
+          error.code === "OPERATION_PAYLOAD_INVALID" ||
+          error.code === "OPERATION_WORKER_SESSION_INVALID" ||
+          error.code === "OPERATION_RESULT_INVALID" ? 400 :
+          error.code.startsWith("OPERATION_") ? 409 :
           error.code === "PROTOCOL_VERSION_UNSUPPORTED" ? 426 : 400;
 
         this.sendJson(response, statusCode, {

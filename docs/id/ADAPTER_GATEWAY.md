@@ -16,12 +16,14 @@ Gateway adalah transport machine-to-machine untuk registrasi adapter, heartbeat,
 | GET | /v1/adapters/tasks/next | Bearer | Claim task dan lease. |
 | POST | /v1/adapters/tasks/{taskId}/renew | Bearer + lease | Renew lease. |
 | POST | /v1/adapters/tasks/{taskId}/result | Bearer + lease | Kirim hasil tervalidasi. |
+| POST | /v1/adapters/operations/{taskId}/begin | Bearer + lease | Simpan intent sebelum native action non-idempotent. |
+| POST | /v1/adapters/operations/{taskId}/complete | Bearer + lease | Simpan hasil native action sebelum task difinalisasi. |
 
 Credential dipetakan server-side ke satu adapterId dan serverInstanceId. Gateway tidak mempercayai identity dari body request.
 
 ## Siklus task
 
-Core mendaftarkan action dan schema. Orchestrator memeriksa permission, autonomy, dan approval; queue memeriksa capability dan payload; adapter mengeksekusi implementasi native yang di-allowlist; hasil dikirim dan divalidasi. Lease non-idempotent yang kedaluwarsa menjadi TASK_OUTCOME_UNKNOWN dan tidak diulang otomatis.
+Core mendaftarkan action dan schema. Orchestrator memeriksa permission, autonomy, dan approval; queue memeriksa capability dan payload. Sebelum native action non-idempotent, adapter memanggil operations/begin dengan lease dan worker session ID. Setelah native selesai, adapter memanggil operations/complete untuk menyimpan hasil secara durable, baru mengirim task result. Lease non-idempotent yang kedaluwarsa menjadi TASK_OUTCOME_UNKNOWN dan tidak diulang otomatis. Lihat [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md).
 
 Heartbeat default sekitar 15 detik; adapter dianggap stale setelah 60 detik. Adapter stale dikecualikan dari capability lookup dan harus melakukan hello ulang.
 
@@ -53,7 +55,7 @@ Credential file hanya menyimpan digest token SHA-256 dalam bentuk hex dan identi
 - Gunakan token unik dan high-entropy per pasangan adapter/server.
 - Simpan file data di luar public web root dan batasi akses filesystem.
 - Autentikasi adapter tidak menggantikan autentikasi admin atau permission pengguna.
-- Belum ada transactional database multi-instance, credential administration API, built-in TLS, rate limiting, atau approval service produksi.
+- Registry adapter dan credential belum memakai database bersama; credential administration API, built-in TLS, rate limiting, dan approval service produksi juga belum tersedia. PostgreSQL operation ledger tersedia jika dikonfigurasi pada gateway.
 - Task non-idempotent yang outcome-nya tidak diketahui tidak boleh dikirim ulang otomatis.
 
 Lihat [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) untuk detail queue persistence. Adapter Pawn yang ada tetap merupakan reference adapter dan belum live-tested pada server target.

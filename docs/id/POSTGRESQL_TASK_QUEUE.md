@@ -14,9 +14,10 @@ Jalankan migration sebelum membuat queue:
 
 ~~~sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_adapter_task_queue.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0002_adapter_operation_ledger.sql
 ~~~
 
-Migration membuat tabel samp_ai_adapter_tasks, unique constraint untuk idempotency, dan partial index untuk claim task, lease expiry, TTL task, dan retensi task terminal.
+Migration 0001 membuat tabel samp_ai_adapter_tasks, unique constraint untuk idempotency, dan partial index untuk claim task, lease expiry, TTL task, dan retensi task terminal. Migration 0002 membuat worker operation intent/result ledger; lihat [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md).
 
 ## Konfigurasi
 
@@ -90,7 +91,7 @@ Queue tidak pernah otomatis mengirim ulang action non-idempotent dengan outcome 
 ## Batas penting
 
 - Ini hanya persistence untuk task queue, bukan seluruh production persistence layer. State adapter registry, credential, conversation, mapping revision, approval, dan audit event belum disimpan oleh class ini. Setiap proses gateway tetap membutuhkan state liveness adapter yang valid; queue ini tidak menyinkronkan registrasi atau perubahan credential antarproses.
-- Implementasi ini tidak menciptakan exactly-once game effects. Action di server dapat berjalan sebelum hasilnya sampai ke queue. Durable worker-side operation deduplication masih diperlukan sebelum production use.
+- Queue ini tidak menciptakan exactly-once game effects. Konfigurasikan `PostgresAdapterOperationLedger` pada `HttpAdapterGateway` dan wajibkan adapter memanggil operations/begin sebelum native action non-idempotent serta operations/complete sebelum task result. Ledger mencegah eksekusi ulang otomatis untuk operasi belum selesai setelah sesi worker berubah, tetapi efek yang tidak pasti tetap memerlukan pemeriksaan manual.
 - Transaksi PostgreSQL tidak dapat membatalkan native call eksternal SA-MP/open.mp. Adapter mutasi harus memiliki operation ledger sendiri dan melaporkan outcome tidak pasti secara konservatif.
 - Belum ada migration runner, pool shutdown, database health endpoint, atau metrics exporter bawaan.
 - Gunakan credential database least-privilege, TLS, backup, statement/connection timeout, dan monitoring operasional.
@@ -99,4 +100,4 @@ AdapterTaskQueue dan file persistence yang ada tetap berguna untuk development s
 
 ## Status validasi
 
-Unit test menggunakan fake PostgreSQL pool terkontrol untuk memeriksa batas transaksi, idempotency, locking queue limit, SQL claim SKIP LOCKED, penyimpanan digest lease, validasi lease, dan rollback. Live integration test terhadap server PostgreSQL sungguhan tetap merupakan langkah validasi deployment terpisah.
+Unit test menggunakan fake PostgreSQL pool terkontrol untuk memeriksa transaksi queue dan operation ledger, idempotency, locking queue limit, SQL claim SKIP LOCKED, penyimpanan digest lease, transisi worker session, replay hasil, validasi lease, dan rollback. Live integration test terhadap server PostgreSQL sungguhan tetap merupakan langkah validasi deployment terpisah.
