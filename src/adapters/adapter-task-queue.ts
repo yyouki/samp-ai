@@ -597,6 +597,12 @@ export class AdapterTaskQueue {
 
   private persistSnapshot(): void {
     if (!this.persistence) return;
+    if (this.tasks.size > 100_000) {
+      throw new SampAiError(
+        "Task queue exceeds the 100000 task persistence safety limit.",
+        "TASK_PERSISTENCE_LIMIT_EXCEEDED"
+      );
+    }
 
     const snapshot: AdapterTaskQueuePersistedSnapshot = {
       version: 1,
@@ -660,9 +666,11 @@ export class AdapterTaskQueue {
           Date.parse(expiresAt) <= Date.parse(createdAt)) {
         throw new SampAiError("Persisted task timestamps are invalid.", "TASK_PERSISTENCE_FORMAT_INVALID");
       }
-      if (!Number.isInteger(stored.attempts) || stored.attempts < 0 || stored.attempts > 10 ||
-          !Number.isInteger(stored.maxAttempts) || stored.maxAttempts < 1 ||
-          stored.maxAttempts > 10 || stored.attempts > stored.maxAttempts) {
+      if (typeof stored.attempts !== "number" || !Number.isInteger(stored.attempts) ||
+          stored.attempts < 0 || stored.attempts > 10 ||
+          typeof stored.maxAttempts !== "number" || !Number.isInteger(stored.maxAttempts) ||
+          stored.maxAttempts < 1 || stored.maxAttempts > 10 ||
+          stored.attempts > stored.maxAttempts) {
         throw new SampAiError("Persisted task attempt counters are invalid.", "TASK_PERSISTENCE_FORMAT_INVALID");
       }
 
@@ -692,7 +700,9 @@ export class AdapterTaskQueue {
         if (stored.result.status === "failed") {
           if (!isRecord(stored.result.error) ||
               typeof stored.result.error.code !== "string" ||
-              typeof stored.result.error.message !== "string") {
+              stored.result.error.code.length === 0 ||
+              typeof stored.result.error.message !== "string" ||
+              stored.result.error.message.length === 0) {
             throw new SampAiError("Persisted task failure details are invalid.", "TASK_PERSISTENCE_FORMAT_INVALID");
           }
           result = {
