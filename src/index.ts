@@ -7,6 +7,7 @@ export * from "./validation/json-schema-validator.js";
 export * from "./validation/create-default-schema-validator.js";
 export * from "./protocol/protocol-validator.js";
 export * from "./adapters/adapter-registry.js";
+export * from "./adapters/adapter-runtime-state-persistence.js";
 export * from "./adapters/adapter-action-registry.js";
 export * from "./adapters/adapter-task-queue.js";
 export * from "./adapters/adapter-task-queue-persistence.js";

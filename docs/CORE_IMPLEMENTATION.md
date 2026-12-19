@@ -35,7 +35,8 @@ npm run build
 | `src/adapters/adapter-action-registry.ts` | Allowlist and schemas for typed server-side actions |
 | `src/adapters/adapter-task-queue-persistence.ts` | Persistence port and atomic single-process file snapshot backend |
 | `src/adapters/adapter-task-queue.ts` | Typed task queue with leases, idempotency, retry policy, and optional persistence |
-| `src/adapters/bearer-adapter-authenticator.ts` | Development-only hashed bearer credential authenticator |
+| `src/adapters/bearer-adapter-authenticator.ts` | Hashed bearer authenticator with optional digest persistence |
+| `src/adapters/adapter-runtime-state-persistence.ts` | Atomic local-file persistence for adapter metadata and bearer-token digests |
 | `src/adapters/adapter-registry.ts` | Stores authenticated adapter identities, advertised capabilities, and heartbeat expiry |
 | `src/core/tool-registry.ts` | Tool and implementation registry |
 | `src/security/permission-engine.ts` | Permission, capability, autonomy, and approval gates |
@@ -53,7 +54,7 @@ npm run build
 
 ## HTTP adapter gateway
 
-The gateway exposes `GET /health`, adapter registration/liveness routes, and authenticated task claim/renew/result routes. Tasks come only from the typed internal action registry and `AdapterTaskQueue`. The queue is in-memory by default; optional file persistence is available for a single core process. It binds each authenticated bearer credential to one adapter/server identity and applies a request body limit. The default bind address is loopback.
+The gateway exposes `GET /health`, adapter registration/liveness routes, and authenticated task claim/renew/result routes. Tasks come only from the typed internal action registry and `AdapterTaskQueue`. Queue tasks, adapter metadata, and bearer-token digests can each use optional local-file persistence for a single core process. The credential file stores SHA-256 digests only; restored adapter records are stale until a new hello handshake. The gateway binds each credential to one adapter/server identity and applies a request body limit. The default bind address is loopback.
 
 See [HTTP Adapter Gateway](ADAPTER_GATEWAY.md) for the route contract and production deployment warnings.
 
@@ -61,7 +62,7 @@ See [HTTP Adapter Gateway](ADAPTER_GATEWAY.md) for the route contract and produc
 
 The adapter registry accepts a validated hello only when the server instance and adapter name match identity supplied by trusted transport authentication. It replaces stale capabilities on reconnect and exposes the union of capabilities for a server instance.
 
-The registry does not implement credential authentication itself. A future HTTP/WebSocket gateway must authenticate the adapter first and pass the resulting trusted identity into `registerHello`. `ExecutionContextFactory` similarly resolves user permissions and autonomy from trusted backend services and can attach a server-verified approval receipt.
+The registry does not implement credential authentication itself. The HTTP gateway authenticates the adapter first and passes the trusted identity into `registerHello`. Registry metadata can optionally use `FileAdapterRegistryPersistence`; the authenticator can optionally use `FileBearerAdapterCredentialPersistence`, which persists digests rather than plaintext tokens. These synchronous file backends are single-process only. Restored registrations are marked stale and must complete a new hello handshake. `ExecutionContextFactory` similarly resolves user permissions and autonomy from trusted backend services and can attach a server-verified approval receipt.
 
 ## Execution context
 
@@ -118,7 +119,7 @@ The included in-memory conversation store is for tests and local development onl
 
 ## Important boundaries
 
-- The adapter registry and tool/extension registry are in-memory; persistent tool/extension storage is not implemented.
+- The adapter registry and bearer authenticator are in-memory by default, with optional single-process file snapshots. Tool/extension registries remain in-memory; persistent tool/extension storage is not implemented.
 - `AdapterTaskQueue` supports an optional `FileAdapterTaskQueuePersistence` backend for one local core process. It atomically replaces a bounded file snapshot and recovers leased tasks conservatively. It is not a multi-process database queue; see [Task Queue Storage](TASK_QUEUE_STORAGE.md).
 - The loader validates candidates and computes a SHA-256 hash from the manifest and referenced instruction files, but does not install or activate them. The in-memory skill registry provides an initial review/enable lifecycle with injected verifiers; production persistence and cryptographic review/owner tokens are still required.
 - The permission engine requires a trusted `ApprovalVerifier`; this repository does not yet contain a production signature/identity service.
@@ -126,6 +127,6 @@ The included in-memory conversation store is for tests and local development onl
 - Tool handlers must honor their `AbortSignal`. A timeout stops awaiting the result but cannot forcibly stop JavaScript code that ignores cancellation.
 - A non-read tool (draft, mutate, delete, publish, execute) is blocked unless an audit sink is configured. Production deployments need a durable append-only audit implementation. If the final success event cannot be persisted after a tool ran, the executor returns `AUDIT_PERSISTENCE_FAILED`; callers must check the operation state before retrying.
 - The OpenAI provider uses the Responses API. Configure it with a server-side API key and model name; do not expose credentials to game clients.
-- Durable conversation storage, persistent adapter registry/credentials, transactional multi-instance task storage, production Pawn runtime validation, and dashboard are not implemented in this phase. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
+- Durable conversation storage, a transactional multi-instance task/adapter store, centralized credential management, production Pawn runtime validation, and dashboard are not implemented in this phase. The HTTP gateway currently handles adapter registration, heartbeat, inspection, and disconnect only.
 
 This is an implementation scaffold, not a production-ready server integration.

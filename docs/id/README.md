@@ -6,7 +6,7 @@ SAMP.AI adalah proyek open-source untuk membantu pengembangan server SA-MP dan o
 
 **Status: early core scaffold.** Repository memiliki TypeScript core, schema protokol, adapter registry, task queue (in-memory atau optional file persistence lokal), Mock Game Adapter, Pawn reference filterscript, serta orkestrasi preview editor dan approval.
 
-Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host, dashboard admin, autentikasi produksi, transactional database multi-instance, persistent adapter registry, dan approval service produksi belum tersedia. Pawn filterscript masih perlu dikompilasi dan diuji pada server target.
+Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host, dashboard admin, autentikasi produksi, transactional database multi-instance, dan approval service produksi belum tersedia. Registry adapter dan digest bearer credential dapat memakai snapshot file lokal untuk satu proses core. Pawn filterscript masih perlu dikompilasi dan diuji pada server target.
 
 ## Komponen saat ini
 
@@ -24,6 +24,7 @@ Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host,
 - [Build dan GitHub Release](RELEASING.md)
 - [Preview Editor](MAPPING_PREVIEW_EDITOR.md)
 - [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md)
+- [Penyimpanan Registry Adapter dan Credential](ADAPTER_STATE_STORAGE.md)
 - [Roadmap](ROADMAP.md)
 - [Project Context](PROJECT_CONTEXT.md)
 

@@ -81,11 +81,30 @@ Send `POST /v1/adapters/heartbeat` approximately every 15 seconds. The initial r
 
 Stale adapters are excluded from capability lookup, cannot claim tasks, and must send a new hello to reconnect. The stale interval is configurable. A production service should periodically call `pruneStale()` or otherwise clean up stale entries.
 
+## Adapter registry and credential persistence
+
+The registry and authenticator remain in-memory by default. A single-process local deployment can inject separate file backends:
+
+~~~ts
+const registry = new AdapterRegistry(
+  new ProtocolValidator(createDefaultSchemaValidator()),
+  ["sampai/0.1"],
+  60_000,
+  new FileAdapterRegistryPersistence("./data/adapters.json")
+);
+
+const authenticator = new InMemoryBearerAdapterAuthenticator(
+  new FileBearerAdapterCredentialPersistence("./data/adapter-credentials.json")
+);
+~~~
+
+The registry snapshot preserves adapter metadata, but every restored adapter is marked stale and must send a new valid `adapter.hello` handshake. Heartbeat updates are kept in memory and do not rewrite the complete registry file. The credential snapshot stores SHA-256 digests and adapter/server identities only; it never stores the raw bearer token. Protect both files and their backups. These synchronous file backends do not coordinate multiple processes. See [Adapter Registry and Credential Storage](ADAPTER_STATE_STORAGE.md) for configuration and security limits.
+
 ## Local development
 
 The gateway binds to `127.0.0.1` by default and can be started on an ephemeral port for tests.
 
-The in-memory bearer authenticator stores only SHA-256 digests of configured tokens. It is a development implementation; production credentials should come from a secret manager or a persistent credential store, with rotation and revocation audit.
+The bearer authenticator stores only SHA-256 digests of configured tokens. It is in-memory by default and can optionally persist digests to a local file for one core process. This does not provide encryption at rest, shared credentials between processes, a credential administration API, or rotation/revocation audit.
 
 ## Production deployment requirements
 
@@ -96,11 +115,11 @@ The in-memory bearer authenticator stores only SHA-256 digests of configured tok
 - Keep tokens out of Pawn source, client files, logs, screenshots, and public repositories.
 - Rotate or revoke credentials after compromise.
 - Apply network firewall rules and request rate limits at the proxy/service boundary.
-- Use durable adapter/task/credential storage and operational monitoring.
+- Use a transactional database for shared adapter/task state and a protected secret manager or credential store for production credentials.
 - Configure a heartbeat interval shorter than the stale timeout.
 - Do not expose this adapter gateway directly to game clients.
 
-See [Task Queue Storage](TASK_QUEUE_STORAGE.md) for the file-backed persistence contract and its single-process limitations.
+See [Task Queue Storage](TASK_QUEUE_STORAGE.md) and [Adapter Registry and Credential Storage](ADAPTER_STATE_STORAGE.md) for file-backed persistence contracts and their single-process limitations.
 
 ## Current limitations
 
@@ -113,6 +132,6 @@ This stage provides adapter registration/liveness plus a typed task queue that i
 - WebSocket streaming;
 - built-in TLS termination;
 - rate limiting and credential administration APIs;
-- persistent adapter registry or credentials.
+- a transactional multi-instance adapter registry and centralized credential-management service.
 
 These are explicit follow-on features, not hidden behavior.
