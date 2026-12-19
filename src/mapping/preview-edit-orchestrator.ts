@@ -362,7 +362,7 @@ export class MappingPreviewEditOrchestrator {
   private readonly maxPolls: number;
   private readonly taskTimeoutMs: number;
   private readonly waiter: AdapterTaskWaiter;
-  private readonly draftValidator?: MappingDraftValidatorPort;
+  private readonly draftValidator: MappingDraftValidatorPort | undefined;
   private readonly requests = new Map<string, { fingerprint: string; promise: Promise<EditPlayerPreviewResult> }>();
 
   constructor(
