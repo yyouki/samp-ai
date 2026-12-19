@@ -792,3 +792,43 @@ test("live PostgreSQL HTTP gateways share adapter registration and credential re
     await context.dispose();
   }
 });
+
+
+test("live PostgreSQL task queue awaits the shared asynchronous adapter registry", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const registry = new PostgresAdapterRegistry(
+      context.pool,
+      new ProtocolValidator(createDefaultSchemaValidator())
+    );
+    const baseHello = createHelloMessage();
+    await registry.registerHello({
+      ...baseHello,
+      payload: {
+        ...baseHello.payload,
+        capabilities: ["test.run"]
+      }
+    }, identity);
+
+    // Both enqueue and worker claiming must await the async registry lookup.
+    const queue = new PostgresAdapterTaskQueue(
+      context.pool,
+      registry,
+      context.actions,
+      context.schemas,
+      { leaseMs: 5000 }
+    );
+    const queued = await queue.enqueue(
+      enqueueInput("test.mutate", "live-shared-registry-queue-0001")
+    );
+    const leased = await queue.claimNext(identity.serverInstanceId, identity.adapterId);
+
+    assert.ok(leased);
+    assert.equal(leased.taskId, queued.taskId);
+    assert.equal(leased.state, "leased");
+  } finally {
+    await context.dispose();
+  }
+});
