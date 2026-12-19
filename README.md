@@ -117,6 +117,7 @@ Choose [English](README.md) or [Bahasa Indonesia](docs/id/README.md). The comple
 - [PostgreSQL mapping revisions, approvals, and audit](docs/POSTGRESQL_MAPPING_STORAGE.md)
 - [PostgreSQL conversation storage](docs/POSTGRESQL_CONVERSATIONS.md)
 - [Provider token and cost budgets](docs/PROVIDER_USAGE_BUDGETS.md)
+- [Provider budget administration and audit](docs/PROVIDER_USAGE_BUDGET_ADMIN.md)
 - [Durable worker operation ledger](docs/WORKER_OPERATION_LEDGER.md)
 - [Installation guide (reference integration)](docs/INSTALLATION.md)
 - [Build and GitHub Releases](docs/RELEASING.md)

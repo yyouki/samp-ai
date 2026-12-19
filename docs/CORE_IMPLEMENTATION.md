@@ -51,6 +51,7 @@ npm run build
 | `src/agent/in-memory-conversation-store.ts` | Development conversation history store |
 | `src/agent/postgres-conversation-store.ts` | Durable server/actor/project/session-scoped PostgreSQL history |
 | `src/agent/provider-usage-budget.ts` | Provider-neutral token/cost reservations and PostgreSQL usage accounting |
+| `src/security/provider-usage-budget-admin-service.ts` | Host-authorized provider budget management, scoped permission checks, and audit queries |
 | `src/agent/agent-runner.ts` | Bounded model/tool orchestration loop |
 | `src/providers/openai-responses-provider.ts` | Optional OpenAI Responses API provider adapter |
 | `src/adapters/mock/register-mock-tools.ts` | Deterministic mock mapping inspection tool |
