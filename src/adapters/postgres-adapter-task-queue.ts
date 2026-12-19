@@ -325,7 +325,7 @@ export class PostgresAdapterTaskQueue {
   }
 
   async claimNext(serverInstanceId: string, adapterId: string): Promise<LeasedAdapterTask | undefined> {
-    const adapter = this.adapters.getAdapter(serverInstanceId, adapterId);
+    const adapter = await this.adapters.getAdapter(serverInstanceId, adapterId);
     const leaseToken = randomBytes(32).toString("base64url");
     const leaseTokenHash = hash(leaseToken);
 
