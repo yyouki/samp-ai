@@ -97,6 +97,9 @@ async function createIntegrationContext(
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0004_mapping_revisions_approvals_audit.sql"), "utf8")
     );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0005_mapping_approval_decision_audit.sql"), "utf8")
+    );
 
     const adapters = new AdapterRegistry(
       new ProtocolValidator(createDefaultSchemaValidator())
@@ -207,11 +210,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions"].sort()
     );
   } finally {
     await context.dispose();
@@ -999,6 +1002,22 @@ test("live PostgreSQL approval requests bind to immutable revisions and persist 
     );
     assert.equal(rejected.status, "rejected");
     assert.equal(rejectedReplay.status, "rejected");
+    const decisions = await approvals.listApprovalDecisions(
+      identity.serverInstanceId,
+      revision.projectId,
+      10
+    );
+    assert.equal(decisions.length, 2);
+    assert.deepEqual(
+      decisions.map((decision) => decision.decision).sort(),
+      ["approved", "rejected"]
+    );
+    const approvedDecision = decisions.find((decision) => decision.decision === "approved");
+    const rejectedDecision = decisions.find((decision) => decision.decision === "rejected");
+    assert.equal(approvedDecision?.decidedBy, receipt.approvedBy);
+    assert.equal(approvedDecision?.approvalId, receipt.approvalId);
+    assert.equal(rejectedDecision?.decidedBy, "live-second-reviewer");
+    assert.equal(rejectedDecision?.rejectionReason, "The preview needs another revision.");
     assert.equal(
       (await approvals.listApprovalRequests(identity.serverInstanceId, revision.projectId, 10, "pending")).length,
       0
@@ -1006,6 +1025,93 @@ test("live PostgreSQL approval requests bind to immutable revisions and persist 
     assert.equal(
       (await approvals.listApprovalRequests(identity.serverInstanceId, revision.projectId, 10)).length,
       2
+    );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL approval decisions and audit rows commit atomically", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const revision = await createLiveMappingRevision(context, "live-approval-atomic-revision-0001");
+    const approvals = new PostgresMappingApprovalStore(context.pool);
+    const rejection = await approvals.requestApproval({
+      requestId: "live-approval-atomic-reject-0001",
+      toolId: "mapping.apply_draft",
+      revisionId: revision.revisionId,
+      draftHash: revision.contentHash,
+      serverInstanceId: identity.serverInstanceId,
+      projectId: revision.projectId,
+      requestedBy: "atomic-requester"
+    });
+    const approval = await approvals.requestApproval({
+      requestId: "live-approval-atomic-approve-0001",
+      toolId: "mapping.apply_draft",
+      revisionId: revision.revisionId,
+      draftHash: revision.contentHash,
+      serverInstanceId: identity.serverInstanceId,
+      projectId: revision.projectId,
+      requestedBy: "atomic-requester"
+    });
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_approval_decision_audit_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $function_body$
+      BEGIN
+        RAISE EXCEPTION 'injected approval audit failure';
+      END;
+      $function_body$;
+      CREATE TRIGGER fail_approval_decision_audit_insert
+      BEFORE INSERT ON samp_ai_mapping_approval_decisions
+      FOR EACH ROW EXECUTE FUNCTION fail_approval_decision_audit_insert();
+    `);
+
+    await assert.rejects(
+      () => approvals.rejectRequest(
+        rejection.approvalRequestId,
+        "atomic-reviewer",
+        "Audit insert must be atomic."
+      ),
+      /injected approval audit failure/
+    );
+    const rejectedAfterRollback = await approvals.getApprovalRequest(rejection.approvalRequestId);
+    assert.equal(rejectedAfterRollback?.status, "pending");
+
+    const receipt: ApprovalReceipt = {
+      approvalId: "atomic-approval-receipt-0001",
+      approvedBy: "atomic-reviewer",
+      toolId: "mapping.apply_draft",
+      draftHash: revision.contentHash,
+      serverInstanceId: identity.serverInstanceId,
+      projectId: revision.projectId,
+      issuedAt: new Date().toISOString(),
+      signature: "signed-receipt-for-atomic-integration-test"
+    };
+    await assert.rejects(
+      () => approvals.recordApprovalReceipt(approval.approvalRequestId, receipt),
+      /injected approval audit failure/
+    );
+    const approvedAfterRollback = await approvals.getApprovalRequest(approval.approvalRequestId);
+    assert.equal(approvedAfterRollback?.status, "pending");
+    const decisionCount = await context.pool.query(
+      "SELECT COUNT(*)::integer AS count FROM samp_ai_mapping_approval_decisions"
+    );
+    assert.equal(decisionCount.rows[0]?.count, 0);
+
+    await context.pool.query("DROP TRIGGER fail_approval_decision_audit_insert ON samp_ai_mapping_approval_decisions");
+    await context.pool.query("DROP FUNCTION fail_approval_decision_audit_insert()");
+    const rejected = await approvals.rejectRequest(
+      rejection.approvalRequestId,
+      "atomic-reviewer",
+      "Audit insert must be atomic."
+    );
+    assert.equal(rejected.status, "rejected");
+    assert.equal(
+      (await approvals.listApprovalDecisions(identity.serverInstanceId, revision.projectId, 10)).length,
+      1
     );
   } finally {
     await context.dispose();

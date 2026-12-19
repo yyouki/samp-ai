@@ -14,6 +14,7 @@ import type {
   AuditEvent,
   AuditSink
 } from "../shared/contracts.js";
+import type { ApprovalDecisionStore } from "../security/approval-decision-service.js";
 import type {
   PostgresClientLike,
   PostgresPoolLike
@@ -360,6 +361,83 @@ export interface StoredMappingApprovalRequest {
   readonly receipt?: ApprovalReceipt;
 }
 
+export interface StoredMappingApprovalDecision {
+  readonly decisionId: string;
+  readonly approvalRequestId: string;
+  readonly serverInstanceId: string;
+  readonly projectId: string;
+  readonly toolId: string;
+  readonly revisionId: string;
+  readonly draftHash: string;
+  readonly decision: "approved" | "rejected";
+  readonly decidedBy: string;
+  readonly decidedAt: string;
+  readonly rejectionReason?: string;
+  readonly approvalId?: string;
+  readonly keyId?: string;
+  readonly receiptIssuedAt?: string;
+  readonly receiptExpiresAt?: string;
+}
+
+interface ApprovalDecisionRow extends Record<string, unknown> {
+  decision_id: string;
+  approval_request_id: string;
+  server_instance_id: string;
+  project_id: string;
+  tool_id: string;
+  revision_id: string;
+  draft_hash: string;
+  decision: "approved" | "rejected";
+  decided_by: string;
+  decided_at: Date | string;
+  rejection_reason: string | null;
+  approval_id: string | null;
+  key_id: string | null;
+  receipt_issued_at: Date | string | null;
+  receipt_expires_at: Date | string | null;
+}
+
+function mapApprovalDecisionRow(row: ApprovalDecisionRow): StoredMappingApprovalDecision {
+  if (
+    !UUID_PATTERN.test(row.decision_id) ||
+    !UUID_PATTERN.test(row.approval_request_id) ||
+    !UUID_PATTERN.test(row.revision_id) ||
+    !IDENTIFIER_PATTERN.test(row.server_instance_id) ||
+    !IDENTIFIER_PATTERN.test(row.project_id) ||
+    !/^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$/.test(row.tool_id) ||
+    !HASH_PATTERN.test(String(row.draft_hash).trim()) ||
+    !["approved", "rejected"].includes(row.decision) ||
+    typeof row.decided_by !== "string" ||
+    row.decided_by.trim().length === 0 ||
+    row.decided_by.length > 128
+  ) {
+    throw new SampAiError("PostgreSQL returned a malformed approval decision audit row.", "APPROVAL_DECISION_AUDIT_ROW_INVALID");
+  }
+  if (
+    (row.decision === "approved" && (!row.approval_id || row.rejection_reason !== null)) ||
+    (row.decision === "rejected" && (!row.rejection_reason || row.approval_id !== null))
+  ) {
+    throw new SampAiError("PostgreSQL returned an inconsistent approval decision audit row.", "APPROVAL_DECISION_AUDIT_ROW_INVALID");
+  }
+  return Object.freeze({
+    decisionId: row.decision_id,
+    approvalRequestId: row.approval_request_id,
+    serverInstanceId: row.server_instance_id,
+    projectId: row.project_id,
+    toolId: row.tool_id,
+    revisionId: row.revision_id,
+    draftHash: String(row.draft_hash).trim().toLowerCase(),
+    decision: row.decision,
+    decidedBy: row.decided_by,
+    decidedAt: parseTimestamp(row.decided_at, "decided_at"),
+    ...(row.rejection_reason ? { rejectionReason: row.rejection_reason } : {}),
+    ...(row.approval_id ? { approvalId: row.approval_id } : {}),
+    ...(row.key_id ? { keyId: row.key_id } : {}),
+    ...(row.receipt_issued_at ? { receiptIssuedAt: parseTimestamp(row.receipt_issued_at, "receipt_issued_at") } : {}),
+    ...(row.receipt_expires_at ? { receiptExpiresAt: parseTimestamp(row.receipt_expires_at, "receipt_expires_at") } : {})
+  });
+}
+
 interface ApprovalRequestRow extends Record<string, unknown> {
   approval_request_id: string;
   request_id: string;
@@ -418,7 +496,7 @@ function mapApprovalRequestRow(row: ApprovalRequestRow): StoredMappingApprovalRe
  * not sign receipts or replace ApprovalVerifier; the host must validate the
  * signature and approver permissions before allowing a publish operation.
  */
-export class PostgresMappingApprovalStore implements MappingApprovalRequestPort {
+export class PostgresMappingApprovalStore implements MappingApprovalRequestPort, ApprovalDecisionStore {
   constructor(private readonly pool: PostgresPoolLike) {}
 
   async requestApproval(input: ApprovalRequestInput): Promise<ApprovalRequestResult> {
@@ -533,6 +611,27 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
     });
   }
 
+  async listApprovalDecisions(
+    serverInstanceId: string,
+    projectId: string,
+    limit = 100
+  ): Promise<readonly StoredMappingApprovalDecision[]> {
+    assertIdentifier(serverInstanceId, "serverInstanceId");
+    assertIdentifier(projectId, "projectId");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new SampAiError("Approval decision audit limit must be between 1 and 500.", "APPROVAL_QUERY_INVALID");
+    }
+    return withClient(this.pool, async (client) => {
+      const result = await client.query(
+        "SELECT * FROM samp_ai_mapping_approval_decisions " +
+        "WHERE server_instance_id = $1 AND project_id = $2 " +
+        "ORDER BY decided_at DESC, decision_id DESC LIMIT $3",
+        [serverInstanceId, projectId, limit]
+      );
+      return Object.freeze(result.rows.map((row) => mapApprovalDecisionRow(row as ApprovalDecisionRow)));
+    });
+  }
+
   async recordApprovalReceipt(
     approvalRequestId: string,
     receipt: ApprovalReceipt
@@ -572,6 +671,29 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
       if (!row) {
         throw new SampAiError("Approval request changed while recording the receipt.", "APPROVAL_REQUEST_STATE_CONFLICT");
       }
+      // Decision state and its audit record commit or roll back together.
+      await client.query(
+        "INSERT INTO samp_ai_mapping_approval_decisions (" +
+          "decision_id, approval_request_id, server_instance_id, project_id, tool_id, " +
+          "revision_id, draft_hash, decision, decided_by, decided_at, approval_id, key_id, " +
+          "receipt_issued_at, receipt_expires_at" +
+        ") VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, 'approved', $8, $9, $10, $11, $12::timestamptz, $13::timestamptz)",
+        [
+          randomUUID(),
+          row.approval_request_id,
+          row.server_instance_id,
+          row.project_id,
+          row.tool_id,
+          row.revision_id,
+          String(row.draft_hash).trim().toLowerCase(),
+          receipt.approvedBy,
+          row.resolved_at,
+          receipt.approvalId,
+          receipt.keyId ?? null,
+          receipt.issuedAt,
+          receipt.expiresAt ?? null
+        ]
+      );
       return mapApprovalRequestRow(row);
     });
   }
@@ -583,9 +705,18 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
   ): Promise<StoredMappingApprovalRequest> {
     assertUuid(approvalRequestId, "approvalRequestId");
     assertText(rejectedBy, "rejectedBy");
-    if (typeof reason !== "string" || reason.trim().length === 0 || reason.length > 2048) {
-      throw new SampAiError("Approval rejection reason must be at most 2048 characters.", "APPROVAL_REJECTION_INVALID");
+    if (
+      typeof reason !== "string" ||
+      reason.trim().length === 0 ||
+      reason.length > 2048 ||
+      Array.from(reason).some((character) => {
+        const code = character.charCodeAt(0);
+        return (code < 32 && code !== 9 && code !== 10) || code === 127;
+      })
+    ) {
+      throw new SampAiError("Approval rejection reason must contain 1-2048 characters without invalid control characters.", "APPROVAL_REJECTION_INVALID");
     }
+    const normalizedReason = reason.trim();
 
     return withTransaction(this.pool, async (client) => {
       const selected = await client.query(
@@ -597,7 +728,7 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
         throw new SampAiError("Approval request was not found.", "APPROVAL_REQUEST_NOT_FOUND");
       }
       if (existing.status === "rejected") {
-        if (existing.resolved_by === rejectedBy && existing.rejection_reason === reason) {
+        if (existing.resolved_by === rejectedBy && existing.rejection_reason === normalizedReason) {
           return mapApprovalRequestRow(existing);
         }
         throw new SampAiError("A rejected request cannot be overwritten with another decision.", "APPROVAL_REQUEST_STATE_CONFLICT");
@@ -610,12 +741,31 @@ export class PostgresMappingApprovalStore implements MappingApprovalRequestPort 
         "UPDATE samp_ai_mapping_approval_requests SET status = 'rejected', " +
           "resolved_at = clock_timestamp(), resolved_by = $2, rejection_reason = $3 " +
         "WHERE approval_request_id = $1::uuid AND status = 'pending' RETURNING *",
-        [approvalRequestId, rejectedBy, reason]
+        [approvalRequestId, rejectedBy, normalizedReason]
       );
       const row = updated.rows[0] as ApprovalRequestRow | undefined;
       if (!row) {
         throw new SampAiError("Approval request changed while recording rejection.", "APPROVAL_REQUEST_STATE_CONFLICT");
       }
+      // Keep rejection and audit atomic so a missing audit row cannot be hidden.
+      await client.query(
+        "INSERT INTO samp_ai_mapping_approval_decisions (" +
+          "decision_id, approval_request_id, server_instance_id, project_id, tool_id, " +
+          "revision_id, draft_hash, decision, decided_by, decided_at, rejection_reason" +
+        ") VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, 'rejected', $8, $9, $10)",
+        [
+          randomUUID(),
+          row.approval_request_id,
+          row.server_instance_id,
+          row.project_id,
+          row.tool_id,
+          row.revision_id,
+          String(row.draft_hash).trim().toLowerCase(),
+          rejectedBy,
+          row.resolved_at,
+          normalizedReason
+        ]
+      );
       return mapApprovalRequestRow(row);
     });
   }

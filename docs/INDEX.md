@@ -19,6 +19,7 @@
 | PostgreSQL adapter runtime state | [Shared Registry and Credentials](POSTGRESQL_ADAPTER_RUNTIME_STATE.md) |
 | PostgreSQL mapping and audit storage | [Revisions, Approvals, and Audit](POSTGRESQL_MAPPING_STORAGE.md) |
 | Trusted mapping approval | [Ed25519 Approval Authority](APPROVAL_AUTHORITY.md) |
+| Approval decisions and audit | [Decision Audit Trail](APPROVAL_DECISION_AUDIT.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
 | Developer handoff | [Project Context](PROJECT_CONTEXT.md) |
 
