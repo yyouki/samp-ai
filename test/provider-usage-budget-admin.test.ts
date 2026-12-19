@@ -159,7 +159,11 @@ test("scoped provider budget authorizer requires the exact permission and actor 
   const calls: Array<{ actorId: string; serverInstanceId: string; projectId?: string }> = [];
   const actors: ActorPermissionResolver = {
     async resolve(actorId, serverInstanceId, projectId) {
-      calls.push({ actorId, serverInstanceId, projectId });
+      calls.push({
+        actorId,
+        serverInstanceId,
+        ...(projectId === undefined ? {} : { projectId })
+      });
       return { id: actorId, permissions: ["mapping.view", "provider.budget.manage"] };
     }
   };
