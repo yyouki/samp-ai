@@ -66,7 +66,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 
 ## Phase 4 — Mapping MVP
 - [ ] Build a curated object catalog with provenance, including a native-map object index where licensing and source data permit.
-- [ ] Support anchor-relative layouts, offsets, rotation, spacing, and grid snapping.
+- [x] Support anchor-relative linear/grid layouts, local offsets, heading-aware rotation, spacing, and grid snapping.
 - [ ] Support object groups and reusable templates.
 - [ ] Validate model IDs, coordinate ranges, transforms, operation counts, and duplicates.
 - [x] Add a first per-player preview/ghost-object path supported by the Pawn adapter.
@@ -114,8 +114,7 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [ ] Provider configuration UI.
 - [ ] Template library for mapping and TextDraw.
 - [ ] Import/export tools for supported mapping formats.
-- [ ] Additional domain skills such as diagnostics, project/code assistance, database planning, gameplay design, testing, and documentation.
-- [ ] Public documentation and examples.
+- [ ] Additional domain skills such as diagnostics, project/code assistance, database planning, gameplay design, testing, documentation.
 
 ## Long-term scope
 
@@ -139,7 +138,6 @@ A feature is not complete until it has:
 4. tests, including failure cases;
 5. user-facing documentation;
 6. clear preview / audit behavior for mutating actions.
-
 
 ## Documentation languages
 
