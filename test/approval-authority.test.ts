@@ -77,6 +77,9 @@ function createHarness(options: {
     authority,
     setNow(value: string) { now = new Date(value); },
     revokeKey() { revoked = true; },
+    replaceStoredReceipt(receipt: ApprovalReceipt) {
+      record = { ...record, receipt: structuredClone(receipt) };
+    },
     getRecord() { return structuredClone(record); }
   };
 }
@@ -138,4 +141,13 @@ test("verifier rejects an expired receipt", async () => {
   harness.setNow("2026-12-20T00:00:31.000Z");
 
   assert.equal(await harness.authority.verify(receipt, target), false);
+});
+
+test("verifier rejects a forged signature even when the stored receipt is modified to match", async () => {
+  const harness = createHarness();
+  const receipt = await harness.authority.approve({ subject: "reviewer-02" }, APPROVAL_REQUEST_ID);
+  const forged = { ...receipt, signature: "A".repeat(86) };
+  harness.replaceStoredReceipt(forged);
+
+  assert.equal(await harness.authority.verify(forged, target), false);
 });
