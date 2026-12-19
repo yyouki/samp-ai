@@ -19,6 +19,7 @@
 | PostgreSQL adapter runtime | [Registry dan Credential bersama](POSTGRESQL_ADAPTER_RUNTIME_STATE.md) | [PostgreSQL Adapter Runtime State](../POSTGRESQL_ADAPTER_RUNTIME_STATE.md) |
 | Penyimpanan mapping dan audit PostgreSQL | [Revision, Approval, dan Audit](POSTGRESQL_MAPPING_STORAGE.md) | [PostgreSQL Mapping Storage](../POSTGRESQL_MAPPING_STORAGE.md) |
 | Otoritas approval tepercaya | [Approval Ed25519](APPROVAL_AUTHORITY.md) | [Trusted Approval Authority](../APPROVAL_AUTHORITY.md) |
+| Audit keputusan approval | [Jejak Audit Keputusan](APPROVAL_DECISION_AUDIT.md) | [Decision Audit Trail](../APPROVAL_DECISION_AUDIT.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
 | Handoff teknis | [Project Context](PROJECT_CONTEXT.md) | [Project Context](../PROJECT_CONTEXT.md) |
 
