@@ -1059,11 +1059,11 @@ test("live PostgreSQL approval decisions and audit rows commit atomically", {
 
     await context.pool.query(`
       CREATE FUNCTION fail_approval_decision_audit_insert()
-      RETURNS trigger LANGUAGE plpgsql AS $
+      RETURNS trigger LANGUAGE plpgsql AS $function_body$
       BEGIN
         RAISE EXCEPTION 'injected approval audit failure';
       END;
-      $;
+      $function_body$;
       CREATE TRIGGER fail_approval_decision_audit_insert
       BEFORE INSERT ON samp_ai_mapping_approval_decisions
       FOR EACH ROW EXECUTE FUNCTION fail_approval_decision_audit_insert();
