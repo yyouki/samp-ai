@@ -21,7 +21,9 @@ import {
 import type {
   AdapterTaskWaiter,
   MappingDraftContent,
-  MappingDraftValidatorPort
+  MappingDraftValidatorPort,
+  MappingServerObjectInventoryPort,
+  MappingServerObjectInventoryRecord
 } from "../src/index.js";
 import type { ApprovalReceipt, ExecutionContext } from "../src/shared/contracts.js";
 
@@ -32,7 +34,9 @@ const SESSION_ID = "player-7-session-001";
 
 function createHarness(
   editOutcome: "completed" | "cancelled" | "editing" | "not_found" = "completed",
-  draftValidator?: MappingDraftValidatorPort
+  draftValidator?: MappingDraftValidatorPort,
+  serverObjectInventory?: MappingServerObjectInventoryPort,
+  loseCreateReceipt = false
 ) {
   const adapters = new AdapterRegistry(
     new ProtocolValidator(createDefaultSchemaValidator())
@@ -78,6 +82,9 @@ function createHarness(
       const before = taskQueue.getTask(taskId, serverInstanceId);
       const processed = adapter.processNext();
       assert.ok(processed, "the mock adapter should process the queued task");
+      if (processed.actionId === "mapping.create_object" && loseCreateReceipt) {
+        throw new Error("simulated terminal receipt loss after the create side effect");
+      }
       if (processed.actionId === "mapping.begin_player_preview_edit") {
         if (editOutcome === "completed" || editOutcome === "cancelled") {
           const accepted = adapter.finishPlayerPreviewEdit(
@@ -141,7 +148,8 @@ function createHarness(
       maxPolls: 2,
       taskTimeoutMs: 1000,
       taskWaiter: waiter,
-      ...(draftValidator ? { draftValidator } : {})
+      ...(draftValidator ? { draftValidator } : {}),
+      ...(serverObjectInventory ? { serverObjectInventory } : {})
     }
   );
 
@@ -177,6 +185,77 @@ function createHarness(
     context,
     draft,
     get waiterCalls() { return waiterCalls; }
+  };
+}
+
+
+function createTestInventory() {
+  let current: MappingServerObjectInventoryRecord | undefined;
+  const events: string[] = [];
+  const port = {
+    async getObject(scope: { serverInstanceId: string; projectId: string }, objectId: string) {
+      if (
+        current?.serverInstanceId !== scope.serverInstanceId ||
+        current?.projectId !== scope.projectId ||
+        current?.objectId !== objectId
+      ) return undefined;
+      return current ? structuredClone(current) : undefined;
+    },
+    async requestCreate(input: Parameters<MappingServerObjectInventoryPort["requestCreate"]>[0]) {
+      events.push("requestCreate");
+      if (current) return structuredClone(current);
+      const now = new Date().toISOString();
+      current = {
+        serverInstanceId: input.serverInstanceId,
+        projectId: input.projectId,
+        objectId: input.objectId,
+        revisionId: input.revisionId,
+        snapshot: structuredClone(input.snapshot),
+        status: "create_pending",
+        generation: 1,
+        createdBy: input.actorId,
+        createdAt: now,
+        updatedBy: input.actorId,
+        updatedAt: now,
+        lastOperationId: input.operationId
+      };
+      return structuredClone(current);
+    },
+    async recordCreated(input: Parameters<MappingServerObjectInventoryPort["recordCreated"]>[0]) {
+      events.push("recordCreated");
+      if (!current || current.status !== "create_pending") {
+        throw new Error("recordCreated requires create_pending");
+      }
+      current = {
+        ...current,
+        status: "active",
+        runtimeObjectId: input.runtimeObjectId,
+        updatedBy: input.actorId,
+        updatedAt: new Date().toISOString(),
+        lastOperationId: input.operationId
+      };
+      return structuredClone(current);
+    },
+    async markOutcomeUnknown(input: Parameters<MappingServerObjectInventoryPort["markOutcomeUnknown"]>[0]) {
+      events.push("markOutcomeUnknown");
+      if (!current || current.status !== "create_pending") {
+        throw new Error("markOutcomeUnknown requires create_pending");
+      }
+      current = {
+        ...current,
+        status: "outcome_unknown",
+        unknownFromStatus: "create_pending",
+        updatedBy: input.actorId,
+        updatedAt: new Date().toISOString(),
+        lastOperationId: input.operationId
+      };
+      return structuredClone(current);
+    }
+  };
+  return {
+    port: port as unknown as MappingServerObjectInventoryPort,
+    events,
+    get record() { return current ? structuredClone(current) : undefined; }
   };
 }
 
@@ -239,6 +318,61 @@ test("preview editor creates a revised draft, requests approval, and only then q
     { x: 108.5, y: 204.25, z: 5.5 }
   );
   assert.equal(harness.verifiedApprovals.length, 1);
+});
+
+
+test("tracked approved apply records create intent before dispatch and activates only a matching terminal result", async () => {
+  const inventory = createTestInventory();
+  const harness = createHarness("completed", undefined, inventory.port);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: harness.context.serverInstanceId,
+    sourceRequestId: "tracked-apply-revision-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+
+  const result = await harness.orchestrator.enqueueApprovedApplyAndTrack({
+    context: harness.context,
+    adapterId: ADAPTER_ID,
+    revisionId: revision.revisionId,
+    approval: createApproval(harness.context, revision.contentHash),
+    operationId: "tracked-hospital-create-op-0001",
+    idempotencyKey: "tracked-hospital-create-key-0001"
+  });
+
+  assert.equal(result.status, "active");
+  assert.equal(result.runtimeObjectId, 1);
+  assert.deepEqual(inventory.events, ["requestCreate", "recordCreated"]);
+  assert.equal(harness.adapter.getObjects("hospital").length, 1);
+});
+
+test("lost terminal receipt marks the create outcome unknown and replay never dispatches a second create", async () => {
+  const inventory = createTestInventory();
+  const harness = createHarness("completed", undefined, inventory.port, true);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: harness.context.serverInstanceId,
+    sourceRequestId: "tracked-apply-lost-receipt-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+  const input = {
+    context: harness.context,
+    adapterId: ADAPTER_ID,
+    revisionId: revision.revisionId,
+    approval: createApproval(harness.context, revision.contentHash),
+    operationId: "tracked-hospital-unknown-op-0001",
+    idempotencyKey: "tracked-hospital-unknown-key-0001"
+  };
+
+  const first = await harness.orchestrator.enqueueApprovedApplyAndTrack(input);
+  assert.equal(first.status, "outcome_unknown");
+  assert.equal(first.unknownFromStatus, "create_pending");
+  assert.equal(harness.adapter.getObjects("hospital").length, 1);
+
+  const replay = await harness.orchestrator.enqueueApprovedApplyAndTrack(input);
+  assert.equal(replay.status, "outcome_unknown");
+  assert.equal(harness.adapter.getObjects("hospital").length, 1);
+  assert.deepEqual(inventory.events, ["requestCreate", "markOutcomeUnknown"]);
 });
 
 test("cancelled preview edits never create a draft revision or approval request", async () => {

@@ -15,6 +15,10 @@ import {
 import type { AdapterTaskSnapshot } from "../adapters/adapter-task-queue.js";
 import { JsonSchemaValidator } from "../validation/json-schema-validator.js";
 import type { MappingDraftValidatorPort } from "./draft-validator.js";
+import type {
+  MappingServerObjectInventoryPort,
+  MappingServerObjectInventoryRecord
+} from "./server-object-inventory.js";
 
 export interface MappingVector3 {
   readonly x: number;
@@ -131,6 +135,8 @@ export interface MappingPreviewEditOrchestratorOptions {
   readonly taskWaiter?: AdapterTaskWaiter;
   /** Optional host-curated catalog/geometry validation before revision creation. */
   readonly draftValidator?: MappingDraftValidatorPort;
+  /** Optional durable inventory used by the tracked approved-apply API. */
+  readonly serverObjectInventory?: MappingServerObjectInventoryPort;
 }
 
 export interface EditPlayerPreviewInput {
@@ -285,6 +291,81 @@ function isSafeTerminalState(task: AdapterTaskSnapshot): boolean {
     task.state === "expired";
 }
 
+function deriveInventoryOperationId(operationId: string, phase: string): string {
+  const digest = createHash("sha256")
+    .update(phase + ":" + operationId, "utf8")
+    .digest("hex")
+    .slice(0, 48);
+  return "apply-" + phase + "-" + digest;
+}
+
+function sameVector(left: unknown, right: MappingVector3, tolerance = 0.01): boolean {
+  if (typeof left !== "object" || left === null || Array.isArray(left)) return false;
+  const vector = left as Record<string, unknown>;
+  return ["x", "y", "z"].every((axis) =>
+    typeof vector[axis] === "number" &&
+    Number.isFinite(vector[axis]) &&
+    Math.abs((vector[axis] as number) - right[axis as keyof MappingVector3]) <= tolerance
+  );
+}
+
+function assertTrackedCreateResult(output: unknown, revision: MappingDraftRevision): number {
+  if (typeof output !== "object" || output === null || Array.isArray(output)) {
+    throw new SampAiError("Adapter create result must be an object.", "MAPPING_APPLY_RESULT_MISMATCH");
+  }
+  const result = output as Record<string, unknown>;
+  const runtimeObjectId = result.runtime_object_id;
+  const interiorId = result.requested_interior_id ?? result.interior_id;
+  const virtualWorldId = result.requested_virtual_world_id ?? result.virtual_world_id;
+  const validRuntimeId = typeof runtimeObjectId === "number" &&
+    Number.isInteger(runtimeObjectId) && runtimeObjectId >= 0 && runtimeObjectId <= 65535;
+  const validScope = result.scope === undefined
+    ? interiorId === 0 && virtualWorldId === 0
+    : result.scope === "global" &&
+      (interiorId === undefined || interiorId === 0) &&
+      (virtualWorldId === undefined || virtualWorldId === 0);
+
+  if (
+    result.object_id !== revision.objectId ||
+    result.project_id !== revision.projectId ||
+    result.model_id !== revision.modelId ||
+    !validRuntimeId ||
+    !validScope ||
+    !sameVector(result.position, revision.position) ||
+    !sameVector(result.rotation, revision.rotation)
+  ) {
+    throw new SampAiError(
+      "Adapter create result does not match the approved object identity, global scope, or transform.",
+      "MAPPING_APPLY_RESULT_MISMATCH"
+    );
+  }
+  return runtimeObjectId as number;
+}
+
+function assertInventoryMatchesRevision(
+  record: MappingServerObjectInventoryRecord,
+  revision: MappingDraftRevision
+): void {
+  const snapshot = record.snapshot;
+  if (
+    record.revisionId !== revision.revisionId ||
+    record.serverInstanceId !== revision.serverInstanceId ||
+    record.projectId !== revision.projectId ||
+    record.objectId !== revision.objectId ||
+    snapshot.objectId !== revision.objectId ||
+    snapshot.modelId !== revision.modelId ||
+    snapshot.interiorId !== revision.interiorId ||
+    snapshot.virtualWorldId !== revision.virtualWorldId ||
+    !sameVector(snapshot.position, revision.position, 0) ||
+    !sameVector(snapshot.rotation, revision.rotation, 0)
+  ) {
+    throw new SampAiError(
+      "The existing server-object inventory entry belongs to a different mapping revision or snapshot.",
+      "MAPPING_OBJECT_INVENTORY_CONFLICT"
+    );
+  }
+}
+
 function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(new SampAiError("Waiting was cancelled.", "ORCHESTRATION_CANCELLED"));
@@ -363,6 +444,8 @@ export class MappingPreviewEditOrchestrator {
   private readonly taskTimeoutMs: number;
   private readonly waiter: AdapterTaskWaiter;
   private readonly draftValidator: MappingDraftValidatorPort | undefined;
+  private readonly serverObjectInventory: MappingServerObjectInventoryPort | undefined;
+  private readonly trackedApplyRequests = new Map<string, { fingerprint: string; promise: Promise<MappingServerObjectInventoryRecord> }>();
   private readonly requests = new Map<string, { fingerprint: string; promise: Promise<EditPlayerPreviewResult> }>();
 
   constructor(
@@ -379,6 +462,7 @@ export class MappingPreviewEditOrchestrator {
     this.taskTimeoutMs = options.taskTimeoutMs ?? 15_000;
     this.waiter = options.taskWaiter ?? new QueuePollingAdapterTaskWaiter();
     this.draftValidator = options.draftValidator;
+    this.serverObjectInventory = options.serverObjectInventory;
 
     if (!Number.isInteger(this.pollIntervalMs) || this.pollIntervalMs < 0 || this.pollIntervalMs > 60_000) {
       throw new Error("Editor poll interval must be between 0ms and 60000ms.");
@@ -654,6 +738,325 @@ export class MappingPreviewEditOrchestrator {
       idempotencyKey: input.idempotencyKey,
       payload
     });
+  }
+
+
+  /**
+   * Apply an approved immutable revision and persist its server-object lifecycle.
+   * Ambiguous task outcomes are recorded as outcome_unknown and are never retried here.
+   */
+  async enqueueApprovedApplyAndTrack(
+    input: EnqueueApprovedMappingApplyInput
+  ): Promise<MappingServerObjectInventoryRecord> {
+    assertSafeToken(input.operationId, "operationId", 8, 128);
+    assertSafeToken(input.idempotencyKey, "idempotencyKey", 8, 128);
+    const inventory = this.serverObjectInventory;
+    if (!inventory) {
+      throw new SampAiError(
+        "A server-object inventory store is required for tracked approved apply.",
+        "MAPPING_OBJECT_INVENTORY_NOT_CONFIGURED"
+      );
+    }
+
+    const revision = await this.revisions.getRevision(input.revisionId);
+    if (!revision) {
+      throw new SampAiError("Mapping draft revision was not found.", "DRAFT_REVISION_NOT_FOUND");
+    }
+    assertProjectContext(input.context, revision.serverInstanceId, revision.projectId);
+    if (this.draftValidator) {
+      await this.draftValidator.validate([revision], {
+        serverInstanceId: revision.serverInstanceId,
+        projectId: revision.projectId
+      });
+    }
+    if (revision.interiorId !== 0 || revision.virtualWorldId !== 0) {
+      throw new SampAiError(
+        "The Pawn reference adapter creates global objects and currently accepts only interior 0 / virtual world 0.",
+        "MAPPING_SCOPE_UNSUPPORTED"
+      );
+    }
+
+    const createAction = this.actions.get(CREATE_OBJECT_ACTION);
+    const applyTool = createPolicyTool(
+      MAPPING_APPLY_APPROVAL_TOOL_ID,
+      createAction,
+      "mutate",
+      "high",
+      ["mapping.apply"]
+    );
+    const authorizedContext: ExecutionContext = {
+      ...input.context,
+      draftHash: revision.contentHash,
+      revisionId: revision.revisionId,
+      approval: input.approval
+    };
+    await this.permissions.assertAuthorized(applyTool, authorizedContext);
+
+    const payload = {
+      operation_id: input.operationId,
+      object_id: revision.objectId,
+      project_id: revision.projectId,
+      model_id: revision.modelId,
+      position: structuredClone(revision.position),
+      rotation: structuredClone(revision.rotation),
+      interior_id: revision.interiorId,
+      virtual_world_id: revision.virtualWorldId
+    };
+    this.schemas.assert(createAction.payloadSchema, payload, "approved mapping apply payload");
+
+    const requestKey = [
+      revision.serverInstanceId,
+      revision.projectId,
+      revision.objectId,
+      input.operationId
+    ].join("::");
+    const fingerprint = createHash("sha256")
+      .update(canonicalJson({
+        adapterId: input.adapterId,
+        revisionId: revision.revisionId,
+        approvalId: input.approval.approvalId,
+        draftHash: input.approval.draftHash,
+        idempotencyKey: input.idempotencyKey
+      }), "utf8")
+      .digest("hex");
+    const prior = this.trackedApplyRequests.get(requestKey);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) {
+        throw new SampAiError(
+          "The tracked apply operation ID was reused with different input.",
+          "ORCHESTRATION_IDEMPOTENCY_CONFLICT"
+        );
+      }
+      return prior.promise;
+    }
+
+    const promise = this.runTrackedApprovedApply(
+      inventory,
+      input,
+      revision,
+      createAction,
+      payload
+    );
+    this.trackedApplyRequests.set(requestKey, { fingerprint, promise });
+    try {
+      return await promise;
+    } finally {
+      const current = this.trackedApplyRequests.get(requestKey);
+      if (current?.promise === promise) this.trackedApplyRequests.delete(requestKey);
+    }
+  }
+
+  private async runTrackedApprovedApply(
+    inventory: MappingServerObjectInventoryPort,
+    input: EnqueueApprovedMappingApplyInput,
+    revision: MappingDraftRevision,
+    createAction: ReturnType<AdapterActionRegistry["get"]>,
+    payload: Record<string, unknown>
+  ): Promise<MappingServerObjectInventoryRecord> {
+    const scope = {
+      serverInstanceId: revision.serverInstanceId,
+      projectId: revision.projectId
+    };
+    const existing = await inventory.getObject(scope, revision.objectId);
+    if (existing) {
+      assertInventoryMatchesRevision(existing, revision);
+      if (existing.status === "active") return existing;
+      if (existing.status === "outcome_unknown" && existing.unknownFromStatus === "create_pending") {
+        return existing;
+      }
+      if (existing.status === "create_pending") {
+        return this.markTrackedApplyUnknown(
+          inventory,
+          scope,
+          revision,
+          input.context.actor.id,
+          input.operationId
+        );
+      }
+      throw new SampAiError(
+        "The server object already has a lifecycle state that cannot accept another create operation.",
+        "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+      );
+    }
+
+    const createRequest = {
+      ...scope,
+      objectId: revision.objectId,
+      operationId: deriveInventoryOperationId(input.operationId, "requested"),
+      actorId: input.context.actor.id,
+      reason: "Persist approved mapping object creation intent before adapter dispatch.",
+      revisionId: revision.revisionId,
+      snapshot: {
+        objectId: revision.objectId,
+        modelId: revision.modelId,
+        position: structuredClone(revision.position),
+        rotation: structuredClone(revision.rotation),
+        interiorId: revision.interiorId,
+        virtualWorldId: revision.virtualWorldId
+      }
+    };
+
+    let pending: MappingServerObjectInventoryRecord;
+    try {
+      pending = await inventory.requestCreate(createRequest);
+    } catch (error) {
+      const afterFailure = await inventory.getObject(scope, revision.objectId);
+      if (afterFailure) {
+        assertInventoryMatchesRevision(afterFailure, revision);
+        if (afterFailure.status === "active" ||
+            (afterFailure.status === "outcome_unknown" && afterFailure.unknownFromStatus === "create_pending")) {
+          return afterFailure;
+        }
+        if (afterFailure.status === "create_pending") {
+          return this.markTrackedApplyUnknown(
+            inventory,
+            scope,
+            revision,
+            input.context.actor.id,
+            input.operationId
+          );
+        }
+      }
+      throw error;
+    }
+
+    if (pending.status !== "create_pending") {
+      assertInventoryMatchesRevision(pending, revision);
+      if (pending.status === "active" ||
+          (pending.status === "outcome_unknown" && pending.unknownFromStatus === "create_pending")) {
+        return pending;
+      }
+      throw new SampAiError(
+        "The inventory did not enter create_pending before adapter dispatch.",
+        "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+      );
+    }
+
+    let terminalTask: AdapterTaskSnapshot;
+    try {
+      const queuedTask = this.queue.enqueue({
+        serverInstanceId: input.context.serverInstanceId,
+        adapterId: input.adapterId,
+        actionId: CREATE_OBJECT_ACTION,
+        idempotencyKey: input.idempotencyKey,
+        payload
+      });
+      terminalTask = await this.waiter.waitForTerminalTask(
+        this.queue,
+        queuedTask.taskId,
+        input.context.serverInstanceId,
+        this.taskTimeoutMs,
+        input.context.signal
+      );
+      if (
+        terminalTask.taskId !== queuedTask.taskId ||
+        terminalTask.serverInstanceId !== input.context.serverInstanceId ||
+        terminalTask.actionId !== CREATE_OBJECT_ACTION ||
+        terminalTask.idempotencyKey !== input.idempotencyKey ||
+        !isSafeTerminalState(terminalTask) ||
+        terminalTask.state !== "succeeded" ||
+        terminalTask.result?.status !== "succeeded"
+      ) {
+        throw new SampAiError(
+          "The adapter task did not return a matching successful terminal receipt.",
+          "ADAPTER_TASK_RESULT_UNCONFIRMED"
+        );
+      }
+    } catch {
+      return this.markTrackedApplyUnknown(
+        inventory,
+        scope,
+        revision,
+        input.context.actor.id,
+        input.operationId
+      );
+    }
+
+    let runtimeObjectId: number;
+    try {
+      const output = taskOutput(terminalTask);
+      this.schemas.assert(createAction.resultSchema, output, "approved mapping create result");
+      runtimeObjectId = assertTrackedCreateResult(output, revision);
+    } catch {
+      return this.markTrackedApplyUnknown(
+        inventory,
+        scope,
+        revision,
+        input.context.actor.id,
+        input.operationId
+      );
+    }
+
+    try {
+      const active = await inventory.recordCreated({
+        ...scope,
+        objectId: revision.objectId,
+        operationId: deriveInventoryOperationId(input.operationId, "created"),
+        actorId: input.context.actor.id,
+        reason: "Adapter confirmed the approved server object creation.",
+        runtimeObjectId
+      });
+      if (active.status === "active" && active.runtimeObjectId === runtimeObjectId) {
+        return active;
+      }
+    } catch {
+      // A commit may have succeeded even when its response was lost; read before marking uncertainty.
+    }
+
+    return this.markTrackedApplyUnknown(
+      inventory,
+      scope,
+      revision,
+      input.context.actor.id,
+      input.operationId
+    );
+  }
+
+  private async markTrackedApplyUnknown(
+    inventory: MappingServerObjectInventoryPort,
+    scope: { readonly serverInstanceId: string; readonly projectId: string },
+    revision: MappingDraftRevision,
+    actorId: string,
+    operationId: string
+  ): Promise<MappingServerObjectInventoryRecord> {
+    const current = await inventory.getObject(scope, revision.objectId);
+    if (!current) {
+      throw new SampAiError(
+        "The adapter outcome is uncertain, but no inventory record is available for reconciliation.",
+        "MAPPING_OBJECT_INVENTORY_TRANSITION_FAILED"
+      );
+    }
+    assertInventoryMatchesRevision(current, revision);
+    if (current.status === "active" || current.status === "outcome_unknown") {
+      return current;
+    }
+    if (current.status !== "create_pending") {
+      throw new SampAiError(
+        "The adapter outcome is uncertain and the inventory is no longer in create_pending.",
+        "MAPPING_OBJECT_INVENTORY_TRANSITION_FAILED"
+      );
+    }
+    try {
+      return await inventory.markOutcomeUnknown({
+        ...scope,
+        objectId: revision.objectId,
+        operationId: deriveInventoryOperationId(operationId, "unknown"),
+        actorId,
+        reason: "Approved create dispatch or confirmation was ambiguous; inspect the runtime and reconcile manually."
+      });
+    } catch {
+      const afterFailure = await inventory.getObject(scope, revision.objectId);
+      if (afterFailure) {
+        assertInventoryMatchesRevision(afterFailure, revision);
+        if (afterFailure.status === "active" || afterFailure.status === "outcome_unknown") {
+          return afterFailure;
+        }
+      }
+      throw new SampAiError(
+        "The adapter outcome is uncertain and the inventory could not persist that uncertainty.",
+        "MAPPING_OBJECT_INVENTORY_TRANSITION_FAILED"
+      );
+    }
   }
 
   private async waitForTask(taskId: string, context: ExecutionContext): Promise<AdapterTaskSnapshot> {

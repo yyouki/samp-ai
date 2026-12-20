@@ -92,7 +92,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add core orchestration with bounded edit-result polling, session/preview binding, draft revision creation on completion only, and an explicit approval gate before global apply.
 - [x] Add PostgreSQL server-created object inventory, revision-bound snapshots, lifecycle events, operation idempotency, and explicit outcome-unknown reconciliation.
 - [x] Add guarded Pawn reference `mapping.destroy_object` / `mapping.restore_object` primitives with logical/project/runtime identity checks, snapshot verification, and explicit uncertain-outcome failures.
-- [ ] Wire inventory lifecycle to approved adapter execution and add restart-safe runtime ownership recovery for server-created objects.
+- [x] Wire inventory lifecycle to approved adapter execution through tracked approved apply; ambiguous outcomes remain `outcome_unknown` and are not retried automatically.
+- [ ] Add restart-safe runtime ownership recovery for server-created objects.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.
