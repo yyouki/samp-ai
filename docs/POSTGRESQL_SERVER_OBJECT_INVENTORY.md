@@ -1,0 +1,99 @@
+# PostgreSQL Server-Object Inventory and Lifecycle
+
+> Language: English | Bahasa Indonesia (id/POSTGRESQL_SERVER_OBJECT_INVENTORY.md) · Documentation index (INDEX.md)
+
+## Scope
+
+`PostgresMappingServerObjectInventoryStore` persists the lifecycle of **server-created mapping objects**. Each inventory entry is scoped by server/project/object ID, linked to an immutable mapping draft revision, and stores a hash-checked model/transform snapshot.
+
+Migration: `0012_mapping_server_object_inventory.sql`.
+
+This is persistence and reconciliation groundwork. It does **not** invoke `CreateObject`, `DestroyObject`, streamer APIs, or a restore action by itself.
+
+## Lifecycle
+
+The store supports these transitions:
+
+```text
+create_pending -> active -> destroy_pending -> destroyed
+                                      destroyed -> restore_pending -> active
+pending operation -> outcome_unknown -> explicit reconciliation
+create_pending -> not_created
+```
+
+- `requestCreate` records intent and the immutable source snapshot **before** an adapter create request is dispatched.
+- `recordCreated` records the runtime object ID only after the adapter confirms creation.
+- `recordCreateNotApplied` records a confirmed non-creation result.
+- `requestDestroy` records destroy intent while retaining the last known runtime ID.
+- `recordDestroyed` clears the runtime ID only after the adapter confirms destruction.
+- `requestRestore` marks a destroyed object as awaiting recreation from its saved snapshot.
+- `recordRestored` records the new runtime ID and increments the object's generation.
+- `markOutcomeUnknown` preserves the last known runtime ID and remembers which pending operation became uncertain.
+- `reconcileUnknown` requires an explicit operator decision and a reason. The allowed resolution depends on the operation that became uncertain.
+
+Invalid transitions are rejected. A failed or timed-out worker must not be assumed to have created/destroyed/restored an object. The inventory status remains `outcome_unknown` until a trusted host has inspected the runtime and explicitly reconciled it.
+
+## Revisions, integrity, and idempotency
+
+The initial object snapshot must match the exact server/project-scoped mapping revision content and its canonical SHA-256 hash. The stored snapshot has its own canonical hash, checked every time it is read.
+
+Every lifecycle mutation uses an operation ID unique within the server; stores a payload hash, actor, reason, previous/next status, revision, transform snapshot, runtime ID, and generation; and updates the current inventory row plus appends its event in one PostgreSQL transaction. Replaying the same operation ID/payload does not apply a second transition. Reusing an operation ID with different data is rejected.
+
+The event table is append-only by application policy. Restrict the application database role to INSERT/SELECT for events and the minimum read/write privileges for the current-state table.
+
+## Host authorization and wiring
+
+Use `TrustedMappingServerObjectInventoryService` for host-facing reads and writes. It derives the actor from a host-authenticated principal and requires `mapping.objects.manage` for the exact server/project scope.
+
+```ts
+import {
+  PostgresActorPermissionResolver,
+  PostgresMappingServerObjectInventoryStore,
+  ScopedMappingServerObjectInventoryAuthorizer,
+  TrustedMappingServerObjectInventoryService
+} from "samp-ai";
+
+const store = new PostgresMappingServerObjectInventoryStore(pool);
+const authorizer = new ScopedMappingServerObjectInventoryAuthorizer(
+  new PostgresActorPermissionResolver(pool)
+);
+const inventory = new TrustedMappingServerObjectInventoryService(store, authorizer);
+
+// Persist intent before dispatching the adapter create operation.
+await inventory.requestCreate(principal, {
+  serverInstanceId: "roleplay-server",
+  projectId: "hospital",
+  objectId: "hospital-wall-01",
+  operationId: "hospital-wall-create-request-01",
+  reason: "Record approved server-object creation intent.",
+  revisionId,
+  snapshot: {
+    objectId: "hospital-wall-01",
+    modelId: 19377,
+    position: { x: 101, y: 202, z: 5 },
+    rotation: { x: 0, y: 0, z: 90 },
+    interiorId: 0,
+    virtualWorldId: 0
+  }
+});
+
+// After a confirmed adapter result, record the runtime ID.
+await inventory.recordCreated(principal, {
+  serverInstanceId: "roleplay-server",
+  projectId: "hospital",
+  objectId: "hospital-wall-01",
+  operationId: "hospital-wall-create-result-01",
+  reason: "Adapter confirmed object creation.",
+  runtimeObjectId
+});
+```
+
+The principal must come from trusted host authentication. Do not accept `actorId`, server scope, permission claims, or runtime results from model output.
+
+## Current limitations
+
+- The current Pawn reference adapter registers `mapping.create_object` as non-idempotent with manual compensation. It does not yet provide the server-object destroy/restore actions needed to execute undo.
+- This PR does not wire the inventory into `enqueueApprovedApply` or the adapter worker automatically. A host must call the inventory service around adapter execution and classify confirmed, failed, or unknown outcomes correctly.
+- A runtime object ID is adapter-specific and can become invalid after a server/script restart. The snapshot and lifecycle history remain durable, but a future adapter integration must reconcile runtime identity after restart.
+- This inventory is for server-created objects. Native GTA world removals via `RemoveBuildingForPlayer` remain player/session scoped and are not exactly restorable; see [Native GTA World Objects](NATIVE_WORLD_OBJECTS.md).
+- No public HTTP API, dashboard, production identity provider, or automatic compensation executor is included.

@@ -90,7 +90,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a first per-player preview/ghost-object path supported by the Pawn adapter.
 - [x] Let an authorized reviewer move/rotate a private preview using the native object editor; keep the edited transform as a draft until a separate approval step.
 - [x] Add core orchestration with bounded edit-result polling, session/preview binding, draft revision creation on completion only, and an explicit approval gate before global apply.
-- [ ] Add revisions, undo, and restore for server-created objects.
+- [x] Add PostgreSQL server-created object inventory, revision-bound snapshots, lifecycle events, operation idempotency, and explicit outcome-unknown reconciliation.
+- [ ] Wire inventory lifecycle to approved adapter execution and add confirmed server-object DestroyObject/restore operations with runtime-specific recovery.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.
