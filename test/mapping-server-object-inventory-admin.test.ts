@@ -10,7 +10,8 @@ import type {
 import type {
   MappingServerObjectInventoryPort,
   MappingServerObjectInventoryRecord,
-  RequestMappingServerObjectCreateInput
+  RequestMappingServerObjectCreateInput,
+  RecordMappingServerRestartInput
 } from "../src/mapping/server-object-inventory.js";
 import type { ActorPermissionResolver } from "../src/security/execution-context-factory.js";
 
@@ -47,7 +48,7 @@ function createHarness(allowed = true) {
       calls.push({ method: "requestCreate", actorId: input.actorId });
       return record;
     },
-    async recordServerRestart(input) {
+    async recordServerRestart(input: RecordMappingServerRestartInput) {
       calls.push({ method: "recordServerRestart", actorId: input.actorId });
       return {
         runtimeInstanceId: input.runtimeInstanceId,
