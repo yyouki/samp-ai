@@ -125,6 +125,7 @@ Choose [English](README.md) or [Bahasa Indonesia](docs/id/README.md). The comple
 - [Pawn adapter reference](docs/PAWN_ADAPTER.md)
 - [Mapping preview editor orchestration](docs/MAPPING_PREVIEW_EDITOR.md)
 - [Catalog-backed mapping draft validation](docs/MAPPING_DRAFT_VALIDATION.md)
+- [Mapping object groups and reusable templates](docs/MAPPING_OBJECT_GROUP_TEMPLATES.md)
 - [Project context and durable handoff](docs/PROJECT_CONTEXT.md)
 - [AI behavior and permissions](docs/AI_BEHAVIOR.md)
 - [Coordinate and marker workflow](docs/COORDINATES_AND_MARKERS.md)

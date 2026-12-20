@@ -44,3 +44,4 @@ export * from "./agent/provider-usage-budget.js";
 export * from "./security/provider-usage-budget-admin-service.js";
 
 export * from "./mapping/draft-validator.js";
+export * from "./mapping/object-group-templates.js";
