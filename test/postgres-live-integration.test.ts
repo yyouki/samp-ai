@@ -2522,14 +2522,14 @@ test("live PostgreSQL restart observation invalidates runtime handles and fences
 
     await context.pool.query(`
       CREATE FUNCTION fail_mapping_restart_audit_insert()
-      RETURNS trigger LANGUAGE plpgsql AS $
+      RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         IF NEW.operation_kind = 'server_restart_observed' THEN
           RAISE EXCEPTION 'injected server restart audit failure';
         END IF;
         RETURN NEW;
       END;
-      $;
+      $$;
     `);
     await context.pool.query(`
       CREATE TRIGGER fail_mapping_restart_audit_insert
