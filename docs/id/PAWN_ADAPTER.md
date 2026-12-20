@@ -4,12 +4,13 @@
 
 Statusnya reference filterscript. Kontrak TypeScript dicakup CI; Pawn source harus berhasil dikompilasi dan tetap memerlukan live test pada server.
 
-## Delapan action
+## Sembilan action
 
 | Action | Fungsi |
 |---|---|
 | context.get_player_state | Membaca posisi, facing, interior, virtual world, session ID. |
 | mapping.create_object | Membuat CreateObject global; permintaan dibatasi context 0/0. |
+| mapping.adopt_object | Mengadopsi ulang object global yang masih ada ke registry filterscript aktif melalui permintaan host eksplisit dan pemeriksaan model/transform terhadap snapshot inventory durable. Tidak membuat atau mengubah native object. |
 | mapping.destroy_object | Menghancurkan server-created object hanya jika logical ID, project, runtime ID, model, serta transform cocok dengan registry filterscript aktif. |
 | mapping.restore_object | Membuat ulang object dari snapshot model/transform tersimpan dan meregistrasikan runtime ID baru. |
 | mapping.preview_player_object | Membuat/mengganti private CreatePlayerObject preview. |
@@ -58,6 +59,7 @@ Semua task player harus cocok dengan player_session_id dan preview_id aktif. Sat
 - Adapter memeriksa `IsValidObject` dan `GetObjectModel` lalu membaca posisi/rotasi. Jika identitas tidak cocok, tidak valid, atau sudah berubah, adapter menolak memanggil `DestroyObject` dan meminta rekonsiliasi.
 - `DestroyObject` tidak memiliki return value keberhasilan yang spesifik. Adapter hanya melaporkan sukses setelah `IsValidObject` menyatakan runtime ID sudah tidak ada.
 - Restore terbatas pada global object dengan interior/virtual world 0/0, memakai `CreateObject` dari snapshot, lalu mengembalikan runtime ID baru.
-- Registry hanya berlaku selama filterscript aktif dan menyimpan maksimum 400 objek. Saat reload, registry hilang sementara global object mungkin masih ada. Runtime ID lama tidak dihancurkan otomatis karena dapat digunakan ulang; operator harus memeriksa serta merekonsiliasi inventory.
-- Pencocokan model/transform bukan bukti kepemilikan kriptografis jika script lain menghapus lalu membuat objek identik dengan handle yang sama. Hindari script lain mengubah/mengelola objek tersebut dan tetap sediakan manual reconciliation.
+- `mapping.adopt_object` adalah jalur adopsi ulang eksplisit dari host setelah filterscript reload. Host mengambil identitas dan snapshot immutable dari inventory tepercaya; adapter memverifikasi runtime ID, model native, posisi, dan rotasi sebelum menambahkan entri registry lokal. Replay untuk object yang sama diverifikasi ulang; konflik identity ditolak.
+- Registry hanya berlaku selama filterscript aktif dan menyimpan maksimum 400 objek. Saat reload, registry hilang sementara global object mungkin masih ada. Host dapat meminta adopsi ulang setelah verifikasi snapshot. Setelah full game-server restart, native object tidak lagi ada; action ini tidak membuat ulang object dan runtime ID tersimpan tidak boleh dianggap tahan restart.
+- Pencocokan model/transform bukan bukti kepemilikan kriptografis jika script lain menghapus lalu membuat objek identik dengan handle yang sama. Adopsi adalah pemeriksaan konsistensi terjaga, bukan bukti siapa yang membuat atau memiliki object secara eksklusif. Hindari script lain mengubah/mengelola objek tersebut dan tetap sediakan manual reconciliation.
 - Action ini belum dihubungkan otomatis ke approved apply atau PostgreSQL inventory. Host tetap harus mencatat intent dan hasil operation melalui inventory service.
