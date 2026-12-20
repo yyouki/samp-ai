@@ -15,7 +15,9 @@ import type {
   MappingServerObjectOperationInput,
   MappingServerObjectRuntimeResultInput,
   ReconcileMappingServerObjectInput,
-  RequestMappingServerObjectCreateInput
+  RequestMappingServerObjectCreateInput,
+  RecordMappingServerRestartInput,
+  MappingServerRestartResult
 } from "../mapping/server-object-inventory.js";
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -190,6 +192,17 @@ export class TrustedMappingServerObjectInventoryService {
     const scope = assertScope(input);
     await this.authorizer.assertCanManage(principal, scope);
     return this.store.reconcileUnknown({ ...input, ...scope, actorId });
+  }
+
+
+  async recordServerRestart(
+    principal: TrustedRequestPrincipal,
+    input: Omit<RecordMappingServerRestartInput, "actorId">
+  ): Promise<MappingServerRestartResult> {
+    const actorId = assertPrincipal(principal);
+    const scope = assertScope(input);
+    await this.authorizer.assertCanManage(principal, scope);
+    return this.store.recordServerRestart({ ...input, ...scope, actorId });
   }
 
   async getObject(

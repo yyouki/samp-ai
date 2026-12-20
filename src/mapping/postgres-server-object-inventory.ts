@@ -17,7 +17,9 @@ import type {
   ReconcileMappingServerObjectInput,
   RequestMappingServerObjectCreateInput,
   RecordMappingServerObjectRuntimeResultInput,
-  MarkMappingServerObjectOutcomeUnknownInput
+  MarkMappingServerObjectOutcomeUnknownInput,
+  RecordMappingServerRestartInput,
+  MappingServerRestartResult
 } from "./server-object-inventory.js";
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -33,7 +35,8 @@ const STATUSES: readonly MappingServerObjectStatus[] = [
   "destroyed",
   "restore_pending",
   "outcome_unknown",
-  "not_created"
+  "not_created",
+  "missing_after_restart"
 ];
 
 const PENDING_STATUSES: readonly MappingServerObjectStatus[] = [
@@ -307,7 +310,7 @@ function mapInventoryRow(row: InventoryRow): MappingServerObjectInventoryRecord 
     fail("An active/destroy-pending object must have a runtime object ID.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
   }
   if (
-    (status === "create_pending" || status === "destroyed" || status === "restore_pending" || status === "not_created") &&
+    (status === "create_pending" || status === "destroyed" || status === "restore_pending" || status === "not_created" || status === "missing_after_restart") &&
     runtimeObjectId !== undefined
   ) {
     fail("A non-active object inventory status cannot retain a runtime object ID.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
@@ -337,7 +340,8 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
   const operationKind = row.operation_kind;
   const allowedKinds: readonly MappingServerObjectOperationKind[] = [
     "create_requested", "created", "create_not_applied", "destroy_requested",
-    "destroyed", "restore_requested", "restored", "outcome_unknown", "reconciled"
+    "destroyed", "restore_requested", "restored", "outcome_unknown", "reconciled",
+    "server_restart_observed"
   ];
   if (typeof operationKind !== "string" || !allowedKinds.includes(operationKind as MappingServerObjectOperationKind)) {
     fail("PostgreSQL returned an unknown object inventory operation.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
@@ -368,6 +372,28 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
     actorId: assertIdentifier(row.actor_id, "actorId"),
     reason: assertReason(row.reason),
     occurredAt: parseTimestamp(row.occurred_at)
+  });
+}
+
+
+function mapRestartResult(row: Record<string, unknown>, replayed: boolean): MappingServerRestartResult {
+  const parseIds = (value: unknown, field: string): readonly string[] => {
+    const parsed = parseJson(value);
+    if (!Array.isArray(parsed)) {
+      fail("Stored server restart " + field + " must be a JSON array.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
+    }
+    return Object.freeze(parsed.map((item) => assertObjectId(item)));
+  };
+  const payloadHash = String(row.payload_hash ?? "").trim().toLowerCase();
+  if (!HASH.test(payloadHash)) {
+    fail("Stored server restart event has an invalid payload hash.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
+  }
+  return Object.freeze({
+    runtimeInstanceId: assertUuid(row.runtime_instance_id, "runtimeInstanceId"),
+    missingObjectIds: parseIds(row.missing_object_ids, "missing_object_ids"),
+    uncertainObjectIds: parseIds(row.uncertain_object_ids, "uncertain_object_ids"),
+    observedAt: parseTimestamp(row.observed_at),
+    replayed
   });
 }
 
@@ -444,7 +470,7 @@ implements MappingServerObjectInventoryPort {
     return this.transition(input, {
       kind: "restore_requested",
       nextStatus: "restore_pending",
-      expectedStatuses: ["destroyed"],
+      expectedStatuses: ["destroyed", "missing_after_restart"],
       runtimeObjectId: null
     });
   }
@@ -484,6 +510,123 @@ implements MappingServerObjectInventoryPort {
       expectedStatuses: ["outcome_unknown"],
       runtimeObjectId,
       unknownFromStatus: null
+    });
+  }
+
+
+  /**
+   * Record a host-confirmed full game-server restart.
+   * Old runtime handles are invalidated and in-flight operations become uncertain.
+   */
+  async recordServerRestart(input: RecordMappingServerRestartInput): Promise<MappingServerRestartResult> {
+    const scope = assertScope(input);
+    const runtimeInstanceId = assertUuid(input.runtimeInstanceId, "runtimeInstanceId");
+    const actorId = assertIdentifier(input.actorId, "actorId");
+    const reason = assertReason(input.reason);
+    const payloadHash = sha256(canonicalJson({
+      serverInstanceId: scope.serverInstanceId, projectId: scope.projectId,
+      runtimeInstanceId, actorId, reason
+    }));
+
+    return withTransaction(this.pool, async (client) => {
+      // Shared scope lock prevents restart observation from racing object lifecycle writes.
+      const lockKeys = [
+        JSON.stringify(["inventory-scope", scope.serverInstanceId, scope.projectId]),
+        JSON.stringify(["server-restart", scope.serverInstanceId, scope.projectId, runtimeInstanceId])
+      ].sort();
+      for (const lockKey of lockKeys) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey]);
+      }
+
+      const prior = await client.query(
+        "SELECT * FROM samp_ai_mapping_server_restart_events " +
+        "WHERE server_instance_id = $1 AND project_id = $2 AND runtime_instance_id = $3::uuid",
+        [scope.serverInstanceId, scope.projectId, runtimeInstanceId]
+      );
+      if (prior.rows[0]) {
+        if (prior.rows[0].payload_hash !== payloadHash) {
+          fail("A runtimeInstanceId was reused with different restart metadata.",
+            "MAPPING_OBJECT_INVENTORY_RESTART_IDEMPOTENCY_CONFLICT");
+        }
+        return mapRestartResult(prior.rows[0] as Record<string, unknown>, true);
+      }
+
+      const selected = await client.query(
+        "SELECT * FROM samp_ai_mapping_server_objects " +
+        "WHERE server_instance_id = $1 AND project_id = $2 " +
+        "AND status IN ('active', 'create_pending', 'destroy_pending', 'restore_pending', 'outcome_unknown') " +
+        "ORDER BY object_id ASC FOR UPDATE",
+        [scope.serverInstanceId, scope.projectId]
+      );
+      const missingObjectIds: string[] = [];
+      const uncertainObjectIds: string[] = [];
+
+      for (const raw of selected.rows) {
+        const previous = mapInventoryRow(raw as InventoryRow);
+        const previousStatus = previous.status;
+        const nextStatus: MappingServerObjectStatus =
+          previousStatus === "active" ? "missing_after_restart" : "outcome_unknown";
+        const previousRuntimeObjectId = previous.runtimeObjectId;
+        const unknownFromStatus = nextStatus === "outcome_unknown"
+          ? previousStatus === "outcome_unknown" ? previous.unknownFromStatus! : previousStatus
+          : null;
+        const operationId = "restart-" + sha256(canonicalJson([
+          scope.serverInstanceId, scope.projectId, runtimeInstanceId, previous.objectId
+        ])).slice(0, 48);
+        const eventPayloadHash = sha256(canonicalJson({
+          serverInstanceId: scope.serverInstanceId,
+          projectId: scope.projectId,
+          runtimeInstanceId,
+          objectId: previous.objectId,
+          previousStatus,
+          nextStatus,
+          previousRuntimeObjectId: previousRuntimeObjectId ?? null,
+          unknownFromStatus: unknownFromStatus ?? null,
+          revisionId: previous.revisionId,
+          snapshot: previous.snapshot,
+          generation: previous.generation,
+          actorId,
+          reason
+        }));
+        const snapshotJson = canonicalJson(previous.snapshot);
+        const snapshotHash = sha256(snapshotJson);
+
+        await client.query(
+          "UPDATE samp_ai_mapping_server_objects SET " +
+          "status = $4, runtime_object_id = NULL, unknown_from_status = $5, " +
+          "updated_by = $6, updated_at = clock_timestamp(), last_operation_id = $7 " +
+          "WHERE server_instance_id = $1 AND project_id = $2 AND object_id = $3",
+          [scope.serverInstanceId, scope.projectId, previous.objectId,
+            nextStatus, unknownFromStatus, actorId, operationId]
+        );
+        await client.query(
+          "INSERT INTO samp_ai_mapping_server_object_events (" +
+          "event_id, server_instance_id, project_id, object_id, operation_id, operation_kind, " +
+          "previous_status, next_status, payload_hash, revision_id, runtime_object_id, generation, " +
+          "snapshot_data, snapshot_hash, actor_id, reason" +
+          ") VALUES ($1::uuid, $2, $3, $4, $5, 'server_restart_observed', $6, $7, $8, $9::uuid, $10, $11, $12::jsonb, $13, $14, $15)",
+          [randomUUID(), scope.serverInstanceId, scope.projectId, previous.objectId,
+            operationId, previousStatus, nextStatus, eventPayloadHash, previous.revisionId,
+            previousRuntimeObjectId ?? null, previous.generation, snapshotJson, snapshotHash,
+            actorId, reason]
+        );
+        if (nextStatus === "missing_after_restart") missingObjectIds.push(previous.objectId);
+        else uncertainObjectIds.push(previous.objectId);
+      }
+
+      const inserted = await client.query(
+        "INSERT INTO samp_ai_mapping_server_restart_events (" +
+        "server_instance_id, project_id, runtime_instance_id, payload_hash, " +
+        "missing_object_ids, uncertain_object_ids, actor_id, reason" +
+        ") VALUES ($1, $2, $3::uuid, $4, $5::jsonb, $6::jsonb, $7, $8) " +
+        "RETURNING runtime_instance_id, payload_hash, missing_object_ids, uncertain_object_ids, observed_at",
+        [scope.serverInstanceId, scope.projectId, runtimeInstanceId, payloadHash,
+          canonicalJson(missingObjectIds), canonicalJson(uncertainObjectIds), actorId, reason]
+      );
+      if (!inserted.rows[0]) {
+        fail("PostgreSQL did not return the recorded server restart.", "MAPPING_OBJECT_INVENTORY_STORAGE_FAILED");
+      }
+      return mapRestartResult(inserted.rows[0] as Record<string, unknown>, false);
     });
   }
 
@@ -593,6 +736,7 @@ implements MappingServerObjectInventoryPort {
       // Lock both operation identity and object identity in deterministic order.
       // This serializes same-operation retries across objects and object transitions across workers.
       const lockKeys = [
+        JSON.stringify(["inventory-scope", scope.serverInstanceId, scope.projectId]),
         JSON.stringify(["operation", scope.serverInstanceId, operationId]),
         JSON.stringify(["object", scope.serverInstanceId, scope.projectId, objectId])
       ].sort();
