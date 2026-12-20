@@ -2387,6 +2387,7 @@ test("live PostgreSQL restart observation invalidates runtime handles and fences
       serverInstanceId: identity.serverInstanceId,
       projectId: liveMappingDraft.projectId
     };
+    const makeRevisionContent = (objectId: string): MappingDraftContent => ({ ...liveMappingDraft, objectId });
     const makeSnapshot = (objectId: string) => ({
       objectId,
       modelId: liveMappingDraft.modelId,
@@ -2400,10 +2401,10 @@ test("live PostgreSQL restart observation invalidates runtime handles and fences
     const destroyingSnapshot = makeSnapshot("restart-destroy-pending-object");
     const unknownSnapshot = makeSnapshot("restart-already-unknown-object");
 
-    const activeRevision = await createLiveMappingRevision(context, "restart-active-revision-0001", activeSnapshot);
-    const pendingRevision = await createLiveMappingRevision(context, "restart-create-pending-revision-0001", pendingSnapshot);
-    const destroyingRevision = await createLiveMappingRevision(context, "restart-destroy-pending-revision-0001", destroyingSnapshot);
-    const unknownRevision = await createLiveMappingRevision(context, "restart-already-unknown-revision-0001", unknownSnapshot);
+    const activeRevision = await createLiveMappingRevision(context, "restart-active-revision-0001", makeRevisionContent(activeSnapshot.objectId));
+    const pendingRevision = await createLiveMappingRevision(context, "restart-create-pending-revision-0001", makeRevisionContent(pendingSnapshot.objectId));
+    const destroyingRevision = await createLiveMappingRevision(context, "restart-destroy-pending-revision-0001", makeRevisionContent(destroyingSnapshot.objectId));
+    const unknownRevision = await createLiveMappingRevision(context, "restart-already-unknown-revision-0001", makeRevisionContent(unknownSnapshot.objectId));
 
     await inventory.requestCreate({
       ...scope, objectId: activeSnapshot.objectId, operationId: "restart-active-create-0001",
@@ -2508,7 +2509,7 @@ test("live PostgreSQL restart observation invalidates runtime handles and fences
 
     // A fresh active row proves a failed restart audit insert rolls back current state changes.
     const rollbackSnapshot = makeSnapshot("restart-rollback-object");
-    const rollbackRevision = await createLiveMappingRevision(context, "restart-rollback-revision-0001", rollbackSnapshot);
+    const rollbackRevision = await createLiveMappingRevision(context, "restart-rollback-revision-0001", makeRevisionContent(rollbackSnapshot.objectId));
     await inventory.requestCreate({
       ...scope, objectId: rollbackSnapshot.objectId, operationId: "restart-rollback-create-0001",
       actorId: "restart-admin", reason: "Create rollback test object.",
