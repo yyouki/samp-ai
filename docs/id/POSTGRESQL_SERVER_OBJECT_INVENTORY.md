@@ -94,6 +94,21 @@ Principal wajib berasal dari autentikasi host tepercaya. Jangan menerima `actorI
 
 `enqueueApprovedApplyAndTrack` membutuhkan inventory port yang dikonfigurasi serta `ExecutionContext` tepercaya dan approval receipt seperti metode queue-only. API ini memvalidasi identitas task terminal, result schema, identitas object/project/model, global scope, runtime object ID, dan transform terhadap revision immutable yang disetujui. Entri `active` yang sudah ada dikembalikan tanpa dispatch ulang; entri `outcome_unknown` juga dikembalikan tanpa retry otomatis. Operator harus memeriksa runtime dan melakukan rekonsiliasi eksplisit. Coordinator ini tidak menjamin exactly-once untuk efek samping game server lintas PostgreSQL; gunakan adapter queue durable bersama untuk deployment multi-worker.
 
+## Pencatatan full game-server restart
+
+Full restart proses game-server membatalkan seluruh native runtime object handle dari proses sebelumnya. Host tepercaya dapat mencatat incarnation proses baru melalui `TrustedMappingServerObjectInventoryService.recordServerRestart`. Host harus membuat UUID baru untuk incarnation proses tersebut dan hanya memanggil metode ini setelah memastikan proses baru benar-benar berjalan secara independen. Jangan menerima restart ID atau klaim restart dari output model maupun hasil task adapter.
+
+Operasi ini dibatasi pada satu scope server/project dan mewajibkan permission `mapping.objects.manage` milik actor dari autentikasi host. PostgreSQL menyimpan satu marker restart idempotent dan event lifecycle per object dalam satu transaksi:
+
+- Object `active` menjadi `missing_after_restart`; runtime ID lama dihapus dari current state dan hanya disimpan pada audit history.
+- Operasi pending `create_pending`, `destroy_pending`, dan `restore_pending` menjadi `outcome_unknown`.
+- Record yang sudah `outcome_unknown` tetap uncertain dan runtime ID yang mungkin stale ikut dihapus. Jenis operasi pending sebelumnya tetap dipertahankan.
+- Object `destroyed`, `not_created`, atau `missing_after_restart` tidak berubah.
+
+Scope inventory dikunci saat rekonsiliasi restart sehingga transisi lifecycle bersamaan tidak dapat berlomba dengan snapshot restart. Replay UUID runtime-instance dan metadata yang sama bersifat idempotent; penggunaan ulang UUID dengan actor/alasan berbeda ditolak. Operasi ini tidak membuat ulang object dan tidak otomatis mengantrekan restore. Object `missing_after_restart` tetap membutuhkan workflow recreation terpisah yang ditinjau dan disetujui host. Jangan otomatis mengulang operasi berstatus `outcome_unknown`.
+
+Migration: `0013_mapping_server_restart_reconciliation.sql`.
+
 ## Batasan saat ini
 
 - Pawn reference adapter menyediakan `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, dan `mapping.restore_object`. Create/destroy/restore bersifat non-idempotent dengan manual compensation; adoption adalah operasi registry idempotent setelah pemeriksaan runtime ID/model/transform terhadap snapshot durable. Destroy/restore tetap membutuhkan orkestrasi host untuk transisi lifecycle inventory.

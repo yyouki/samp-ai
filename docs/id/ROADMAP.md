@@ -60,7 +60,9 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Orkestrasi edit, draft revision, dan approval gate.
 - [x] Inventaris PostgreSQL server-created object, snapshot terikat revision, lifecycle event, operation idempotency, dan rekonsiliasi outcome unknown.
 - [x] Pawn reference adapter memiliki action mapping.destroy_object / mapping.restore_object dengan pemeriksaan logical/project/runtime ID dan transform, serta hasil unknown yang eksplisit.
-- [ ] Integrasikan inventory ke approved apply dan buat runtime ownership recovery yang tahan filterscript restart.
+- [x] Integrasikan inventory ke approved apply dan buat explicit re-adoption setelah filterscript reload.
+- [x] Catat full game-server restart melalui operasi host-authenticated; invalidasi runtime handle lama dan fence operasi pending sebagai outcome_unknown.
+- [ ] Buat workflow recreation terpisah yang ditinjau dan disetujui host untuk object missing_after_restart.
 
 ## Fase 5–8
 
