@@ -242,11 +242,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_object_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_restart_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_objects"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_restart_events"].sort()
     );
   } finally {
     await context.dispose();
@@ -2387,7 +2387,14 @@ test("live PostgreSQL restart observation invalidates runtime handles and fences
       serverInstanceId: identity.serverInstanceId,
       projectId: liveMappingDraft.projectId
     };
-    const makeSnapshot = (objectId: string) => ({ ...liveMappingDraft, objectId });
+    const makeSnapshot = (objectId: string) => ({
+      objectId,
+      modelId: liveMappingDraft.modelId,
+      position: liveMappingDraft.position,
+      rotation: liveMappingDraft.rotation,
+      interiorId: liveMappingDraft.interiorId,
+      virtualWorldId: liveMappingDraft.virtualWorldId
+    });
     const activeSnapshot = makeSnapshot("restart-active-object");
     const pendingSnapshot = makeSnapshot("restart-create-pending-object");
     const destroyingSnapshot = makeSnapshot("restart-destroy-pending-object");
