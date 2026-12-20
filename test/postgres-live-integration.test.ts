@@ -129,6 +129,9 @@ async function createIntegrationContext(
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0012_mapping_server_object_inventory.sql"), "utf8")
     );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0013_mapping_server_restart_reconciliation.sql"), "utf8")
+    );
 
     const adapters = new AdapterRegistry(
       new ProtocolValidator(createDefaultSchemaValidator())
@@ -2368,6 +2371,180 @@ test("live PostgreSQL server object inventory tracks create, destroy, restore, a
       () => inventory.getObject(scope, liveMappingDraft.objectId),
       hasErrorCode("MAPPING_OBJECT_INVENTORY_HASH_MISMATCH")
     );
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL restart observation invalidates runtime handles and fences pending operations", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const inventory = new PostgresMappingServerObjectInventoryStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      projectId: liveMappingDraft.projectId
+    };
+    const makeSnapshot = (objectId: string) => ({ ...liveMappingDraft, objectId });
+    const activeSnapshot = makeSnapshot("restart-active-object");
+    const pendingSnapshot = makeSnapshot("restart-create-pending-object");
+    const destroyingSnapshot = makeSnapshot("restart-destroy-pending-object");
+    const unknownSnapshot = makeSnapshot("restart-already-unknown-object");
+
+    const activeRevision = await createLiveMappingRevision(context, "restart-active-revision-0001", activeSnapshot);
+    const pendingRevision = await createLiveMappingRevision(context, "restart-create-pending-revision-0001", pendingSnapshot);
+    const destroyingRevision = await createLiveMappingRevision(context, "restart-destroy-pending-revision-0001", destroyingSnapshot);
+    const unknownRevision = await createLiveMappingRevision(context, "restart-already-unknown-revision-0001", unknownSnapshot);
+
+    await inventory.requestCreate({
+      ...scope, objectId: activeSnapshot.objectId, operationId: "restart-active-create-0001",
+      actorId: "restart-admin", reason: "Create active inventory fixture.",
+      revisionId: activeRevision.revisionId, snapshot: activeSnapshot
+    });
+    await inventory.recordCreated({
+      ...scope, objectId: activeSnapshot.objectId, operationId: "restart-active-result-0001",
+      actorId: "restart-worker", reason: "Adapter confirmed native creation.", runtimeObjectId: 75
+    });
+
+    await inventory.requestCreate({
+      ...scope, objectId: pendingSnapshot.objectId, operationId: "restart-pending-create-0001",
+      actorId: "restart-admin", reason: "Create pending inventory fixture.",
+      revisionId: pendingRevision.revisionId, snapshot: pendingSnapshot
+    });
+
+    await inventory.requestCreate({
+      ...scope, objectId: destroyingSnapshot.objectId, operationId: "restart-destroying-create-0001",
+      actorId: "restart-admin", reason: "Create object for destroy-pending fixture.",
+      revisionId: destroyingRevision.revisionId, snapshot: destroyingSnapshot
+    });
+    await inventory.recordCreated({
+      ...scope, objectId: destroyingSnapshot.objectId, operationId: "restart-destroying-result-0001",
+      actorId: "restart-worker", reason: "Adapter confirmed native creation.", runtimeObjectId: 91
+    });
+    await inventory.requestDestroy({
+      ...scope, objectId: destroyingSnapshot.objectId, operationId: "restart-destroying-request-0001",
+      actorId: "restart-admin", reason: "Begin destroy operation before simulated restart."
+    });
+
+    await inventory.requestCreate({
+      ...scope, objectId: unknownSnapshot.objectId, operationId: "restart-unknown-create-0001",
+      actorId: "restart-admin", reason: "Create object for already-unknown fixture.",
+      revisionId: unknownRevision.revisionId, snapshot: unknownSnapshot
+    });
+    await inventory.recordCreated({
+      ...scope, objectId: unknownSnapshot.objectId, operationId: "restart-unknown-created-0001",
+      actorId: "restart-worker", reason: "Adapter confirmed native creation.", runtimeObjectId: 110
+    });
+    await inventory.requestDestroy({
+      ...scope, objectId: unknownSnapshot.objectId, operationId: "restart-unknown-destroy-0001",
+      actorId: "restart-admin", reason: "Start removal before making result unknown."
+    });
+    await inventory.markOutcomeUnknown({
+      ...scope, objectId: unknownSnapshot.objectId, operationId: "restart-unknown-mark-0001",
+      actorId: "restart-worker", reason: "Destroy outcome could not be confirmed."
+    });
+
+    const restartInput = {
+      ...scope,
+      runtimeInstanceId: "7b3b0dc6-5370-4c09-aab3-4d88a05b4f90",
+      actorId: "restart-reviewer",
+      reason: "Host verified a new game-server process incarnation."
+    };
+    const observed = await inventory.recordServerRestart(restartInput);
+    assert.equal(observed.replayed, false);
+    assert.deepEqual(observed.missingObjectIds, ["restart-active-object"]);
+    assert.deepEqual(observed.uncertainObjectIds, [
+      "restart-already-unknown-object",
+      "restart-create-pending-object",
+      "restart-destroy-pending-object"
+    ]);
+
+    const activeAfterRestart = await inventory.getObject(scope, activeSnapshot.objectId);
+    assert.equal(activeAfterRestart?.status, "missing_after_restart");
+    assert.equal(activeAfterRestart?.runtimeObjectId, undefined);
+
+    const pendingAfterRestart = await inventory.getObject(scope, pendingSnapshot.objectId);
+    assert.equal(pendingAfterRestart?.status, "outcome_unknown");
+    assert.equal(pendingAfterRestart?.unknownFromStatus, "create_pending");
+    assert.equal(pendingAfterRestart?.runtimeObjectId, undefined);
+
+    const destroyingAfterRestart = await inventory.getObject(scope, destroyingSnapshot.objectId);
+    assert.equal(destroyingAfterRestart?.status, "outcome_unknown");
+    assert.equal(destroyingAfterRestart?.unknownFromStatus, "destroy_pending");
+    assert.equal(destroyingAfterRestart?.runtimeObjectId, undefined);
+
+    const unknownAfterRestart = await inventory.getObject(scope, unknownSnapshot.objectId);
+    assert.equal(unknownAfterRestart?.status, "outcome_unknown");
+    assert.equal(unknownAfterRestart?.unknownFromStatus, "destroy_pending");
+    assert.equal(unknownAfterRestart?.runtimeObjectId, undefined);
+
+    const activeEvents = await inventory.listEvents(scope, activeSnapshot.objectId, 10);
+    assert.equal(activeEvents[0]?.operationKind, "server_restart_observed");
+    assert.equal(activeEvents[0]?.previousStatus, "active");
+    assert.equal(activeEvents[0]?.nextStatus, "missing_after_restart");
+    assert.equal(activeEvents[0]?.runtimeObjectId, 75,
+      "the old handle is retained only in immutable audit history");
+    const unknownEvents = await inventory.listEvents(scope, unknownSnapshot.objectId, 10);
+    assert.equal(unknownEvents[0]?.operationKind, "server_restart_observed");
+    assert.equal(unknownEvents[0]?.runtimeObjectId, 110);
+
+    const replay = await inventory.recordServerRestart(restartInput);
+    assert.equal(replay.replayed, true);
+    assert.deepEqual(replay.missingObjectIds, observed.missingObjectIds);
+    assert.deepEqual(replay.uncertainObjectIds, observed.uncertainObjectIds);
+    await assert.rejects(
+      () => inventory.recordServerRestart({ ...restartInput, reason: "Changed metadata for the same boot ID." }),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_RESTART_IDEMPOTENCY_CONFLICT")
+    );
+
+    // A fresh active row proves a failed restart audit insert rolls back current state changes.
+    const rollbackSnapshot = makeSnapshot("restart-rollback-object");
+    const rollbackRevision = await createLiveMappingRevision(context, "restart-rollback-revision-0001", rollbackSnapshot);
+    await inventory.requestCreate({
+      ...scope, objectId: rollbackSnapshot.objectId, operationId: "restart-rollback-create-0001",
+      actorId: "restart-admin", reason: "Create rollback test object.",
+      revisionId: rollbackRevision.revisionId, snapshot: rollbackSnapshot
+    });
+    await inventory.recordCreated({
+      ...scope, objectId: rollbackSnapshot.objectId, operationId: "restart-rollback-result-0001",
+      actorId: "restart-worker", reason: "Adapter confirmed native creation.", runtimeObjectId: 150
+    });
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_mapping_restart_audit_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        IF NEW.operation_kind = 'server_restart_observed' THEN
+          RAISE EXCEPTION 'injected server restart audit failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $;
+    `);
+    await context.pool.query(`
+      CREATE TRIGGER fail_mapping_restart_audit_insert
+      BEFORE INSERT ON samp_ai_mapping_server_object_events
+      FOR EACH ROW EXECUTE FUNCTION fail_mapping_restart_audit_insert();
+    `);
+    const failedRuntimeId = "adf85c64-a24d-4d57-9be7-cf8c4c788fc9";
+    await assert.rejects(
+      () => inventory.recordServerRestart({
+        ...scope, runtimeInstanceId: failedRuntimeId,
+        actorId: "restart-reviewer", reason: "This simulated restart must roll back atomically."
+      }),
+      /injected server restart audit failure/
+    );
+    const rollbackState = await inventory.getObject(scope, rollbackSnapshot.objectId);
+    assert.equal(rollbackState?.status, "active");
+    assert.equal(rollbackState?.runtimeObjectId, 150);
+    assert.equal((await context.pool.query(
+      "SELECT 1 FROM samp_ai_mapping_server_restart_events WHERE runtime_instance_id = $1::uuid",
+      [failedRuntimeId]
+    )).rows.length, 0);
+    await context.pool.query("DROP TRIGGER fail_mapping_restart_audit_insert ON samp_ai_mapping_server_object_events");
+    await context.pool.query("DROP FUNCTION fail_mapping_restart_audit_insert()");
   } finally {
     await context.dispose();
   }

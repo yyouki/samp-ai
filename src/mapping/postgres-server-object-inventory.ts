@@ -470,7 +470,7 @@ implements MappingServerObjectInventoryPort {
     return this.transition(input, {
       kind: "restore_requested",
       nextStatus: "restore_pending",
-      expectedStatuses: ["destroyed", "missing_after_restart"],
+      expectedStatuses: ["destroyed"],
       runtimeObjectId: null
     });
   }
