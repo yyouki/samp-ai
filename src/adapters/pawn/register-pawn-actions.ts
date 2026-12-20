@@ -106,7 +106,89 @@ const createObjectAction: AdapterActionDefinition = {
       "rotation",
       "scope",
       "requested_interior_id",
-      "requested_virtual_world_id"
+      "requested_virtual_world_id",
+      "runtime_object_id"
+    ]
+  }
+};
+
+const destroyObjectAction: AdapterActionDefinition = {
+  id: "mapping.destroy_object",
+  description: "Destroy a server-created global object only when its logical ID, project, runtime ID, and current native snapshot match the active Pawn filterscript registry.",
+  requiredCapabilities: ["mapping.destroy_object"],
+  effect: "delete",
+  risk: "high",
+  idempotent: false,
+  compensation: "manual",
+  payloadSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      operation_id: portableId(8, 128),
+      object_id: portableId(1, 100),
+      project_id: portableId(1, 100),
+      runtime_object_id: { type: "integer", minimum: 0, maximum: 65535 }
+    },
+    required: ["operation_id", "object_id", "project_id", "runtime_object_id"]
+  },
+  resultSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      object_id: portableId(1, 100),
+      project_id: portableId(1, 100),
+      model_id: { type: "integer", minimum: 1, maximum: 65535 },
+      runtime_object_id: { type: "integer", minimum: 0, maximum: 65535 },
+      destroyed: { const: true },
+      scope: { const: "global" }
+    },
+    required: ["object_id", "project_id", "model_id", "runtime_object_id", "destroyed", "scope"]
+  }
+};
+
+const restoreObjectAction: AdapterActionDefinition = {
+  id: "mapping.restore_object",
+  description: "Recreate a destroyed server-created global object from its immutable snapshot and register its new runtime ID in the active Pawn filterscript.",
+  requiredCapabilities: ["mapping.restore_object"],
+  effect: "mutate",
+  risk: "high",
+  idempotent: false,
+  compensation: "manual",
+  payloadSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      operation_id: portableId(8, 128),
+      object_id: portableId(1, 100),
+      project_id: portableId(1, 100),
+      model_id: { type: "integer", minimum: 1, maximum: 65535 },
+      position: vectorSchema,
+      rotation: vectorSchema,
+      interior_id: { const: 0 },
+      virtual_world_id: { const: 0 }
+    },
+    required: [
+      "operation_id", "object_id", "project_id", "model_id",
+      "position", "rotation", "interior_id", "virtual_world_id"
+    ]
+  },
+  resultSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      object_id: portableId(1, 100),
+      project_id: portableId(1, 100),
+      model_id: { type: "integer", minimum: 1, maximum: 65535 },
+      position: vectorSchema,
+      rotation: vectorSchema,
+      scope: { const: "global" },
+      requested_interior_id: { const: 0 },
+      requested_virtual_world_id: { const: 0 },
+      runtime_object_id: { type: "integer", minimum: 0, maximum: 65535 }
+    },
+    required: [
+      "object_id", "project_id", "model_id", "position", "rotation",
+      "scope", "requested_interior_id", "requested_virtual_world_id", "runtime_object_id"
     ]
   }
 };
@@ -286,6 +368,8 @@ export function registerPawnAdapterActions(
 ): void {
   registry.register(playerStateAction);
   registry.register(createObjectAction);
+  registry.register(destroyObjectAction);
+  registry.register(restoreObjectAction);
   registry.register(previewPlayerObjectAction);
   registry.register(clearPlayerPreviewAction);
   registry.register(beginPlayerPreviewEditAction);
@@ -297,6 +381,8 @@ export function listPawnAdapterActions(): readonly AdapterActionDefinition[] {
   return Object.freeze([
     playerStateAction,
     createObjectAction,
+    destroyObjectAction,
+    restoreObjectAction,
     previewPlayerObjectAction,
     clearPlayerPreviewAction,
     beginPlayerPreviewEditAction,
