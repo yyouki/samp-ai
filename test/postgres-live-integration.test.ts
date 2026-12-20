@@ -132,6 +132,9 @@ async function createIntegrationContext(
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0013_mapping_server_restart_reconciliation.sql"), "utf8")
     );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0014_mapping_server_object_recreation_approvals.sql"), "utf8")
+    );
 
     const adapters = new AdapterRegistry(
       new ProtocolValidator(createDefaultSchemaValidator())
@@ -2553,6 +2556,107 @@ test("live PostgreSQL restart observation invalidates runtime handles and fences
     )).rows.length, 0);
     await context.pool.query("DROP TRIGGER fail_mapping_restart_audit_insert ON samp_ai_mapping_server_object_events");
     await context.pool.query("DROP FUNCTION fail_mapping_restart_audit_insert()");
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL approved recreation only transitions missing-after-restart objects and persists receipt evidence", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const inventory = new PostgresMappingServerObjectInventoryStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      projectId: liveMappingDraft.projectId
+    };
+    const snapshot = {
+      objectId: "approved-recreation-live-object",
+      modelId: liveMappingDraft.modelId,
+      position: liveMappingDraft.position,
+      rotation: liveMappingDraft.rotation,
+      interiorId: 0,
+      virtualWorldId: 0
+    };
+    const revision = await createLiveMappingRevision(
+      context,
+      "approved-recreation-live-revision-0001",
+      { ...liveMappingDraft, objectId: snapshot.objectId }
+    );
+    await inventory.requestCreate({
+      ...scope, objectId: snapshot.objectId, operationId: "approved-recreation-create-0001",
+      actorId: "recreation-admin", reason: "Create recreation integration fixture.",
+      revisionId: revision.revisionId, snapshot
+    });
+    await inventory.recordCreated({
+      ...scope, objectId: snapshot.objectId, operationId: "approved-recreation-created-0001",
+      actorId: "recreation-worker", reason: "Adapter confirmed original object creation.",
+      runtimeObjectId: 71
+    });
+    await inventory.recordServerRestart({
+      ...scope,
+      runtimeInstanceId: "4a0c0b98-8d42-4bd2-923f-7e3e3ef19dc5",
+      actorId: "recreation-host",
+      reason: "Host verified a new full game-server process."
+    });
+    assert.equal((await inventory.getObject(scope, snapshot.objectId))?.status, "missing_after_restart");
+
+    const recreateInput = {
+      ...scope,
+      objectId: snapshot.objectId,
+      operationId: "approved-recreation-request-0001",
+      actorId: "recreation-reviewer",
+      reason: "Recreate the approved object after full server restart.",
+      approvalRequestId: "c8888888-8888-4888-8888-888888888888",
+      approvalId: "d9999999-9999-4999-8999-999999999999"
+    };
+    const pending = await inventory.requestRecreateAfterRestart(recreateInput);
+    assert.equal(pending.status, "restore_pending");
+    assert.equal(pending.runtimeObjectId, undefined);
+
+    const events = await inventory.listEvents(scope, snapshot.objectId, 20);
+    const approvalEvent = events.find((event) => event.operationId === recreateInput.operationId);
+    assert.equal(approvalEvent?.operationKind, "recreation_approved");
+    assert.equal(approvalEvent?.previousStatus, "missing_after_restart");
+    assert.equal(approvalEvent?.nextStatus, "restore_pending");
+    assert.equal(approvalEvent?.approvalRequestId, recreateInput.approvalRequestId);
+    assert.equal(approvalEvent?.approvalId, recreateInput.approvalId);
+
+    const replay = await inventory.requestRecreateAfterRestart(recreateInput);
+    assert.equal(replay.status, "restore_pending");
+    const replayEvents = await inventory.listEvents(scope, snapshot.objectId, 20);
+    assert.equal(replayEvents.filter((event) => event.operationId === recreateInput.operationId).length, 1);
+
+    await assert.rejects(
+      () => inventory.requestRecreateAfterRestart({
+        ...recreateInput,
+        approvalId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+      }),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_IDEMPOTENCY_CONFLICT")
+    );
+    await assert.rejects(
+      () => inventory.requestRecreateAfterRestart({
+        ...recreateInput,
+        operationId: "approved-recreation-request-invalid-0001",
+        approvalRequestId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        approvalId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+      }),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_TRANSITION_INVALID")
+    );
+
+    const restored = await inventory.recordRestored({
+      ...scope,
+      objectId: snapshot.objectId,
+      operationId: "approved-recreation-result-0001",
+      actorId: "recreation-worker",
+      reason: "Adapter confirmed recreation.",
+      runtimeObjectId: 220
+    });
+    assert.equal(restored.status, "active");
+    assert.equal(restored.runtimeObjectId, 220);
+    assert.equal(restored.generation, 1);
   } finally {
     await context.dispose();
   }

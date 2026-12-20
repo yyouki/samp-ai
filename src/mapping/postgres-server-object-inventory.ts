@@ -19,7 +19,8 @@ import type {
   RecordMappingServerObjectRuntimeResultInput,
   MarkMappingServerObjectOutcomeUnknownInput,
   RecordMappingServerRestartInput,
-  MappingServerRestartResult
+  MappingServerRestartResult,
+  RequestMappingServerObjectRecreationInput
 } from "./server-object-inventory.js";
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -287,6 +288,8 @@ interface EventRow extends Record<string, unknown> {
   actor_id: string;
   reason: string;
   occurred_at: Date | string;
+  approval_request_id?: string | null;
+  approval_id?: string | null;
 }
 
 function mapInventoryRow(row: InventoryRow): MappingServerObjectInventoryRecord {
@@ -341,7 +344,7 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
   const allowedKinds: readonly MappingServerObjectOperationKind[] = [
     "create_requested", "created", "create_not_applied", "destroy_requested",
     "destroyed", "restore_requested", "restored", "outcome_unknown", "reconciled",
-    "server_restart_observed"
+    "server_restart_observed", "recreation_approved"
   ];
   if (typeof operationKind !== "string" || !allowedKinds.includes(operationKind as MappingServerObjectOperationKind)) {
     fail("PostgreSQL returned an unknown object inventory operation.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
@@ -350,6 +353,18 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
   const snapshotHash = String(row.snapshot_hash).trim().toLowerCase();
   if (!HASH.test(snapshotHash) || sha256(canonicalJson(snapshot)) !== snapshotHash) {
     fail("Stored object inventory event snapshot does not match its content hash.", "MAPPING_OBJECT_INVENTORY_HASH_MISMATCH");
+  }
+  const approvalRequestId = row.approval_request_id == null
+    ? undefined
+    : assertUuid(row.approval_request_id, "approvalRequestId");
+  const approvalId = row.approval_id == null
+    ? undefined
+    : assertUuid(row.approval_id, "approvalId");
+  if (
+    (approvalRequestId === undefined) !== (approvalId === undefined) ||
+    (operationKind === "recreation_approved") !== (approvalRequestId !== undefined)
+  ) {
+    fail("Object recreation audit event has inconsistent approval evidence.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
   }
   const payloadHash = String(row.payload_hash).trim().toLowerCase();
   if (!HASH.test(payloadHash)) {
@@ -371,7 +386,8 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
     generation: Number(row.generation),
     actorId: assertIdentifier(row.actor_id, "actorId"),
     reason: assertReason(row.reason),
-    occurredAt: parseTimestamp(row.occurred_at)
+    occurredAt: parseTimestamp(row.occurred_at),
+    ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId })
   });
 }
 
@@ -414,6 +430,8 @@ interface TransitionOptions {
   readonly runtimeObjectId?: number | null;
   readonly unknownFromStatus?: MappingServerObjectStatus | null;
   readonly incrementGeneration?: boolean;
+  readonly approvalRequestId?: string;
+  readonly approvalId?: string;
 }
 
 export class PostgresMappingServerObjectInventoryStore
@@ -472,6 +490,19 @@ implements MappingServerObjectInventoryPort {
       nextStatus: "restore_pending",
       expectedStatuses: ["destroyed"],
       runtimeObjectId: null
+    });
+  }
+
+  requestRecreateAfterRestart(
+    input: RequestMappingServerObjectRecreationInput
+  ): Promise<MappingServerObjectInventoryRecord> {
+    return this.transition(input, {
+      kind: "recreation_approved",
+      nextStatus: "restore_pending",
+      expectedStatuses: ["missing_after_restart"],
+      runtimeObjectId: null,
+      approvalRequestId: assertUuid(input.approvalRequestId, "approvalRequestId"),
+      approvalId: assertUuid(input.approvalId, "approvalId")
     });
   }
 
@@ -712,6 +743,19 @@ implements MappingServerObjectInventoryPort {
     const runtimeObjectId = options.runtimeObjectId === undefined || options.runtimeObjectId === null
       ? null
       : assertRuntimeObjectId(options.runtimeObjectId);
+    const approvalRequestId = options.approvalRequestId === undefined
+      ? undefined
+      : assertUuid(options.approvalRequestId, "approvalRequestId");
+    const approvalId = options.approvalId === undefined
+      ? undefined
+      : assertUuid(options.approvalId, "approvalId");
+    if (
+      (approvalRequestId === undefined) !== (approvalId === undefined) ||
+      (options.kind === "recreation_approved") !== (approvalRequestId !== undefined)
+    ) {
+      fail("Recreation transitions require both trusted approval identifiers and no other transition may carry them.",
+        "MAPPING_OBJECT_INVENTORY_APPROVAL_EVIDENCE_INVALID");
+    }
 
     if (options.initial && (!snapshotInput || !revisionIdInput)) {
       fail("Creating an object inventory record requires a snapshot and mapping revision.", "MAPPING_OBJECT_INVENTORY_INVALID");
@@ -727,6 +771,7 @@ implements MappingServerObjectInventoryPort {
       ...(snapshotInput === undefined ? {} : { snapshot: snapshotInput }),
       ...(revisionIdInput === undefined ? {} : { revisionId: revisionIdInput }),
       ...(runtimeObjectId === null ? {} : { runtimeObjectId }),
+      ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId }),
       actorId,
       reason
     };
@@ -874,13 +919,13 @@ implements MappingServerObjectInventoryPort {
         "INSERT INTO samp_ai_mapping_server_object_events (" +
           "event_id, server_instance_id, project_id, object_id, operation_id, operation_kind, " +
           "previous_status, next_status, payload_hash, revision_id, runtime_object_id, generation, " +
-          "snapshot_data, snapshot_hash, actor_id, reason" +
-        ") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12, $13::jsonb, $14, $15, $16)",
+          "snapshot_data, snapshot_hash, actor_id, reason, approval_request_id, approval_id" +
+        ") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12, $13::jsonb, $14, $15, $16, $17::uuid, $18::uuid)",
         [
           randomUUID(), scope.serverInstanceId, scope.projectId, objectId, operationId,
           options.kind, previousRecord?.status ?? null, state.status, payloadHash,
           state.revisionId, state.runtimeObjectId ?? null, state.generation,
-          snapshotJson, snapshotHash, actorId, reason
+          snapshotJson, snapshotHash, actorId, reason, approvalRequestId ?? null, approvalId ?? null
         ]
       );
       return state;
