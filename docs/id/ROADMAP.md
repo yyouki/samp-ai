@@ -62,7 +62,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Pawn reference adapter memiliki action mapping.destroy_object / mapping.restore_object dengan pemeriksaan logical/project/runtime ID dan transform, serta hasil unknown yang eksplisit.
 - [x] Integrasikan inventory ke approved apply dan buat explicit re-adoption setelah filterscript reload.
 - [x] Catat full game-server restart melalui operasi host-authenticated; invalidasi runtime handle lama dan fence operasi pending sebagai outcome_unknown.
-- [ ] Buat workflow recreation terpisah yang ditinjau dan disetujui host untuk object missing_after_restart.
+- [x] Tambahkan workflow recreation dua orang dengan verifikasi Ed25519 untuk object `missing_after_restart`; simpan bukti reviewer di PostgreSQL dan cegah retry saat hasil restore `outcome_unknown`.
+- [ ] Bangun reviewer UI produksi dan host administration API tepercaya untuk operasi inventory serta approval.
 
 ## Fase 5–8
 
