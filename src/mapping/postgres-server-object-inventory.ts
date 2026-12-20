@@ -290,6 +290,7 @@ interface EventRow extends Record<string, unknown> {
   occurred_at: Date | string;
   approval_request_id?: string | null;
   approval_id?: string | null;
+  approved_by?: string | null;
 }
 
 function mapInventoryRow(row: InventoryRow): MappingServerObjectInventoryRecord {
@@ -360,8 +361,12 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
   const approvalId = row.approval_id == null
     ? undefined
     : assertUuid(row.approval_id, "approvalId");
+  const approvedBy = row.approved_by == null
+    ? undefined
+    : assertIdentifier(row.approved_by, "approvedBy");
   if (
     (approvalRequestId === undefined) !== (approvalId === undefined) ||
+    (approvalRequestId === undefined) !== (approvedBy === undefined) ||
     (operationKind === "recreation_approved") !== (approvalRequestId !== undefined)
   ) {
     fail("Object recreation audit event has inconsistent approval evidence.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
@@ -387,7 +392,7 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
     actorId: assertIdentifier(row.actor_id, "actorId"),
     reason: assertReason(row.reason),
     occurredAt: parseTimestamp(row.occurred_at),
-    ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId })
+    ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId, approvedBy })
   });
 }
 
@@ -432,6 +437,7 @@ interface TransitionOptions {
   readonly incrementGeneration?: boolean;
   readonly approvalRequestId?: string;
   readonly approvalId?: string;
+  readonly approvedBy?: string;
 }
 
 export class PostgresMappingServerObjectInventoryStore
@@ -502,7 +508,8 @@ implements MappingServerObjectInventoryPort {
       expectedStatuses: ["missing_after_restart"],
       runtimeObjectId: null,
       approvalRequestId: assertUuid(input.approvalRequestId, "approvalRequestId"),
-      approvalId: assertUuid(input.approvalId, "approvalId")
+      approvalId: assertUuid(input.approvalId, "approvalId"),
+      approvedBy: assertIdentifier(input.approvedBy, "approvedBy")
     });
   }
 
@@ -749,8 +756,12 @@ implements MappingServerObjectInventoryPort {
     const approvalId = options.approvalId === undefined
       ? undefined
       : assertUuid(options.approvalId, "approvalId");
+    const approvedBy = options.approvedBy === undefined
+      ? undefined
+      : assertIdentifier(options.approvedBy, "approvedBy");
     if (
       (approvalRequestId === undefined) !== (approvalId === undefined) ||
+      (approvalRequestId === undefined) !== (approvedBy === undefined) ||
       (options.kind === "recreation_approved") !== (approvalRequestId !== undefined)
     ) {
       fail("Recreation transitions require both trusted approval identifiers and no other transition may carry them.",
@@ -771,7 +782,7 @@ implements MappingServerObjectInventoryPort {
       ...(snapshotInput === undefined ? {} : { snapshot: snapshotInput }),
       ...(revisionIdInput === undefined ? {} : { revisionId: revisionIdInput }),
       ...(runtimeObjectId === null ? {} : { runtimeObjectId }),
-      ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId }),
+      ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId, approvedBy }),
       actorId,
       reason
     };
@@ -919,13 +930,13 @@ implements MappingServerObjectInventoryPort {
         "INSERT INTO samp_ai_mapping_server_object_events (" +
           "event_id, server_instance_id, project_id, object_id, operation_id, operation_kind, " +
           "previous_status, next_status, payload_hash, revision_id, runtime_object_id, generation, " +
-          "snapshot_data, snapshot_hash, actor_id, reason, approval_request_id, approval_id" +
-        ") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12, $13::jsonb, $14, $15, $16, $17::uuid, $18::uuid)",
+          "snapshot_data, snapshot_hash, actor_id, reason, approval_request_id, approval_id, approved_by" +
+        ") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12, $13::jsonb, $14, $15, $16, $17::uuid, $18::uuid, $19)",
         [
           randomUUID(), scope.serverInstanceId, scope.projectId, objectId, operationId,
           options.kind, previousRecord?.status ?? null, state.status, payloadHash,
           state.revisionId, state.runtimeObjectId ?? null, state.generation,
-          snapshotJson, snapshotHash, actorId, reason, approvalRequestId ?? null, approvalId ?? null
+          snapshotJson, snapshotHash, actorId, reason, approvalRequestId ?? null, approvalId ?? null, approvedBy ?? null
         ]
       );
       return state;

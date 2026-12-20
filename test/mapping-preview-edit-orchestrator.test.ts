@@ -22,6 +22,7 @@ import {
 import type {
   AdapterTaskWaiter,
   MappingDraftContent,
+  MappingDraftRevision,
   MappingDraftValidatorPort,
   MappingServerObjectInventoryPort,
   MappingServerObjectInventoryRecord
@@ -200,7 +201,7 @@ function createHarness(
 function createTestInventory() {
   let current: MappingServerObjectInventoryRecord | undefined;
   const events: string[] = [];
-  const approvalEvidence: Array<{ approvalRequestId: string; approvalId: string }> = [];
+  const approvalEvidence: Array<{ approvalRequestId: string; approvalId: string; approvedBy: string }> = [];
   const port = {
     async getObject(scope: { serverInstanceId: string; projectId: string }, objectId: string) {
       if (
@@ -247,7 +248,8 @@ function createTestInventory() {
       };
       approvalEvidence.push({
         approvalRequestId: input.approvalRequestId,
-        approvalId: input.approvalId
+        approvalId: input.approvalId,
+        approvedBy: input.approvedBy
       });
       return structuredClone(current);
     },
@@ -517,7 +519,8 @@ test("approved recreation requests approval for the exact missing revision and r
   assert.deepEqual(inventory.events, ["requestRecreateAfterRestart", "recordRestored"]);
   assert.deepEqual(inventory.approvalEvidence, [{
     approvalRequestId: request.approvalRequestId,
-    approvalId: "d9999999-9999-4999-8999-999999999999"
+    approvalId: "d9999999-9999-4999-8999-999999999999",
+    approvedBy: "second-admin-02"
   }]);
   assert.equal(harness.adapter.getObjects("hospital").length, 1);
   assert.equal(harness.verifiedApprovals.length, 1);

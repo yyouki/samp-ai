@@ -105,12 +105,14 @@ export interface MappingServerObjectInventoryEvent extends MappingTemplateScope 
   /** Trusted approval authority request and receipt identifiers for recreation events. */
   readonly approvalRequestId?: string;
   readonly approvalId?: string;
+  readonly approvedBy?: string;
 }
 
 
 export interface RequestMappingServerObjectRecreationInput extends MappingServerObjectOperationInput {
   readonly approvalRequestId: string;
   readonly approvalId: string;
+  readonly approvedBy: string;
 }
 
 export interface RecordMappingServerRestartInput extends MappingTemplateScope {

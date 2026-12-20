@@ -2610,7 +2610,8 @@ test("live PostgreSQL approved recreation only transitions missing-after-restart
       actorId: "recreation-reviewer",
       reason: "Recreate the approved object after full server restart.",
       approvalRequestId: "c8888888-8888-4888-8888-888888888888",
-      approvalId: "d9999999-9999-4999-8999-999999999999"
+      approvalId: "d9999999-9999-4999-8999-999999999999",
+      approvedBy: "second-reviewer"
     };
     const pending = await inventory.requestRecreateAfterRestart(recreateInput);
     assert.equal(pending.status, "restore_pending");
@@ -2623,6 +2624,7 @@ test("live PostgreSQL approved recreation only transitions missing-after-restart
     assert.equal(approvalEvent?.nextStatus, "restore_pending");
     assert.equal(approvalEvent?.approvalRequestId, recreateInput.approvalRequestId);
     assert.equal(approvalEvent?.approvalId, recreateInput.approvalId);
+    assert.equal(approvalEvent?.approvedBy, recreateInput.approvedBy);
 
     const replay = await inventory.requestRecreateAfterRestart(recreateInput);
     assert.equal(replay.status, "restore_pending");

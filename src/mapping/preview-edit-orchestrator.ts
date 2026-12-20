@@ -1123,7 +1123,8 @@ export class MappingPreviewEditOrchestrator {
         actorId: input.context.actor.id,
         reason: "Persist second-person-approved recreation intent before native restore dispatch.",
         approvalRequestId: input.approval.approvalRequestId!,
-        approvalId: input.approval.approvalId
+        approvalId: input.approval.approvalId,
+        approvedBy: input.approval.approvedBy
       });
     } catch (error) {
       const afterFailure = await inventory.getObject(scope, revision.objectId);
