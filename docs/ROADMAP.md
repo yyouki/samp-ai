@@ -85,6 +85,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a host-supplied mapping catalog port and catalog-backed draft validator; keep actual model entries and provenance host-curated.
 - [x] Support anchor-relative linear/grid layouts, local offsets, heading-aware rotation, spacing, and grid snapping.
 - [x] Support declarative object groups and reusable templates with anchor-relative expansion and catalog-validated draft output.
+- [x] Persist mapping template revisions by server/project scope in PostgreSQL; require explicit publication and support audited deprecation.
 - [x] Validate model IDs against a host-supplied catalog, coordinate ranges, transforms, object limits, scopes, and duplicate placements.
 - [x] Add a first per-player preview/ghost-object path supported by the Pawn adapter.
 - [x] Let an authorized reviewer move/rotate a private preview using the native object editor; keep the edited transform as a draft until a separate approval step.

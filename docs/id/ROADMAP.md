@@ -73,3 +73,5 @@ Lihat [Anggaran Token dan Biaya Provider](PROVIDER_USAGE_BUDGETS.md). Harga dan 
 Penyimpanan percakapan kini menserialisasi seluruh AgentRunner turn dengan mutex FIFO in-memory atau session advisory lock PostgreSQL lintas worker. Penantian lock mendukung cancellation dan memiliki batas waktu 30 detik.
 
 - [x] Object group deklaratif dan reusable mapping template dengan ekspansi anchor-relative serta validasi katalog host.
+
+- [x] Penyimpanan template mapping PostgreSQL berscope server/project, revision immutable, explicit publish, dan deprecation dengan audit event.

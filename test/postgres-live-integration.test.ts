@@ -24,6 +24,7 @@ import {
   PostgresAuditSink,
   PostgresAgentConversationStore,
   PostgresProviderUsageBudgetStore,
+  PostgresMappingTemplateStore,
   ProtocolValidator,
   createDefaultSchemaValidator,
   type AdapterTaskResult,
@@ -120,6 +121,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0010_provider_usage_budget_policy_audit.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0011_mapping_object_group_templates.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -231,11 +235,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates"].sort()
     );
   } finally {
     await context.dispose();
@@ -1942,6 +1946,237 @@ test("live PostgreSQL conversation turn locks coordinate separate store instance
     // The cancelled waiter must not retain the connection or poison the next lock acquisition.
     const afterAbort = await secondStore.acquireTurn(key);
     await afterAbort.release();
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL mapping templates enforce scoped immutable revisions, publication, and deprecation", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresMappingTemplateStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      projectId: "template-project"
+    };
+    const template = {
+      templateId: "hospital-entry",
+      name: "Hospital Entry",
+      version: "1.0.0",
+      description: "Original entrance group.",
+      source: {
+        name: "Server mapping team",
+        license: "Project-owned template"
+      },
+      entries: [
+        {
+          key: "left-pillar",
+          modelId: 19377,
+          offset: { x: -1, y: 0, z: 0 }
+        },
+        {
+          key: "right-pillar",
+          modelId: 19378,
+          offset: { x: 1, y: 0, z: 0 }
+        }
+      ]
+    };
+
+    const first = await store.createRevision({
+      ...scope,
+      template,
+      sourceRequestId: "template-create-live-0001",
+      createdBy: "template-admin",
+      reason: "Initial template submission."
+    });
+    const replay = await store.createRevision({
+      ...scope,
+      template,
+      sourceRequestId: "template-create-live-0001",
+      createdBy: "template-admin",
+      reason: "Initial template submission."
+    });
+    assert.equal(replay.revisionId, first.revisionId);
+    assert.equal(replay.contentHash, first.contentHash);
+    await assert.rejects(
+      () => store.createRevision({
+        ...scope,
+        template: { ...template, description: "Conflicting content for the same source request." },
+        sourceRequestId: "template-create-live-0001",
+        createdBy: "template-admin",
+        reason: "Conflicting replay."
+      }),
+      hasErrorCode("MAPPING_TEMPLATE_IDEMPOTENCY_CONFLICT")
+    );
+    await assert.rejects(
+      () => store.getTemplate("hospital-entry"),
+      hasErrorCode("MAPPING_TEMPLATE_SCOPE_REQUIRED")
+    );
+    await assert.rejects(
+      () => store.createRevision({
+        ...scope,
+        template: { ...template, templateId: "unrelated-template" },
+        parentRevisionId: first.revisionId,
+        sourceRequestId: "template-cross-scope-parent-0001",
+        createdBy: "template-admin",
+        reason: "Cross-template parent must be rejected."
+      }),
+      hasErrorCode("MAPPING_TEMPLATE_PARENT_NOT_FOUND")
+    );
+    assert.equal(await store.getTemplate("hospital-entry", scope), undefined, "unpublished templates must not be visible to the runtime catalog");
+
+    const second = await store.createRevision({
+      ...scope,
+      template: {
+        ...template,
+        version: "1.1.0",
+        description: "Revised entrance group."
+      },
+      parentRevisionId: first.revisionId,
+      sourceRequestId: "template-create-live-0002",
+      createdBy: "template-admin",
+      reason: "Add revised layout."
+    });
+    assert.equal(second.parentRevisionId, first.revisionId);
+    assert.notEqual(second.contentHash, first.contentHash);
+
+    const wrongProject = await store.getTemplate("hospital-entry", {
+      ...scope,
+      projectId: "another-project"
+    });
+    assert.equal(wrongProject, undefined, "template lookup must isolate project scope");
+
+    await store.publishRevision(
+      scope,
+      "hospital-entry",
+      first.revisionId,
+      "template-admin",
+      "Publish initial reviewed version."
+    );
+    const publishedFirst = await store.getTemplate("hospital-entry", scope);
+    assert.equal(publishedFirst?.version, "1.0.0");
+
+    await store.publishRevision(
+      scope,
+      "hospital-entry",
+      second.revisionId,
+      "template-admin",
+      "Publish revised reviewed version."
+    );
+    const publishedSecond = await store.getTemplate("hospital-entry", scope);
+    assert.equal(publishedSecond?.version, "1.1.0");
+
+    // Replaying the current publication is idempotent and creates no extra event.
+    await store.publishRevision(
+      scope,
+      "hospital-entry",
+      second.revisionId,
+      "template-admin",
+      "Publish revised reviewed version."
+    );
+    assert.equal((await store.listEvents(scope, "hospital-entry", 20)).length, 4);
+
+    const history = await store.listRevisions(scope, "hospital-entry", 20);
+    assert.deepEqual(history.map((item) => item.version), ["1.1.0", "1.0.0"]);
+    assert.equal((await store.getRevision(scope, "hospital-entry", first.revisionId))?.template.name, "Hospital Entry");
+
+    await store.deprecateTemplate(
+      scope,
+      "hospital-entry",
+      "template-admin",
+      "Retire this template."
+    );
+    assert.equal(await store.getTemplate("hospital-entry", scope), undefined);
+    assert.equal((await store.listRevisions(scope, "hospital-entry", 20)).length, 2);
+
+    // Deprecation replay is a no-op; it must not add another audit event.
+    await store.deprecateTemplate(
+      scope,
+      "hospital-entry",
+      "template-admin",
+      "Retire this template."
+    );
+    const events = await store.listEvents(scope, "hospital-entry", 20);
+    assert.equal(events.length, 5);
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["deprecated", "published", "published", "revision_created", "revision_created"]
+    );
+    assert.ok(events.every((event) => event.changedBy === "template-admin"));
+
+    // The content hash detects tampering even if a privileged database user edits the JSONB column.
+    await context.pool.query(
+      "UPDATE samp_ai_mapping_template_revisions " +
+      "SET template_data = jsonb_set(template_data, '{description}', '\"tampered\"'::jsonb) " +
+      "WHERE revision_id = $1::uuid",
+      [first.revisionId]
+    );
+    await assert.rejects(
+      () => store.getRevision(scope, "hospital-entry", first.revisionId),
+      hasErrorCode("MAPPING_TEMPLATE_HASH_MISMATCH")
+    );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL template revision creation and audit insertion roll back atomically", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresMappingTemplateStore(context.pool);
+    const template = {
+      templateId: "rollback-template",
+      name: "Rollback Template",
+      version: "1.0.0",
+      source: { name: "Test", license: "Test-only" },
+      entries: [{
+        key: "object",
+        modelId: 19377,
+        offset: { x: 0, y: 1, z: 0 }
+      }]
+    };
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_mapping_template_event_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected mapping template audit failure';
+      END;
+      $$
+    `);
+    await context.pool.query(`
+      CREATE TRIGGER fail_mapping_template_event_insert
+      BEFORE INSERT ON samp_ai_mapping_template_events
+      FOR EACH ROW EXECUTE FUNCTION fail_mapping_template_event_insert();
+    `);
+
+    await assert.rejects(
+      () => store.createRevision({
+        serverInstanceId: identity.serverInstanceId,
+        projectId: "template-rollback-project",
+        template,
+        sourceRequestId: "template-create-rollback-0001",
+        createdBy: "template-admin",
+        reason: "This creation must roll back."
+      }),
+      /injected mapping template audit failure/
+    );
+
+    const series = await context.pool.query(
+      "SELECT 1 FROM samp_ai_mapping_templates WHERE server_instance_id = $1 AND project_id = $2 AND template_key = $3",
+      [identity.serverInstanceId, "template-rollback-project", "rollback-template"]
+    );
+    assert.equal(series.rows.length, 0, "template series must roll back with the failed audit insert");
+
+    await context.pool.query(
+      "DROP TRIGGER fail_mapping_template_event_insert ON samp_ai_mapping_template_events"
+    );
+    await context.pool.query("DROP FUNCTION fail_mapping_template_event_insert()");
   } finally {
     await context.dispose();
   }

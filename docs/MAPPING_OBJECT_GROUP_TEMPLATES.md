@@ -53,6 +53,6 @@ The expansion service does not apply or publish objects. Its output is a validat
 ## Boundaries
 
 - Template source metadata records provenance but does not prove a license grants a particular use. The host must review rights before enabling a template.
-- The in-memory catalog is not persistent and has no user-facing template editor or approval workflow.
+- The in-memory catalog is for tests/small host-managed sets. Use [PostgreSQL Mapping Template Catalog](POSTGRESQL_MAPPING_TEMPLATES.md) for shared persistent revisions and publication.
 - Model IDs must exist in the host-curated object catalog; a template cannot authorize an unknown model.
 - Template expansion does not provide collision detection beyond the draft validator's duplicate-placement checks.
