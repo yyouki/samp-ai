@@ -295,7 +295,7 @@ function mapInventoryRow(row: InventoryRow): MappingServerObjectInventoryRecord 
   const status = parseStatus(row.status);
   const unknownFromStatus = row.unknown_from_status === null
     ? undefined
-    : parseStatus(row.unknown_from_status);
+    : parseStatus(row.unknown_from_status) as Exclude<MappingServerObjectStatus, "outcome_unknown">;
   if ((status === "outcome_unknown") !== (unknownFromStatus !== undefined) ||
       (unknownFromStatus !== undefined && !PENDING_STATUSES.includes(unknownFromStatus))) {
     fail("Stored object inventory uncertainty state is inconsistent.", "MAPPING_OBJECT_INVENTORY_ROW_INVALID");
@@ -369,18 +369,6 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
     reason: assertReason(row.reason),
     occurredAt: parseTimestamp(row.occurred_at)
   });
-}
-
-function assertReason(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.trim().length === 0 ||
-    value.length > 2048 ||
-    /[\u0000-\u001f\u007f]/.test(value)
-  ) {
-    fail("reason must contain 1-2048 printable characters.", "MAPPING_OBJECT_INVENTORY_INVALID");
-  }
-  return value;
 }
 
 interface OperationInput extends MappingTemplateScope {
