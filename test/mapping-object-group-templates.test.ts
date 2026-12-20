@@ -106,8 +106,8 @@ test("mapping template expansion creates reusable drafts relative to the selecte
     "hospital-entry-b.right-pillar"
   ]);
   assert.deepEqual(second.drafts.map((draft) => draft.position), [
-    { x: 500, y: 601, z: 8 },
-    { x: 500, y: 599, z: 8 }
+    { x: 500, y: 599, z: 8 },
+    { x: 500, y: 601, z: 8 }
   ]);
   assert.equal(second.drafts[0]?.interiorId, 1);
   assert.equal(second.drafts[0]?.virtualWorldId, 9);
