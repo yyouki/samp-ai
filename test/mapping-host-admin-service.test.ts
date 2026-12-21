@@ -12,6 +12,7 @@ import type {
   ApprovalReviewSnapshot
 } from "../src/security/approval-review-query-service.js";
 import type { MappingTemplateScope } from "../src/mapping/object-group-templates.js";
+import type { MappingDraftRevision } from "../src/mapping/preview-edit-orchestrator.js";
 import type {
   MappingServerObjectInventoryEvent,
   MappingServerObjectInventoryRecord,
@@ -22,6 +23,36 @@ import type {
 const scope = { serverInstanceId: "host-server", projectId: "hospital" };
 const principal: TrustedRequestPrincipal = { subject: "reviewer-02" };
 const approvalRequestId = "f73c5a20-a64a-46c1-bd80-35ac1f80f42e";
+const revisionId = "cf8eb4a7-92e4-49c2-a71a-a4c3a6ad1d88";
+const parentRevisionId = "8f8f56a1-3d17-4e9f-94b0-2f44e51e402a";
+
+const parentRevision: MappingDraftRevision = {
+  serverInstanceId: scope.serverInstanceId,
+  projectId: scope.projectId,
+  draftId: "hospital-draft",
+  objectId: "hospital-wall-01",
+  modelId: 19377,
+  position: { x: 9, y: 20, z: 5 },
+  rotation: { x: 0, y: 0, z: 45 },
+  interiorId: 0,
+  virtualWorldId: 0,
+  revisionId: parentRevisionId,
+  sourceRequestId: "hospital-source-0001",
+  contentHash: "b".repeat(64),
+  createdBy: "mapping-author",
+  createdAt: "2026-12-20T00:00:00.000Z"
+};
+
+const mappingRevision: MappingDraftRevision = {
+  ...parentRevision,
+  position: { x: 10, y: 20, z: 5 },
+  rotation: { x: 0, y: 0, z: 90 },
+  revisionId,
+  parentRevisionId,
+  sourceRequestId: "hospital-source-0002",
+  contentHash: "a".repeat(64),
+  createdAt: "2026-12-21T00:00:00.000Z"
+};
 
 const approvalSnapshot: ApprovalReviewSnapshot = {
   requests: [],
@@ -64,7 +95,10 @@ const objectRecord = {
   lastOperationId: "object-op-001"
 } satisfies MappingServerObjectInventoryRecord;
 
-function createHarness(options: { readonly denyConversationAccess?: boolean } = {}) {
+function createHarness(options: {
+  readonly denyConversationAccess?: boolean;
+  readonly denyRevisionAccess?: boolean;
+} = {}) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const ports: TrustedMappingHostAdminPorts = {
     scopeDiscovery: {
@@ -74,9 +108,21 @@ function createHarness(options: { readonly denyConversationAccess?: boolean } = 
       },
       async assertCanAccessProject(principalArg, requestedScope) {
         calls.push({ method: "assertCanAccessProject", args: [principalArg, requestedScope] });
-        if (options.denyConversationAccess) {
-          throw Object.assign(new Error("Conversation scope denied."), { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" });
+        if (options.denyConversationAccess || options.denyRevisionAccess) {
+          throw Object.assign(new Error("Project scope denied."), { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" });
         }
+      }
+    },
+    revisionHistory: {
+      async listRevisions(serverInstanceId, projectId, limit) {
+        calls.push({ method: "listRevisions", args: [serverInstanceId, projectId, limit] });
+        return [mappingRevision];
+      },
+      async getRevision(id) {
+        calls.push({ method: "getRevision", args: [id] });
+        if (id === revisionId) return mappingRevision;
+        if (id === parentRevisionId) return parentRevision;
+        return undefined;
       }
     },
     conversationHistory: {
@@ -236,6 +282,69 @@ test("conversation query limits and session IDs are validated before storage", a
     { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
   );
   assert.equal(harness.calls.length, 0);
+});
+
+test("mapping revision list checks project permission before a bounded exact-scope read", async () => {
+  const harness = createHarness();
+  const result = await harness.service.listMappingRevisions(principal, scope, 25);
+
+  assert.deepEqual(result, [mappingRevision]);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(Object.isFrozen(result[0]?.position), true);
+  assert.deepEqual(harness.calls.slice(0, 2), [
+    { method: "assertCanAccessProject", args: [principal, scope] },
+    { method: "listRevisions", args: [scope.serverInstanceId, scope.projectId, 25] }
+  ]);
+});
+
+test("mapping revision detail returns only same-scope parent revisions", async () => {
+  const harness = createHarness();
+  const result = await harness.service.getMappingRevision(principal, scope, revisionId);
+
+  assert.deepEqual(result, {
+    revision: mappingRevision,
+    parentRevision
+  });
+  assert.deepEqual(harness.calls, [
+    { method: "assertCanAccessProject", args: [principal, scope] },
+    { method: "getRevision", args: [revisionId] },
+    { method: "getRevision", args: [parentRevisionId] }
+  ]);
+});
+
+test("mapping revision reads stop before storage when project permission is denied", async () => {
+  const harness = createHarness({ denyRevisionAccess: true });
+  await assert.rejects(
+    () => harness.service.listMappingRevisions(principal, scope, 10),
+    { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" }
+  );
+  assert.deepEqual(harness.calls.map((call) => call.method), ["assertCanAccessProject"]);
+});
+
+test("mapping revision IDs and limits are validated before permission or storage reads", async () => {
+  const harness = createHarness();
+  await assert.rejects(
+    () => harness.service.listMappingRevisions(principal, scope, 101),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  await assert.rejects(
+    () => harness.service.getMappingRevision(principal, scope, "not-a-uuid"),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  assert.equal(harness.calls.length, 0);
+});
+
+test("a revision owned by another project is indistinguishable from a missing revision", async () => {
+  const harness = createHarness();
+  const history = (harness.service as unknown as { ports: { revisionHistory: { getRevision(id: string): Promise<MappingDraftRevision | undefined> } } }).ports.revisionHistory;
+  const original = history.getRevision.bind(history);
+  history.getRevision = async (id) => id === revisionId
+    ? { ...mappingRevision, projectId: "another-project" }
+    : original(id);
+
+  const result = await harness.service.getMappingRevision(principal, scope, revisionId);
+  assert.equal(result, undefined);
+  assert.deepEqual(harness.calls.slice(0, 2).map((call) => call.method), ["assertCanAccessProject", "getRevision"]);
 });
 
 test("approval queue and decision history can be queried without inventory access", async () => {

@@ -16,6 +16,34 @@ const SERVER = "test-server";
 const PROJECT = "hospital";
 const APPROVAL_ID = "f73c5a20-a64a-46c1-bd80-35ac1f80f42e";
 const OBJECT_ID = "hospital-wall-01";
+const REVISION_ID = "cf8eb4a7-92e4-49c2-a71a-a4c3a6ad1d88";
+const PARENT_REVISION_ID = "8f8f56a1-3d17-4e9f-94b0-2f44e51e402a";
+const REVISION = {
+  serverInstanceId: SERVER,
+  projectId: PROJECT,
+  draftId: "hospital-draft",
+  objectId: OBJECT_ID,
+  modelId: 19377,
+  position: { x: 10, y: 20, z: 5 },
+  rotation: { x: 0, y: 0, z: 90 },
+  interiorId: 0,
+  virtualWorldId: 0,
+  revisionId: REVISION_ID,
+  parentRevisionId: PARENT_REVISION_ID,
+  sourceRequestId: "hospital-source-0002",
+  contentHash: "a".repeat(64),
+  createdBy: "mapping-author",
+  createdAt: "2026-12-21T00:00:00.000Z"
+};
+const PARENT_REVISION = {
+  ...REVISION,
+  revisionId: PARENT_REVISION_ID,
+  parentRevisionId: undefined,
+  position: { x: 9, y: 20, z: 5 },
+  rotation: { x: 0, y: 0, z: 45 },
+  contentHash: "b".repeat(64),
+  createdAt: "2026-12-20T00:00:00.000Z"
+};
 const PRINCIPAL: TrustedRequestPrincipal = { subject: "reviewer-01" };
 const ROOT = "/v1/host-admin/servers/" + SERVER + "/projects/" + PROJECT;
 
@@ -55,6 +83,16 @@ function createHarness(options: {
         sessionId,
         messages: [{ role: "user", content: "Review the entrance." }]
       };
+    },
+    async listMappingRevisions(principal, scope, limit) {
+      calls.push({ method: "revisions", args: [principal, scope, limit] });
+      return [REVISION] as never;
+    },
+    async getMappingRevision(principal, scope, revisionId) {
+      calls.push({ method: "revision", args: [principal, scope, revisionId] });
+      return revisionId === REVISION_ID
+        ? { revision: REVISION, parentRevision: PARENT_REVISION } as never
+        : undefined;
     },
     async getProjectOverview(principal, scope, query) {
       calls.push({ method: "overview", args: [principal, scope, query] });
@@ -257,6 +295,51 @@ test("conversation routes use authenticated actor and exact URL scope with bound
   const denied = createHarness({ authenticated: false });
   await withServer(denied, async (baseUrl) => {
     const response = await fetch(baseUrl + ROOT + "/conversations");
+    assert.equal(response.status, 401);
+    assert.equal(denied.calls.length, 0);
+  });
+});
+
+test("mapping revision routes are authenticated, scoped, read-only, and bounded", async () => {
+  const harness = createHarness();
+  await withServer(harness, async (baseUrl) => {
+    const listed = await fetch(baseUrl + ROOT + "/revisions?limit=25", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).data, [REVISION]);
+    assert.deepEqual(harness.calls[0], {
+      method: "revisions",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, 25]
+    });
+
+    const detail = await fetch(baseUrl + ROOT + "/revisions/" + REVISION_ID, {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(detail.status, 200);
+    assert.deepEqual((await detail.json()).data, {
+      revision: REVISION,
+      parentRevision: PARENT_REVISION
+    });
+    assert.deepEqual(harness.calls[1], {
+      method: "revision",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, REVISION_ID]
+    });
+
+    const excessive = await fetch(baseUrl + ROOT + "/revisions?limit=101");
+    const unknown = await fetch(baseUrl + ROOT + "/revisions?actorId=other");
+    const invalidId = await fetch(baseUrl + ROOT + "/revisions/not-a-uuid");
+    assert.equal(excessive.status, 400);
+    assert.equal(unknown.status, 400);
+    assert.equal(invalidId.status, 404);
+    assert.equal(harness.calls.length, 2);
+    assert.equal(harness.authCalls[0]?.csrfRequired, false);
+    assert.equal(harness.authCalls[1]?.csrfRequired, false);
+  });
+
+  const denied = createHarness({ authenticated: false });
+  await withServer(denied, async (baseUrl) => {
+    const response = await fetch(baseUrl + ROOT + "/revisions");
     assert.equal(response.status, 401);
     assert.equal(denied.calls.length, 0);
   });
