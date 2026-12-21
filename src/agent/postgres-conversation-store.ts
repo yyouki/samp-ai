@@ -11,6 +11,14 @@ const DEFAULT_MAX_BATCH_BYTES = 256 * 1024;
 const DEFAULT_MAX_MESSAGE_CHARS = 20_000;
 const TURN_LOCK_RETRY_MS = 25;
 
+export interface AgentConversationSummary {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly preview: string;
+  readonly messageCount: number;
+  readonly updatedAt: string;
+}
+
 export interface PostgresAgentConversationStoreOptions {
   readonly maxLoadMessages?: number;
   readonly maxStoredMessages?: number;
