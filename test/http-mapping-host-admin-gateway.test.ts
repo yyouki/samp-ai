@@ -51,6 +51,28 @@ const PARENT_REVISION = {
   createdBy: "mapping-author",
   createdAt: "2026-12-20T00:00:00.000Z"
 };
+const SECOND_REVISION = {
+  ...REVISION,
+  objectId: "hospital-door-01",
+  modelId: 19376,
+  position: { x: 13, y: 23, z: 5 },
+  revisionId: "dc8f26af-4e66-4e16-b5a4-11e0e5f2be9d",
+  parentRevisionId: "55b62f9f-8db7-42d4-9f08-a7f3d37db5b4"
+};
+const SCENE_SUMMARY = {
+  draftId: "hospital-draft",
+  objectCount: 2,
+  updatedAt: "2026-12-21T00:02:00.000Z"
+};
+const SCENE_DETAIL = {
+  draftId: "hospital-draft",
+  objectCount: 2,
+  truncated: false,
+  objects: [
+    { revision: REVISION, parentRevision: PARENT_REVISION },
+    { revision: SECOND_REVISION, parentRevision: { ...SECOND_REVISION, parentRevisionId: undefined } }
+  ]
+};
 const PRINCIPAL: TrustedRequestPrincipal = { subject: "reviewer-01" };
 const ROOT = "/v1/host-admin/servers/" + SERVER + "/projects/" + PROJECT;
 
@@ -100,6 +122,14 @@ function createHarness(options: {
       return revisionId === REVISION_ID
         ? { revision: REVISION, parentRevision: PARENT_REVISION } as never
         : undefined;
+    },
+    async listMappingScenes(principal, scope, limit) {
+      calls.push({ method: "scenes", args: [principal, scope, limit] });
+      return [SCENE_SUMMARY];
+    },
+    async getMappingScene(principal, scope, draftId, limit) {
+      calls.push({ method: "scene", args: [principal, scope, draftId, limit] });
+      return draftId === SCENE_SUMMARY.draftId ? SCENE_DETAIL as never : undefined;
     },
     async getProjectOverview(principal, scope, query) {
       calls.push({ method: "overview", args: [principal, scope, query] });
@@ -347,6 +377,48 @@ test("mapping revision routes are authenticated, scoped, read-only, and bounded"
   const denied = createHarness({ authenticated: false });
   await withServer(denied, async (baseUrl) => {
     const response = await fetch(baseUrl + ROOT + "/revisions");
+    assert.equal(response.status, 401);
+    assert.equal(denied.calls.length, 0);
+  });
+});
+
+test("multi-object scene routes are authenticated, read-only, scoped, and bounded", async () => {
+  const harness = createHarness();
+  await withServer(harness, async (baseUrl) => {
+    const listed = await fetch(baseUrl + ROOT + "/scenes?limit=25", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).data, [SCENE_SUMMARY]);
+    assert.deepEqual(harness.calls[0], {
+      method: "scenes",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, 25]
+    });
+
+    const detail = await fetch(baseUrl + ROOT + "/scenes/hospital-draft?limit=150", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(detail.status, 200);
+    assert.deepEqual((await detail.json()).data, SCENE_DETAIL);
+    assert.deepEqual(harness.calls[1], {
+      method: "scene",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, "hospital-draft", 150]
+    });
+
+    const excessive = await fetch(baseUrl + ROOT + "/scenes?limit=101");
+    const excessiveObjects = await fetch(baseUrl + ROOT + "/scenes/hospital-draft?limit=201");
+    const unknown = await fetch(baseUrl + ROOT + "/scenes?actorId=other");
+    assert.equal(excessive.status, 400);
+    assert.equal(excessiveObjects.status, 400);
+    assert.equal(unknown.status, 400);
+    assert.equal(harness.calls.length, 2);
+    assert.equal(harness.authCalls[0]?.csrfRequired, false);
+    assert.equal(harness.authCalls[1]?.csrfRequired, false);
+  });
+
+  const denied = createHarness({ authenticated: false });
+  await withServer(denied, async (baseUrl) => {
+    const response = await fetch(baseUrl + ROOT + "/scenes");
     assert.equal(response.status, 401);
     assert.equal(denied.calls.length, 0);
   });

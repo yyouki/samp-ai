@@ -960,6 +960,42 @@ test("live PostgreSQL mapping revisions are immutable, scoped, and idempotent", 
     );
     assert.equal((await store.listRevisions("other-mapping-server", "hospital")).length, 0);
 
+    const secondObject = await store.createRevision({
+      ...input,
+      sourceRequestId: "live-mapping-scene-object-0001",
+      content: {
+        ...liveMappingDraft,
+        objectId: "hospital-door-01",
+        modelId: 19376,
+        position: { x: 111, y: 204, z: 5 }
+      }
+    });
+    const sceneSummaries = await store.listDraftSummaries(identity.serverInstanceId, "hospital", 20);
+    assert.deepEqual(sceneSummaries, [{
+      draftId: liveMappingDraft.draftId,
+      objectCount: 2,
+      updatedAt: secondObject.createdAt
+    }]);
+    const sceneRevisions = await store.listLatestRevisions(
+      identity.serverInstanceId,
+      "hospital",
+      liveMappingDraft.draftId,
+      20
+    );
+    assert.equal(sceneRevisions.length, 2);
+    assert.deepEqual(
+      sceneRevisions.map((item) => item.objectId).sort(),
+      ["hospital-door-01", liveMappingDraft.objectId].sort()
+    );
+    assert.equal(
+      sceneRevisions.find((item) => item.objectId === liveMappingDraft.objectId)?.revisionId,
+      child.revisionId
+    );
+    assert.equal(
+      sceneRevisions.find((item) => item.objectId === "hospital-door-01")?.revisionId,
+      secondObject.revisionId
+    );
+
     const stored = await context.pool.query(
       "SELECT content_hash, content_data, parent_revision_id FROM samp_ai_mapping_draft_revisions " +
       "WHERE revision_id = $1::uuid",
