@@ -241,7 +241,6 @@ function createTestInventory() {
       current = {
         ...current,
         status: "restore_pending",
-        runtimeObjectId: undefined,
         updatedBy: input.actorId,
         updatedAt: new Date().toISOString(),
         lastOperationId: input.operationId
