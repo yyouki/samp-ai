@@ -51,7 +51,7 @@ export interface HostAdminConversationHistory {
     projectId: string,
     limit: number
   ): Promise<readonly AgentConversationSummary[]>;
-  load(conversationKey: string): Promise<readonly AgentMessage[]>;
+  load(conversationKey: string, limit: number): Promise<readonly AgentMessage[]>;
 }
 
 const OBJECT_STATUSES = new Set<MappingServerObjectStatus>([
@@ -204,7 +204,7 @@ export class TrustedMappingHostAdminService {
     limit = 50
   ): Promise<readonly AgentConversationSummary[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      fail("Conversation list limit must be between 1 and 100.", "HOST_ADMIN_CONVERSATION_QUERY_INVALID");
+      fail("Conversation list limit must be between 1 and 100.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
     }
     const history = await this.assertConversationAccess(principal, scope);
     const conversations = await history.listConversations(
@@ -234,10 +234,10 @@ export class TrustedMappingHostAdminService {
         return code < 32 || code === 127;
       })
     ) {
-      fail("Conversation session ID is invalid.", "HOST_ADMIN_CONVERSATION_QUERY_INVALID");
+      fail("Conversation session ID is invalid.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
     }
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      fail("Conversation message limit must be between 1 and 100.", "HOST_ADMIN_CONVERSATION_QUERY_INVALID");
+      fail("Conversation message limit must be between 1 and 100.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
     }
     const history = await this.assertConversationAccess(principal, scope);
     // The actor component is always taken from the authenticated principal, never the URL/body.
@@ -247,7 +247,7 @@ export class TrustedMappingHostAdminService {
       scope.projectId,
       sessionId
     ]);
-    const messages = await history.load(conversationKey);
+    const messages = await history.load(conversationKey, limit);
     if (messages.length === 0) {
       fail("Conversation was not found in this actor and project scope.", "CONVERSATION_NOT_FOUND");
     }

@@ -330,7 +330,13 @@ export class PostgresAgentConversationStore implements ConversationStore {
     };
   }
 
-  async load(conversationKey: string): Promise<readonly AgentMessage[]> {
+  async load(
+    conversationKey: string,
+    limit = this.maxLoadMessages
+  ): Promise<readonly AgentMessage[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > this.maxLoadMessages) {
+      fail("Conversation load limit is outside the configured maximum.", "CONVERSATION_QUERY_INVALID");
+    }
     const scope = parseConversationKey(conversationKey);
     const rows = await withClient(this.pool, async (client) => {
       const result = await client.query(
@@ -339,7 +345,7 @@ export class PostgresAgentConversationStore implements ConversationStore {
         "WHERE c.server_instance_id = $1 AND c.actor_id = $2 " +
         "AND c.project_id IS NOT DISTINCT FROM $3::text AND c.session_id = $4 " +
         "ORDER BY m.sequence_number DESC LIMIT $5",
-        [scope.serverInstanceId, scope.actorId, scope.projectId ?? null, scope.sessionId, this.maxLoadMessages]
+        [scope.serverInstanceId, scope.actorId, scope.projectId ?? null, scope.sessionId, limit]
       );
       return result.rows;
     });
