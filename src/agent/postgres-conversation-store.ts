@@ -338,6 +338,85 @@ export class PostgresAgentConversationStore implements ConversationStore {
     };
   }
 
+  /**
+   * Lists one actor's conversations within an exact server/project scope.
+   * The caller must authorize the actor before invoking this read.
+   */
+  async listConversations(
+    serverInstanceId: string,
+    actorId: string,
+    projectId: string,
+    limit = 50
+  ): Promise<readonly AgentConversationSummary[]> {
+    if (!IDENTIFIER.test(serverInstanceId) || !IDENTIFIER.test(projectId)) {
+      fail("Server and project identifiers must use the supported identifier format.", "CONVERSATION_INPUT_INVALID");
+    }
+    assertText(actorId, "actorId", 256);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      fail("Conversation list limit must be between 1 and 100.", "CONVERSATION_QUERY_INVALID");
+    }
+
+    const result = await withClient(this.pool, (client) => client.query(
+      "SELECT c.session_id, c.updated_at, " +
+        "COUNT(m.sequence_number)::integer AS message_count, " +
+        "COALESCE((SELECT LEFT(first_user.message->>'content', 240) " +
+          "FROM samp_ai_conversation_messages first_user " +
+          "WHERE first_user.conversation_id = c.conversation_id " +
+            "AND first_user.message->>'role' = 'user' " +
+          "ORDER BY first_user.sequence_number ASC LIMIT 1), '') AS title, " +
+        "COALESCE((SELECT LEFT(last_message.message->>'content', 240) " +
+          "FROM samp_ai_conversation_messages last_message " +
+          "WHERE last_message.conversation_id = c.conversation_id " +
+          "ORDER BY last_message.sequence_number DESC LIMIT 1), '') AS preview " +
+      "FROM samp_ai_conversations c " +
+      "LEFT JOIN samp_ai_conversation_messages m ON m.conversation_id = c.conversation_id " +
+      "WHERE c.server_instance_id = $1 AND c.actor_id = $2 AND c.project_id = $3 " +
+      "GROUP BY c.conversation_id " +
+      "ORDER BY c.updated_at DESC, c.conversation_id DESC LIMIT $4",
+      [serverInstanceId, actorId, projectId, limit]
+    ));
+
+    return Object.freeze(result.rows.map((row) => {
+      const value = row as Record<string, unknown>;
+      const sessionId = value.session_id;
+      const title = value.title;
+      const preview = value.preview;
+      const messageCount = typeof value.message_count === "number"
+        ? value.message_count
+        : Number(value.message_count);
+      const updatedAt = value.updated_at instanceof Date
+        ? value.updated_at
+        : new Date(String(value.updated_at));
+
+      if (
+        typeof sessionId !== "string" ||
+        sessionId.length === 0 ||
+        sessionId.length > 128 ||
+        Array.from(sessionId).some((character) => {
+          const code = character.charCodeAt(0);
+          return code < 32 || code === 127;
+        }) ||
+        typeof title !== "string" ||
+        title.length > 240 ||
+        typeof preview !== "string" ||
+        preview.length > 240 ||
+        !Number.isSafeInteger(messageCount) ||
+        messageCount < 0 ||
+        !Number.isFinite(updatedAt.getTime())
+      ) {
+        fail("PostgreSQL returned malformed conversation metadata.", "CONVERSATION_ROW_INVALID");
+      }
+
+      return Object.freeze({
+        sessionId,
+        title: title || "Untitled conversation",
+        preview,
+        messageCount,
+        updatedAt: updatedAt.toISOString()
+      });
+    }));
+  }
+
   async load(
     conversationKey: string,
     limit = this.maxLoadMessages
