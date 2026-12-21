@@ -43,6 +43,7 @@ const DEFAULT_MAX_BODY_BYTES = 16 * 1024;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_CONFIGURED_BODY_BYTES = 1024 * 1024;
 const OIDC_START_PATH = "/auth/oidc/start";
+const OIDC_LOGOUT_PATH = "/auth/logout";
 
 export type MappingHostAdminHttpService = Pick<
   TrustedMappingHostAdminService,
@@ -82,6 +83,8 @@ export interface HostAdminAuthenticator {
 export interface HostAdminOidcLoginPort {
   readonly callbackUri: string;
   readonly transactionCookieName: string;
+  readonly sessionCookieName: string;
+  readonly csrfCookieName: string;
   startLogin(): Promise<{
     readonly authorizationUrl: string;
     readonly transactionCookie: string;
@@ -93,6 +96,10 @@ export interface HostAdminOidcLoginPort {
     readonly redirectPath: string;
     readonly setCookieHeaders: readonly string[];
   }>;
+  logout(
+    sessionToken: string,
+    actorSubject: string
+  ): Promise<{ readonly setCookieHeaders: readonly string[] }>;
 }
 
 export interface HttpMappingHostAdminGatewayOptions {
@@ -311,6 +318,37 @@ function assertCompletedSetCookies(
   return [...headers];
 }
 
+function assertLogoutSetCookies(
+  headers: readonly string[],
+  sessionCookieName: string,
+  csrfCookieName: string
+): string[] {
+  if (!Array.isArray(headers) || headers.length !== 2) {
+    throw new Error("Host-admin logout cookie result is invalid.");
+  }
+  const cookies = headers.map(inspectHostCookie);
+  if (new Set(cookies.map((cookie) => cookie.name)).size !== 2) {
+    throw new Error("Host-admin logout cookie names must be unique.");
+  }
+  const sessionCookie = cookies.find((cookie) => cookie.name === sessionCookieName);
+  const csrfCookie = cookies.find((cookie) => cookie.name === csrfCookieName);
+  if (
+    !sessionCookie ||
+    !csrfCookie ||
+    sessionCookie.value !== "" ||
+    csrfCookie.value !== "" ||
+    !sessionCookie.attributes.has("httponly") ||
+    csrfCookie.attributes.has("httponly") ||
+    !sessionCookie.attributes.has("samesite=strict") ||
+    !csrfCookie.attributes.has("samesite=strict") ||
+    !sessionCookie.attributes.has("max-age=0") ||
+    !csrfCookie.attributes.has("max-age=0")
+  ) {
+    throw new Error("Host-admin logout cookies are invalid.");
+  }
+  return [...headers];
+}
+
 function safeAuthorizationUrl(value: string): string {
   let url: URL;
   try {
@@ -491,9 +529,19 @@ export class HttpMappingHostAdminGateway {
         callbackUri.hash.length > 0 ||
         callbackUri.pathname === "/" ||
         callbackUri.pathname === OIDC_START_PATH ||
+        callbackUri.pathname === OIDC_LOGOUT_PATH ||
         callbackUri.pathname === "/health" ||
         callbackUri.pathname.startsWith("/v1/host-admin/") ||
-        !/^__Host-[A-Za-z0-9_-]{1,100}$/.test(this.oidcLogin.transactionCookieName)
+        new Set([
+          this.oidcLogin.transactionCookieName,
+          this.oidcLogin.sessionCookieName,
+          this.oidcLogin.csrfCookieName
+        ]).size !== 3 ||
+        [
+          this.oidcLogin.transactionCookieName,
+          this.oidcLogin.sessionCookieName,
+          this.oidcLogin.csrfCookieName
+        ].some((name) => !/^__Host-[A-Za-z0-9_-]{1,100}$/.test(name))
       ) {
         throw new Error("OIDC callback route or transaction cookie configuration is invalid.");
       }
@@ -576,7 +624,11 @@ export class HttpMappingHostAdminGateway {
     if (
       this.oidcLogin &&
       this.oidcCallbackUri &&
-      (url.pathname === OIDC_START_PATH || url.pathname === this.oidcCallbackUri.pathname)
+      (
+        url.pathname === OIDC_START_PATH ||
+        url.pathname === OIDC_LOGOUT_PATH ||
+        url.pathname === this.oidcCallbackUri.pathname
+      )
     ) {
       await this.handleOidcRequest(request, response, url);
       return;
@@ -799,6 +851,11 @@ export class HttpMappingHostAdminGateway {
     const callbackUri = this.oidcCallbackUri;
     if (!login || !callbackUri) return;
 
+    if (requestUrl.pathname === OIDC_LOGOUT_PATH) {
+      await this.handleOidcLogout(request, response, requestUrl, login);
+      return;
+    }
+
     if (request.method !== "GET") {
       this.sendJson(response, 405, {
         error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." }
@@ -868,6 +925,94 @@ export class HttpMappingHostAdminGateway {
         [clearedOidcTransactionCookie(login.transactionCookieName)]
       );
     }
+  }
+
+  private async handleOidcLogout(
+    request: IncomingMessage,
+    response: ServerResponse,
+    requestUrl: URL,
+    login: HostAdminOidcLoginPort
+  ): Promise<void> {
+    if (request.method !== "POST") {
+      this.sendJson(response, 405, {
+        error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." }
+      });
+      return;
+    }
+
+    try {
+      assertAllowedQuery(requestUrl, []);
+
+      // Require the host session, exact Origin, and CSRF double-submit before logout.
+      let principal: TrustedRequestPrincipal | undefined;
+      try {
+        principal = await this.authenticator.authenticate(request, {
+          method: "POST",
+          path: OIDC_LOGOUT_PATH,
+          csrfRequired: true
+        });
+      } catch {
+        principal = undefined;
+      }
+      if (!isSafePrincipal(principal)) {
+        this.sendJson(response, 401, {
+          error: {
+            code: "AUTHENTICATION_REQUIRED",
+            message: "An authenticated host user is required to sign out."
+          }
+        });
+        return;
+      }
+
+      const contentLength = request.headers["content-length"];
+      if (
+        (contentLength !== undefined && contentLength !== "0") ||
+        request.headers["transfer-encoding"] !== undefined
+      ) {
+        throw new HttpRequestError("Logout does not accept a request body.", 400);
+      }
+
+      const sessionToken = readSingleCookieValue(
+        request.headers.cookie,
+        login.sessionCookieName
+      );
+      const result = await login.logout(sessionToken, principal.subject);
+      const setCookies = assertLogoutSetCookies(
+        result.setCookieHeaders,
+        login.sessionCookieName,
+        login.csrfCookieName
+      );
+      this.sendNoContent(response, 204, setCookies);
+    } catch (error) {
+      if (error instanceof HttpRequestError) {
+        this.sendError(response, error);
+      } else {
+        this.sendJson(response, 503, {
+          error: {
+            code: "LOGOUT_UNAVAILABLE",
+            message: "Sign-out could not be completed. Please retry."
+          }
+        });
+      }
+    }
+  }
+
+  private sendNoContent(
+    response: ServerResponse,
+    statusCode: number,
+    setCookieHeaders: readonly string[]
+  ): void {
+    if (response.headersSent || response.destroyed) return;
+    response.writeHead(statusCode, {
+      "Set-Cookie": [...setCookieHeaders],
+      "Content-Length": "0",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+    });
+    response.end();
   }
 
   private sendRedirect(

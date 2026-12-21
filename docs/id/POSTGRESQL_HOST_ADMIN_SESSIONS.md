@@ -39,7 +39,7 @@ Pasang cookie yang dihasilkan pada response HTTPS host. Helper menetapkan `__Hos
 - TTL absolut default delapan jam dan dibatasi 5 menit–24 jam.
 - Idle timeout default 30 menit dan dibatasi 1 menit–24 jam. Setiap autentikasi sukses memperbarui `last_seen_at` memakai database clock.
 - `rotateSession` mengunci dan mencabut session lama, lalu membuat penggantinya serta kedua audit event dalam satu transaksi PostgreSQL.
-- `revokeSession` mencabut satu session. `revokeAllSessionsForSubject` mencabut seluruh session aktif untuk satu identitas, misalnya setelah akun dinonaktifkan atau terjadi insiden keamanan.
+- `revokeSession` mencabut satu session berdasarkan UUID internal. `revokeSessionByToken` melakukan hash pada token browser opaque, mencocokkan subject pemilik dan status aktif, lalu mencabutnya tanpa mengekspos session ID kepada browser. `revokeAllSessionsForSubject` mencabut seluruh session aktif untuk satu identitas, misalnya setelah akun dinonaktifkan atau terjadi insiden keamanan.
 - Event issue, rotasi, dan revocation tersimpan dalam transaksi yang sama dengan perubahan session.
 
 Migration `0015_host_admin_sessions.sql` membuat tabel session dan append-only audit event. Jalankan migrasi berurutan setelah `0014_mapping_server_object_recreation_approvals.sql`.
@@ -61,4 +61,4 @@ Gunakan origin HTTPS yang tepat di produksi. Origin HTTP hanya diterima untuk lo
 
 Host tetap bertanggung jawab mengautentikasi pengguna dan memetakan subject identity provider ke actor aplikasi. Panggil `issueSession` hanya setelah login/MFA/pemeriksaan identity provider berhasil. Cabut session saat identity provider melaporkan akun dinonaktifkan, logout-all, atau insiden keamanan. Subject harus stabil, unik dalam namespace identity provider, dan tidak pernah disalin dari JSON request.
 
-Modul ini belum menyediakan OIDC login/callback route, MFA, provisioning akun, penyimpanan password, jadwal cleanup session, rate limiting, atau browser UI. Atur retensi dan backup yang sesuai untuk tabel audit session. Ini adalah session store dan authenticator, bukan platform identitas produksi yang lengkap.
+Modul session store ini sendiri tidak menyediakan HTTP login/logout route, MFA, provisioning akun, penyimpanan password, jadwal cleanup session, rate limiting, atau browser UI. Host-admin gateway dapat memasang route OIDC dan logout lokal opsional; logout SSO pada identity provider tetap menjadi tanggung jawab host. Atur retensi dan backup yang sesuai untuk tabel audit session. Ini adalah session store dan authenticator, bukan platform identitas produksi yang lengkap.

@@ -397,18 +397,26 @@ test("unsupported routes and methods return 404 and 405", async () => {
 const OIDC_TRANSACTION_NAME = "__Host-samp-ai-oidc-transaction";
 const OIDC_TRANSACTION_VALUE = "v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.A";
 const OIDC_CALLBACK_URI = "https://admin.example.com/auth/oidc/callback";
+const OIDC_SESSION_COOKIE_NAME = "__Host-samp-ai-session";
+const OIDC_CSRF_COOKIE_NAME = "__Host-samp-ai-csrf";
+const OIDC_SESSION_TOKEN = "S".repeat(43);
+const OIDC_CSRF_TOKEN = "C".repeat(43);
 const OIDC_SESSION_COOKIES = [
-  "__Host-samp-ai-session=session-token; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800",
-  "__Host-samp-ai-csrf=csrf-token; Path=/; Secure; SameSite=Strict; Max-Age=28800",
+  OIDC_SESSION_COOKIE_NAME + "=session-token; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800",
+  OIDC_CSRF_COOKIE_NAME + "=csrf-token; Path=/; Secure; SameSite=Strict; Max-Age=28800",
   OIDC_TRANSACTION_NAME + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
 ] as const;
 
-function createOidcLoginPort(calls: Array<{ readonly callbackUrl: URL; readonly cookie: string }>, options: {
-  readonly failCompletion?: boolean;
-} = {}): HostAdminOidcLoginPort {
+function createOidcLoginPort(
+  calls: Array<{ readonly callbackUrl: URL; readonly cookie: string }>,
+  options: { readonly failCompletion?: boolean; readonly failLogout?: boolean } = {},
+  logoutCalls: Array<{ readonly sessionToken: string; readonly actorSubject: string }> = []
+): HostAdminOidcLoginPort {
   return {
     callbackUri: OIDC_CALLBACK_URI,
     transactionCookieName: OIDC_TRANSACTION_NAME,
+    sessionCookieName: OIDC_SESSION_COOKIE_NAME,
+    csrfCookieName: OIDC_CSRF_COOKIE_NAME,
     async startLogin() {
       return {
         authorizationUrl: "https://identity.example.com/authorize?client_id=samp-ai&response_type=code",
@@ -420,6 +428,16 @@ function createOidcLoginPort(calls: Array<{ readonly callbackUrl: URL; readonly 
       calls.push({ callbackUrl, cookie });
       if (options.failCompletion) throw new Error("Sensitive OIDC validation failure.");
       return { redirectPath: "/mapping/review", setCookieHeaders: OIDC_SESSION_COOKIES };
+    },
+    async logout(sessionToken, actorSubject) {
+      logoutCalls.push({ sessionToken, actorSubject });
+      if (options.failLogout) throw new Error("Database revocation failure.");
+      return {
+        setCookieHeaders: [
+          OIDC_SESSION_COOKIE_NAME + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+          OIDC_CSRF_COOKIE_NAME + "=; Path=/; Secure; SameSite=Strict; Max-Age=0"
+        ]
+      };
     }
   };
 }
@@ -536,5 +554,123 @@ test("OIDC login routes reject unsupported methods and start query parameters", 
     assert.equal(method.status, 405);
     assert.equal(query.status, 400);
     assert.equal(oidcCalls.length, 0);
+  });
+});
+
+
+test("OIDC logout requires an authenticated CSRF-protected POST and clears both auth cookies", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const logoutCalls: Array<{ readonly sessionToken: string; readonly actorSubject: string }> = [];
+  const harness = createHarness({
+    oidcLogin: createOidcLoginPort(oidcCalls, {}, logoutCalls)
+  });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/logout", {
+      method: "POST",
+      headers: {
+        cookie: OIDC_SESSION_COOKIE_NAME + "=" + OIDC_SESSION_TOKEN +
+          "; " + OIDC_CSRF_COOKIE_NAME + "=" + OIDC_CSRF_TOKEN,
+        origin: "https://admin.example.com",
+        "sec-fetch-site": "same-origin",
+        "x-samp-ai-csrf": OIDC_CSRF_TOKEN
+      }
+    });
+
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), "");
+    assert.equal(response.headers.getSetCookie().length, 2);
+    assert.match(response.headers.getSetCookie()[0] ?? "", /HttpOnly/);
+    assert.match(response.headers.getSetCookie()[0] ?? "", /Max-Age=0/);
+    assert.doesNotMatch(response.headers.getSetCookie()[1] ?? "", /HttpOnly/);
+    assert.match(response.headers.getSetCookie()[1] ?? "", /Max-Age=0/);
+    assert.deepEqual(logoutCalls, [{
+      sessionToken: OIDC_SESSION_TOKEN,
+      actorSubject: PRINCIPAL.subject
+    }]);
+    assert.equal(harness.authCalls.length, 1);
+    assert.equal(harness.authCalls[0]?.method, "POST");
+    assert.equal(harness.authCalls[0]?.path, "/auth/logout");
+    assert.equal(harness.authCalls[0]?.csrfRequired, true);
+  });
+});
+
+test("OIDC logout rejects unauthenticated requests and duplicate session cookies", async () => {
+  const firstCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const firstLogoutCalls: Array<{ readonly sessionToken: string; readonly actorSubject: string }> = [];
+  const unauthenticated = createHarness({
+    authenticated: false,
+    oidcLogin: createOidcLoginPort(firstCalls, {}, firstLogoutCalls)
+  });
+  await withServer(unauthenticated, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/logout", {
+      method: "POST",
+      headers: {
+        cookie: OIDC_SESSION_COOKIE_NAME + "=" + OIDC_SESSION_TOKEN,
+        origin: "https://admin.example.com",
+        "x-samp-ai-csrf": OIDC_CSRF_TOKEN
+      }
+    });
+    assert.equal(response.status, 401);
+    assert.equal(firstLogoutCalls.length, 0);
+    assert.equal(unauthenticated.authCalls[0]?.csrfRequired, true);
+  });
+
+  const duplicateCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const duplicateLogoutCalls: Array<{ readonly sessionToken: string; readonly actorSubject: string }> = [];
+  const duplicate = createHarness({
+    oidcLogin: createOidcLoginPort(duplicateCalls, {}, duplicateLogoutCalls)
+  });
+  await withServer(duplicate, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/logout", {
+      method: "POST",
+      headers: {
+        cookie: OIDC_SESSION_COOKIE_NAME + "=" + OIDC_SESSION_TOKEN +
+          "; " + OIDC_SESSION_COOKIE_NAME + "=" + OIDC_SESSION_TOKEN,
+        origin: "https://admin.example.com",
+        "x-samp-ai-csrf": OIDC_CSRF_TOKEN
+      }
+    });
+    assert.equal(response.status, 400);
+    assert.equal(duplicateLogoutCalls.length, 0);
+  });
+});
+
+test("OIDC logout keeps the session cookie when durable revocation fails", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const logoutCalls: Array<{ readonly sessionToken: string; readonly actorSubject: string }> = [];
+  const harness = createHarness({
+    oidcLogin: createOidcLoginPort(oidcCalls, { failLogout: true }, logoutCalls)
+  });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/logout", {
+      method: "POST",
+      headers: {
+        cookie: OIDC_SESSION_COOKIE_NAME + "=" + OIDC_SESSION_TOKEN,
+        origin: "https://admin.example.com",
+        "x-samp-ai-csrf": OIDC_CSRF_TOKEN
+      }
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.equal(logoutCalls.length, 1);
+  });
+});
+
+test("OIDC logout rejects unsupported methods and request bodies", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const logoutCalls: Array<{ readonly sessionToken: string; readonly actorSubject: string }> = [];
+  const harness = createHarness({
+    oidcLogin: createOidcLoginPort(oidcCalls, {}, logoutCalls)
+  });
+  await withServer(harness, async (baseUrl) => {
+    const get = await fetch(baseUrl + "/auth/logout");
+    const body = await fetch(baseUrl + "/auth/logout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}"
+    });
+    assert.equal(get.status, 405);
+    assert.equal(body.status, 400); // Authenticated empty-body policy rejects the JSON payload.
+    assert.equal(logoutCalls.length, 0);
   });
 });

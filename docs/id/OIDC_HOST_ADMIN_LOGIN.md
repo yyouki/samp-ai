@@ -78,9 +78,9 @@ const gateway = new HttpMappingHostAdminGateway(
 await gateway.listen(8788);
 ~~~
 
-Ini memasang `GET /auth/oidc/start` dan path callback dari `redirectUri` persis milik service. Gateway memasang transaction cookie saat redirect awal, memvalidasi callback terhadap origin/path yang dikonfigurasi (bukan header `Host` request), menerapkan setiap cookie session/CSRF/penghapusan transaction secara terpisah, lalu redirect ke `postLoginPath` same-origin yang dikonfigurasi. Parameter callback berulang dan transaction cookie duplikat ditolak. Jangan tambahkan query parameter `returnTo` yang dikendalikan pengguna.
+Ini memasang `GET /auth/oidc/start`, path callback dari `redirectUri` persis milik service, dan `POST /auth/logout`. Gateway memasang transaction cookie saat redirect awal, memvalidasi callback terhadap origin/path yang dikonfigurasi (bukan header `Host` request), menerapkan setiap cookie session/CSRF/penghapusan transaction secara terpisah, lalu redirect ke `postLoginPath` same-origin yang dikonfigurasi. Parameter callback berulang dan transaction cookie duplikat ditolak. Jangan tambahkan query parameter `returnTo` yang dikendalikan pengguna.
 
-Session authenticator tetap bertanggung jawab memvalidasi session yang diterbitkan pada request API mapping berikutnya dan menegakkan Origin/CSRF untuk mutasi.
+Session authenticator tetap bertanggung jawab memvalidasi session yang diterbitkan pada request API mapping berikutnya dan menegakkan Origin/CSRF untuk mutasi. Logout lokal memerlukan cookie session yang sama, Origin yang diizinkan, dan CSRF header; store mencabut session berdasarkan SHA-256 token digest serta menulis audit revocation secara atomik sebelum kedua cookie browser dihapus. Ini mengakhiri browser session samp-ai, bukan SSO pengguna yang terpisah pada identity provider.
 
 ## Otorisasi identitas
 
@@ -99,4 +99,4 @@ Policy wajib disediakan. Jika akun ditolak, host-admin session tidak diterbitkan
 
 ## Batasan
 
-Host-admin gateway yang ada dapat memasang route awal login/callback ketika opsi `oidcLogin` diberikan. Service dan route adapter ini tetap belum mengimplementasikan dashboard reviewer, provisioning akun, sinkronisasi group, kebijakan MFA provider, pengelolaan user khusus provider, redirect logout ke provider, atau rate limit. Host menyediakan identity policy, konfigurasi aman, session authenticator, dan integrasi siklus hidup akun. Gunakan MFA serta conditional-access milik identity provider.
+Host-admin gateway yang ada dapat memasang route awal login, callback, dan logout session lokal ketika opsi `oidcLogin` diberikan. Komponen ini belum mengimplementasikan dashboard reviewer, provisioning akun, sinkronisasi group, kebijakan MFA provider, pengelolaan user khusus provider, logout/akhiri sesi SSO pada identity provider, atau rate limit. Host menyediakan identity policy, konfigurasi aman, session authenticator, dan integrasi siklus hidup akun. Gunakan MFA serta conditional-access milik identity provider.

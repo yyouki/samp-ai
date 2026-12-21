@@ -78,9 +78,9 @@ const gateway = new HttpMappingHostAdminGateway(
 await gateway.listen(8788);
 ~~~
 
-This mounts `GET /auth/oidc/start` and the callback path from the service's exact `redirectUri`. The gateway sets the transaction cookie on the start redirect, validates the callback against the configured callback origin/path (not the request's `Host` header), applies each session/CSRF/transaction-clearing cookie separately, and redirects to the configured same-origin `postLoginPath`. It rejects repeated callback parameters and duplicate transaction cookies. Do not add a user-controlled `returnTo` query parameter.
+This mounts `GET /auth/oidc/start`, the callback path from the service's exact `redirectUri`, and `POST /auth/logout`. The gateway sets the transaction cookie on the start redirect, validates the callback against the configured callback origin/path (not the request's `Host` header), applies each session/CSRF/transaction-clearing cookie separately, and redirects to the configured same-origin `postLoginPath`. It rejects repeated callback parameters and duplicate transaction cookies. Do not add a user-controlled `returnTo` query parameter.
 
-The session authenticator remains responsible for validating the issued session on subsequent mapping API requests and enforcing Origin/CSRF checks for mutations.
+The session authenticator remains responsible for validating the issued session on subsequent mapping API requests and enforcing Origin/CSRF checks for mutations. Local logout requires that same session cookie, an allowed Origin, and the CSRF header; the store revokes by SHA-256 token digest and writes the revocation audit event atomically before both browser cookies are cleared. This ends the samp-ai browser session, not the user's separate identity-provider SSO session.
 
 ## Identity authorization
 
@@ -99,4 +99,4 @@ The policy is mandatory. If it denies an account, no host-admin session is issue
 
 ## Limits
 
-The existing `HttpMappingHostAdminGateway` can mount the login start/callback routes when `oidcLogin` is supplied. This service and route adapter still do not implement a reviewer dashboard, account provisioning, group synchronization, provider-side MFA policy, provider-specific user management, logout redirect to the provider, or rate limiting. The host supplies the identity policy, secure configuration, session authenticator, and account lifecycle integration. Use the identity provider's own MFA and conditional-access controls.
+The existing `HttpMappingHostAdminGateway` can mount login start, callback, and local session logout routes when `oidcLogin` is supplied. It does not implement a reviewer dashboard, account provisioning, group synchronization, provider-side MFA policy, provider-specific user management, identity-provider SSO logout/end-session, or rate limiting. The host supplies the identity policy, secure configuration, session authenticator, and account lifecycle integration. Use the identity provider's own MFA and conditional-access controls.
