@@ -307,7 +307,7 @@ export class OidcHostAdminLoginService {
   private readonly sessionTtlMs: number;
   private readonly transactionCookieNameValue: string;
   private readonly sessionCookieNameValue: string;
-  private readonly csrfCookieName: string;
+  private readonly csrfCookieNameValue: string;
 
   constructor(
     private readonly client: HostAdminOidcClient,
@@ -347,7 +347,7 @@ export class OidcHostAdminLoginService {
       options.sessionCookieName ?? DEFAULT_SESSION_COOKIE,
       "__Host-"
     );
-    this.csrfCookieName = validateCookieName(
+    this.csrfCookieNameValue = validateCookieName(
       options.csrfCookieName ?? DEFAULT_CSRF_COOKIE,
       "__Host-"
     );
@@ -370,7 +370,7 @@ export class OidcHostAdminLoginService {
 
   /** Cookie name used for the browser-readable CSRF token. */
   get csrfCookieName(): string {
-    return this.csrfCookieName;
+    return this.csrfCookieNameValue;
   }
 
   /** Discovers a configured OIDC issuer once during host startup. */
@@ -515,7 +515,7 @@ export class OidcHostAdminLoginService {
           maxAgeSeconds,
           this.sessionCookieNameValue
         ),
-        buildHostAdminCsrfCookie(session.csrfToken, maxAgeSeconds, this.csrfCookieName),
+        buildHostAdminCsrfCookie(session.csrfToken, maxAgeSeconds, this.csrfCookieNameValue),
         buildClearedOidcTransactionCookie(this.transactionCookieNameValue)
       ])
     });
@@ -537,7 +537,7 @@ export class OidcHostAdminLoginService {
     return Object.freeze({
       setCookieHeaders: Object.freeze([
         buildClearedHostAdminSessionCookie(this.sessionCookieNameValue),
-        buildClearedHostAdminCsrfCookie(this.csrfCookieName)
+        buildClearedHostAdminCsrfCookie(this.csrfCookieNameValue)
       ])
     });
   }
