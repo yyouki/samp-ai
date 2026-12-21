@@ -31,6 +31,7 @@ function createPawnActionHarness() {
       capabilities: [
         "context.player_state",
         "mapping.create_object",
+        "mapping.adopt_object",
         "mapping.destroy_object",
         "mapping.restore_object",
         "mapping.preview_player_object",
@@ -62,7 +63,7 @@ test("Pawn adapter registers only its implemented read and mapping actions", () 
 
   assert.deepEqual(
     actions.list().map((entry) => entry.id),
-    ["context.get_player_state", "mapping.create_object", "mapping.destroy_object", "mapping.restore_object", "mapping.preview_player_object", "mapping.clear_player_preview", "mapping.begin_player_preview_edit", "mapping.get_player_preview_edit_result"]
+    ["context.get_player_state", "mapping.create_object", "mapping.adopt_object", "mapping.destroy_object", "mapping.restore_object", "mapping.preview_player_object", "mapping.clear_player_preview", "mapping.begin_player_preview_edit", "mapping.get_player_preview_edit_result"]
   );
 
   assert.equal(actions.get("context.get_player_state").effect, "read");
@@ -276,6 +277,68 @@ test("Pawn preview editor starts asynchronously and exposes final or cancelled t
       status: "applied"
     }, "invalid preview edit status"),
     /Invalid invalid preview edit status/
+  );
+});
+
+
+test("Pawn object adoption validates the durable global snapshot contract and is safe to replay", () => {
+  const { actions, schemas, queue } = createPawnActionHarness();
+  const adopt = actions.get("mapping.adopt_object");
+
+  assert.equal(adopt.effect, "mutate");
+  assert.equal(adopt.risk, "high");
+  assert.equal(adopt.idempotent, true);
+  assert.equal(adopt.compensation, "manual");
+  assert.deepEqual(adopt.requiredCapabilities, ["mapping.adopt_object"]);
+
+  const payload = {
+    operation_id: "hospital-wall-adopt-0001",
+    object_id: "hospital-wall-01",
+    project_id: "hospital",
+    runtime_object_id: 17,
+    model_id: 19377,
+    position: { x: 100, y: 200, z: 5 },
+    rotation: { x: 0, y: 0, z: 90 },
+    interior_id: 0,
+    virtual_world_id: 0
+  };
+  schemas.assert(adopt.payloadSchema, payload, "Pawn adoption payload");
+  assert.throws(
+    () => schemas.assert(adopt.payloadSchema, {
+      ...payload,
+      virtual_world_id: 2
+    }, "unsupported adoption scope"),
+    /Invalid unsupported adoption scope/
+  );
+
+  const result = {
+    object_id: payload.object_id,
+    project_id: payload.project_id,
+    runtime_object_id: payload.runtime_object_id,
+    model_id: payload.model_id,
+    position: payload.position,
+    rotation: payload.rotation,
+    scope: "global",
+    requested_interior_id: 0,
+    requested_virtual_world_id: 0,
+    adopted: true
+  };
+  schemas.assert(adopt.resultSchema, result, "Pawn adoption result");
+
+  const task = queue.enqueue({
+    serverInstanceId: "pawn-server",
+    adapterId: "sampai-pawn",
+    actionId: adopt.id,
+    idempotencyKey: "pawn-adopt-object-0001",
+    payload
+  });
+  assert.equal(task.state, "queued");
+  assert.throws(
+    () => schemas.assert(adopt.payloadSchema, {
+      ...payload,
+      runtime_object_id: -1
+    }, "negative adoption runtime ID"),
+    /Invalid negative adoption runtime ID/
   );
 });
 
