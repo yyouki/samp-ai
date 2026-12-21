@@ -17,6 +17,7 @@ Route awal login dan callback OIDC hanya aktif ketika opsi `oidcLogin` diberikan
 | GET | `/auth/oidc/start` | Memulai login OIDC Authorization Code + PKCE; memasang transaction cookie dan redirect ke provider |
 | GET | Path persis dari `redirectUri` OIDC (contoh: `/auth/oidc/callback`) | Memvalidasi callback OIDC, memasang cookie session/CSRF host-admin, lalu redirect ke path pasca-login |
 | GET | `/auth/session` | Mengembalikan subject terautentikasi untuk bootstrap browser session; tidak pernah mengembalikan rahasia session atau CSRF |
+| GET | `/v1/host-admin/scopes?limit=200` | Mencantumkan scope project persis saat actor memiliki izin `mapping.approve` dan `mapping.objects.manage` |
 | POST | `/auth/logout` | Mencabut browser session milik pemanggil dan menghapus cookie session/CSRF (memerlukan autentikasi session, Origin persis, dan CSRF) |
 | POST | `/auth/logout-all` | Mencabut semua browser session aktif milik subject terautentikasi, lalu menghapus cookie session/CSRF (memerlukan autentikasi session, Origin persis, dan CSRF) |
 | GET | `/v1/host-admin/servers/{server}/projects/{project}/overview` | Overview approval dan object dengan batas jumlah |

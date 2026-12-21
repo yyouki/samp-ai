@@ -12,7 +12,7 @@ The first reviewer workspace is a dependency-free browser application in `dashbo
 - approval decision history;
 - server-object inventory and read-only object/lifecycle inspection.
 
-This is an initial reviewer workspace, not the complete SAMP.AI dashboard. Project discovery, conversations, interactive mapping previews, TextDraw editing, and a unified audit explorer remain future work. The current host-admin API does not provide a server/project discovery endpoint, so reviewers enter the exact IDs they have been given.
+This is an initial reviewer workspace, not the complete SAMP.AI dashboard. Project discovery, conversations, interactive mapping previews, TextDraw editing, and a unified audit explorer remain future work. The dashboard discovers exact project scopes through `GET /v1/host-admin/scopes?limit=200`. A scope appears only when the authenticated actor has both `mapping.approve` and `mapping.objects.manage` for that project. Server-wide grants are not expanded because the current service has no authoritative project directory; manual server/project entry remains available for those deployments.
 
 ## Same-origin deployment
 
@@ -34,6 +34,7 @@ The dashboard expects these browser endpoints on the same origin:
 
 - `GET /auth/session` — authenticated subject only;
 - `POST /auth/logout` — local session revocation;
+- `GET /v1/host-admin/scopes?limit=200` — exact project scopes allowed to the authenticated actor;
 - `/v1/host-admin/servers/{server}/projects/{project}/...` — scoped reviewer API.
 
 A reverse proxy must preserve the request `Origin` seen by the session authenticator and must not remove the CSRF header. The default dashboard metadata uses cookie `__Host-samp-ai-csrf` and header `x-samp-ai-csrf`. If the host configures different names, change the `samp-ai-csrf-cookie` and `samp-ai-csrf-header` meta values in `dashboard/index.html` to match the host's OIDC/session configuration. The session cookie remains HttpOnly; JavaScript reads only the separate CSRF cookie and copies it into the configured request header.
