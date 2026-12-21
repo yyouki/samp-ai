@@ -1207,6 +1207,17 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
       serverInstanceId,
       projectId: "hospital"
     }]);
+    await scopeDiscovery.assertCanAccessProject(
+      { subject: actorId },
+      { serverInstanceId, projectId: "hospital" }
+    );
+    await assert.rejects(
+      () => scopeDiscovery.assertCanAccessProject(
+        { subject: actorId },
+        { serverInstanceId, projectId: "restricted-project" }
+      ),
+      { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" }
+    );
     assert.ok(hospitalInventoryGrant.grantId);
 
     const airportGrant = await grants.grantPermission({
@@ -1692,9 +1703,18 @@ test("live PostgreSQL conversations isolate scopes and serialize append batches"
       "concurrent append batches must remain contiguous"
     );
 
-    assert.deepEqual(await store.load(otherProject), []);
-    assert.deepEqual(await store.load(otherActor), []);
-    assert.deepEqual(await store.load(otherServer), []);
+    assert.deepEqual(
+      (await store.load(otherProject)).map((message) => message.content),
+      ["Other project request"]
+    );
+    assert.deepEqual(
+      (await store.load(otherActor)).map((message) => message.content),
+      ["Other actor request"]
+    );
+    assert.deepEqual(
+      (await store.load(otherServer)).map((message) => message.content),
+      ["Other server request"]
+    );
   } finally {
     await context.dispose();
   }
