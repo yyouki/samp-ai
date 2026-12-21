@@ -6,11 +6,14 @@ import {
 } from "../src/security/mapping-host-admin-service.js";
 import type { TrustedRequestPrincipal } from "../src/security/execution-context-factory.js";
 import type {
+  ApprovalReviewQueryOptions,
   ApprovalReviewSnapshot
 } from "../src/security/approval-review-query-service.js";
+import type { MappingTemplateScope } from "../src/mapping/object-group-templates.js";
 import type {
   MappingServerObjectInventoryEvent,
   MappingServerObjectInventoryRecord,
+  MappingServerObjectStatus,
   ReconcileMappingServerObjectInput
 } from "../src/mapping/server-object-inventory.js";
 
@@ -63,19 +66,27 @@ function createHarness() {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const ports: TrustedMappingHostAdminPorts = {
     approvalReview: {
-      async getSnapshot(...args) {
+      async getSnapshot(
+        principalArg: TrustedRequestPrincipal,
+        serverInstanceId: string,
+        projectId: string,
+        options?: ApprovalReviewQueryOptions
+      ) {
+        const args = [principalArg, serverInstanceId, projectId, options];
         calls.push({ method: "getSnapshot", args });
         return approvalSnapshot;
       }
     } as unknown as TrustedMappingHostAdminPorts["approvalReview"],
     approvalAuthority: {
-      async approve(...args) {
+      async approve(principalArg: TrustedRequestPrincipal, requestId: string) {
+        const args = [principalArg, requestId];
         calls.push({ method: "approve", args });
         return receipt;
       }
     } as unknown as TrustedMappingHostAdminPorts["approvalAuthority"],
     approvalDecisions: {
-      async reject(...args) {
+      async reject(principalArg: TrustedRequestPrincipal, requestId: string, reason: string) {
+        const args = [principalArg, requestId, reason];
         calls.push({ method: "reject", args });
         return {
           approvalRequestId,
@@ -89,19 +100,28 @@ function createHarness() {
       }
     } as unknown as TrustedMappingHostAdminPorts["approvalDecisions"],
     inventory: {
-      async listObjects(...args) {
+      async listObjects(
+        principalArg: TrustedRequestPrincipal,
+        requestedScope: MappingTemplateScope,
+        status?: MappingServerObjectStatus,
+        limit?: number
+      ) {
+        const args = [principalArg, requestedScope, status, limit];
         calls.push({ method: "listObjects", args });
         return [objectRecord];
       },
-      async getObject(...args) {
+      async getObject(principalArg: TrustedRequestPrincipal, requestedScope: MappingTemplateScope, objectId: string) {
+        const args = [principalArg, requestedScope, objectId];
         calls.push({ method: "getObject", args });
         return objectRecord;
       },
-      async listEvents(...args) {
+      async listEvents(principalArg: TrustedRequestPrincipal, requestedScope: MappingTemplateScope, objectId: string, limit?: number) {
+        const args = [principalArg, requestedScope, objectId, limit];
         calls.push({ method: "listEvents", args });
         return [];
       },
-      async reconcileUnknown(...args) {
+      async reconcileUnknown(principalArg: TrustedRequestPrincipal, input: Omit<ReconcileMappingServerObjectInput, "actorId">) {
+        const args = [principalArg, input];
         calls.push({ method: "reconcileUnknown", args });
         return { ...objectRecord, status: "active" as const, runtimeObjectId: 91 };
       }
@@ -207,9 +227,7 @@ test("invalid inventory filters and limits fail before delegated storage reads",
 });
 
 test("lower-level authorization failures are not swallowed by the control-plane facade", async () => {
-  const harness = createHarness();
   const restricted = new TrustedMappingHostAdminService({
-    ...({
       approvalReview: {
         async getSnapshot() {
           throw Object.assign(new Error("review denied"), { code: "APPROVAL_PERMISSION_DENIED" });
@@ -223,8 +241,7 @@ test("lower-level authorization failures are not swallowed by the control-plane 
         async listEvents() { return []; },
         async reconcileUnknown() { return objectRecord; }
       }
-    } as unknown as TrustedMappingHostAdminPorts)
-  });
+    } as unknown as TrustedMappingHostAdminPorts);
 
   await assert.rejects(
     restricted.getProjectOverview(principal, scope),
