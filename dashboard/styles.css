@@ -186,3 +186,23 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
   .textdraw-reference-frame { width:min(100%,calc(100vw * .78)); height:auto; }
   .textdraw-element-inspector .metadata-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+
+/* Local TextDraw element editor. */
+.textdraw-editor-actions { display:flex; flex-wrap:wrap; gap:7px; }
+.textdraw-editor-actions .button { min-height:36px; padding:7px 10px; font-size:.76rem; }
+.textdraw-editor-details { display:grid; gap:12px; }
+.textdraw-element-summary { margin:0; }
+.textdraw-element-editor { display:grid; gap:12px; }
+.textdraw-element-editor h5 { margin:3px 0 -5px; color:var(--muted); font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; }
+.textdraw-editor-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.textdraw-editor-field { display:grid; min-width:0; gap:6px; color:var(--muted); font-size:.74rem; font-weight:650; }
+.textdraw-editor-field input, .textdraw-editor-field select, .textdraw-editor-field textarea { width:100%; min-width:0; border:1px solid var(--border); border-radius:8px; padding:8px 9px; background:#0b1423; color:var(--text); font:inherit; font-weight:450; }
+.textdraw-editor-field textarea { min-height:72px; resize:vertical; }
+.textdraw-editor-flags { display:flex; flex-wrap:wrap; gap:14px; }
+.textdraw-editor-checkbox { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:.78rem; }
+.textdraw-editor-status { margin:0; font-size:.76rem; line-height:1.5; overflow-wrap:anywhere; }
+.textdraw-editor-details .textdraw-import-status--success { color:#9be0bd; }
+.textdraw-editor-details .textdraw-import-status--warning { color:#f2d18e; }
+.textdraw-editor-details .textdraw-import-status--error { color:#ffb4ba; }
+@media (max-width:600px) { .textdraw-editor-grid { grid-template-columns:minmax(0,1fr); } }

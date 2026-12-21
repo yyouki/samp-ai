@@ -60,6 +60,12 @@
       <label>Open a layout JSON file<input id="textdraw-file-input" type="file" accept=".json,application/json"></label>
       <label for="textdraw-json-input">Or paste layout JSON<textarea id="textdraw-json-input" rows="18" maxlength="262144" spellcheck="false" autocomplete="off" placeholder='{"layoutId":"my-hud","projectId":"my-project","scope":"player","elements":[...]}'></textarea></label>
       <button id="textdraw-preview-button" class="button button--primary" type="button">Validate and preview</button>
+      <div class="textdraw-editor-actions" aria-label="Layout editing actions">
+        <button id="textdraw-add-text" class="button button--quiet" type="button" disabled>Add text</button>
+        <button id="textdraw-add-panel" class="button button--quiet" type="button" disabled>Add panel</button>
+        <button id="textdraw-remove-element" class="button button--danger" type="button" disabled>Remove selected</button>
+        <button id="textdraw-export-json" class="button button--quiet" type="button" disabled>Export JSON</button>
+      </div>
       <p id="textdraw-import-status" class="muted" role="status" aria-live="polite">Load a JSON file or paste a layout, then validate it.</p>
       <div class="textdraw-element-browser"><h4>Layout elements</h4><div id="textdraw-element-list"><p class="empty-state">No layout loaded.</p></div></div>
     </aside>
@@ -78,7 +84,7 @@
         <div class="textdraw-reference-frame"><canvas id="textdraw-preview-canvas" width="640" height="480" aria-label="Approximate TextDraw layout preview on a 640 by 480 reference canvas"></canvas></div>
       </div>
       <p class="muted preview-disclaimer">This is a browser schematic, not an exact SA-MP/open.mp renderer. Font metrics, glyph rasterization, native alignment anchors, TextDrawTextSize behavior, box origin, and client-specific rules may differ.</p>
-      <section id="textdraw-element-inspector" class="textdraw-element-inspector" aria-live="polite" hidden><div class="section-heading"><h4>Selected element</h4></div><dl id="textdraw-element-details" class="metadata-grid"></dl></section>
+      <section id="textdraw-element-inspector" class="textdraw-element-inspector" aria-live="polite" hidden><div class="section-heading"><h4>Selected element</h4></div><div id="textdraw-element-details" class="textdraw-editor-details"></div></section>
     </section>
   </div>
 </section>

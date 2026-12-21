@@ -98,3 +98,96 @@ export function drawTextDrawLayout(canvas,layout,selectedElementId=null) {
   if (selected) {ctx.save();ctx.strokeStyle="#f5d28b";ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.strokeRect(selected.rect.x,selected.rect.y,selected.rect.width,selected.rect.height);ctx.restore();}
   canvas.setAttribute("aria-label","Approximate TextDraw layout "+layout.layoutId+" on a 640 by 480 reference canvas.");
 }
+
+
+/** Returns a validated immutable copy with one existing element updated. */
+export function updateTextDrawElement(layout, elementId, patch) {
+  if (!isRecord(patch) || !onlyKeys(patch, ["text", "rect", "style"])) fail("TextDraw edit patch contains unsupported fields.");
+  if (patch.rect !== undefined && !onlyKeys(patch.rect, ["x", "y", "width", "height"])) fail("TextDraw rectangle patch contains unsupported fields.");
+  if (patch.style !== undefined && !onlyKeys(patch.style, ["font", "alignment", "letterSize", "textColor", "backgroundColor", "boxColor", "useBox", "proportional", "outline", "shadow"])) fail("TextDraw style patch contains unsupported fields.");
+  const source = validateTextDrawPreviewLayout(layout).layout;
+  let found = false;
+  const elements = source.elements.map((element) => {
+    if (element.elementId !== elementId) return element;
+    found = true;
+    const stylePatch = patch.style || {};
+    return {
+      ...element,
+      ...patch,
+      rect: { ...element.rect, ...(patch.rect || {}) },
+      style: {
+        ...element.style,
+        ...stylePatch,
+        letterSize: { ...element.style.letterSize, ...(stylePatch.letterSize || {}) }
+      }
+    };
+  });
+  if (!found) fail("TextDraw element was not found: " + elementId + ".");
+  return validateTextDrawPreviewLayout({
+    layoutId: source.layoutId,
+    projectId: source.projectId,
+    scope: source.scope,
+    elements
+  });
+}
+
+/** Adds a basic local text or panel element and validates the resulting layout. */
+export function addTextDrawElement(layout, role = "text") {
+  if (role !== "text" && role !== "panel") fail("New TextDraw element role must be text or panel.");
+  const source = validateTextDrawPreviewLayout(layout).layout;
+  if (source.elements.length >= 256) fail("A TextDraw layout cannot contain more than 256 elements.");
+  const prefix = role === "text" ? "text" : "panel";
+  let suffix = source.elements.length + 1;
+  let elementId = prefix + "-" + suffix;
+  const existingIds = new Set(source.elements.map((item) => item.elementId));
+  while (existingIds.has(elementId)) {
+    suffix += 1;
+    elementId = prefix + "-" + suffix;
+  }
+  const offset = source.elements.length;
+  const x = Math.min(24 + offset * 12, 320);
+  const y = Math.min(36 + offset * 14, 420);
+  const element = {
+    elementId,
+    role,
+    rect: { x, y, width: role === "panel" ? 300 : 260, height: role === "panel" ? 56 : 32 },
+    text: role === "text" ? "New Text" : "",
+    style: {
+      font: 1,
+      alignment: "left",
+      letterSize: { width: 0.25, height: 1.0 },
+      textColor: "#ffffffff",
+      backgroundColor: "#000000ff",
+      boxColor: role === "panel" ? "#182840ee" : "#00000000",
+      useBox: role === "panel",
+      proportional: true,
+      outline: 1,
+      shadow: 0
+    }
+  };
+  return validateTextDrawPreviewLayout({
+    layoutId: source.layoutId,
+    projectId: source.projectId,
+    scope: source.scope,
+    elements: [...source.elements, element]
+  });
+}
+
+/** Removes a selected element; the contract requires at least one layout element. */
+export function removeTextDrawElement(layout, elementId) {
+  const source = validateTextDrawPreviewLayout(layout).layout;
+  const elements = source.elements.filter((item) => item.elementId !== elementId);
+  if (elements.length === source.elements.length) fail("TextDraw element was not found: " + elementId + ".");
+  if (elements.length === 0) fail("A TextDraw layout must keep at least one element.");
+  return validateTextDrawPreviewLayout({
+    layoutId: source.layoutId,
+    projectId: source.projectId,
+    scope: source.scope,
+    elements
+  });
+}
+
+/** Serializes a validated layout for a local JSON download or copy operation. */
+export function serializeTextDrawLayout(layout) {
+  return JSON.stringify(validateTextDrawPreviewLayout(layout).layout, null, 2) + "\n";
+}
