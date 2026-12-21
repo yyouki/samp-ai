@@ -247,20 +247,22 @@ export function validateTextDrawLayout(
       errors.push(issue("INVALID_ELEMENT_ROLE", path + ".role", "Element role must be text or panel."));
     }
 
-    const textValid =
-      typeof candidate.text === "string" &&
-      candidate.text.length <= maxTextLength &&
-      !hasControlCharacters(candidate.text);
-    if (!textValid) {
-      errors.push(issue(
-        "INVALID_TEXT",
-        path + ".text",
-        "Text must be a string without control characters and within the configured length."
-      ));
-    } else if (candidate.role === "text" && candidate.text.trim().length === 0) {
-      errors.push(issue("EMPTY_TEXT", path + ".text", "Text elements must contain visible text."));
-    } else if (candidate.role === "panel" && candidate.text.length > 0) {
-      errors.push(issue("PANEL_TEXT_NOT_SUPPORTED", path + ".text", "Panel elements use a box only; place text in a separate text element."));
+    let textValue: string | undefined;
+    if (typeof candidate.text !== "string") {
+      errors.push(issue("INVALID_TEXT", path + ".text", "Text must be a string."));
+    } else {
+      textValue = candidate.text;
+      if (textValue.length > maxTextLength || hasControlCharacters(textValue)) {
+        errors.push(issue(
+          "INVALID_TEXT",
+          path + ".text",
+          "Text must not contain control characters and must stay within the configured length."
+        ));
+      } else if (candidate.role === "text" && textValue.trim().length === 0) {
+        errors.push(issue("EMPTY_TEXT", path + ".text", "Text elements must contain visible text."));
+      } else if (candidate.role === "panel" && textValue.length > 0) {
+        errors.push(issue("PANEL_TEXT_NOT_SUPPORTED", path + ".text", "Panel elements use a box only; place text in a separate text element."));
+      }
     }
 
     let rectValid = false;
@@ -356,7 +358,7 @@ export function validateTextDrawLayout(
       typeof candidate.elementId === "string" &&
       IDENTIFIER_PATTERN.test(candidate.elementId) &&
       (candidate.role === "text" || candidate.role === "panel") &&
-      textValid &&
+      typeof textValue === "string" &&
       rectValid &&
       styleValid
     ) {
@@ -364,7 +366,7 @@ export function validateTextDrawLayout(
         elementId: candidate.elementId,
         role: candidate.role,
         rect: candidate.rect as unknown as TextDrawRect,
-        text: candidate.text as string,
+        text: textValue,
         style: candidate.style as unknown as TextDrawElementStyle
       });
     }
