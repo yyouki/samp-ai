@@ -127,6 +127,7 @@ Choose [English](README.md) or [Bahasa Indonesia](docs/id/README.md). The comple
 - [Catalog-backed mapping draft validation](docs/MAPPING_DRAFT_VALIDATION.md)
 - [Mapping object groups and reusable templates](docs/MAPPING_OBJECT_GROUP_TEMPLATES.md)
 - [PostgreSQL mapping template storage](docs/POSTGRESQL_MAPPING_TEMPLATES.md)
+- [PostgreSQL server-object inventory](docs/POSTGRESQL_SERVER_OBJECT_INVENTORY.md)
 - [Project context and durable handoff](docs/PROJECT_CONTEXT.md)
 - [AI behavior and permissions](docs/AI_BEHAVIOR.md)
 - [Coordinate and marker workflow](docs/COORDINATES_AND_MARKERS.md)

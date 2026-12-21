@@ -25,6 +25,7 @@ import {
   PostgresAgentConversationStore,
   PostgresProviderUsageBudgetStore,
   PostgresMappingTemplateStore,
+  PostgresMappingServerObjectInventoryStore,
   ProtocolValidator,
   createDefaultSchemaValidator,
   type AdapterTaskResult,
@@ -124,6 +125,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0011_mapping_object_group_templates.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0012_mapping_server_object_inventory.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -235,11 +239,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_object_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_objects"].sort()
     );
   } finally {
     await context.dispose();
@@ -2177,6 +2181,262 @@ test("live PostgreSQL template revision creation and audit insertion roll back a
       "DROP TRIGGER fail_mapping_template_event_insert ON samp_ai_mapping_template_events"
     );
     await context.pool.query("DROP FUNCTION fail_mapping_template_event_insert()");
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL server object inventory tracks create, destroy, restore, and unknown outcomes", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const revision = await createLiveMappingRevision(
+      context,
+      "inventory-mapping-revision-0001",
+      liveMappingDraft
+    );
+    const inventory = new PostgresMappingServerObjectInventoryStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      projectId: liveMappingDraft.projectId
+    };
+    const createRequest = {
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-create-request-0001",
+      actorId: "inventory-admin",
+      reason: "Persist object intent before adapter dispatch.",
+      revisionId: revision.revisionId,
+      snapshot: {
+        objectId: liveMappingDraft.objectId,
+        modelId: liveMappingDraft.modelId,
+        position: liveMappingDraft.position,
+        rotation: liveMappingDraft.rotation,
+        interiorId: liveMappingDraft.interiorId,
+        virtualWorldId: liveMappingDraft.virtualWorldId
+      }
+    };
+
+    const pending = await inventory.requestCreate(createRequest);
+    assert.equal(pending.status, "create_pending");
+    assert.equal(pending.runtimeObjectId, undefined);
+    assert.equal(pending.revisionId, revision.revisionId);
+
+    const replay = await inventory.requestCreate(createRequest);
+    assert.equal(replay.status, "create_pending");
+    assert.equal((await inventory.listEvents(scope, liveMappingDraft.objectId, 20)).length, 1);
+
+    await assert.rejects(
+      () => inventory.requestCreate({
+        ...createRequest,
+        snapshot: {
+          ...createRequest.snapshot,
+          position: { x: 999, y: 202, z: 5 }
+        }
+      }),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_IDEMPOTENCY_CONFLICT")
+    );
+
+    const active = await inventory.recordCreated({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-create-result-0001",
+      actorId: "inventory-worker",
+      reason: "Adapter confirmed CreateObject.",
+      runtimeObjectId: 75
+    });
+    assert.equal(active.status, "active");
+    assert.equal(active.runtimeObjectId, 75);
+    assert.equal(active.generation, 0);
+
+    const destroyPending = await inventory.requestDestroy({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-destroy-request-0001",
+      actorId: "inventory-admin",
+      reason: "Request server object removal."
+    });
+    assert.equal(destroyPending.status, "destroy_pending");
+    assert.equal(destroyPending.runtimeObjectId, 75);
+
+    const uncertain = await inventory.markOutcomeUnknown({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-destroy-unknown-0001",
+      actorId: "inventory-worker",
+      reason: "Worker lease expired after dispatch; native outcome is unknown."
+    });
+    assert.equal(uncertain.status, "outcome_unknown");
+    assert.equal(uncertain.unknownFromStatus, "destroy_pending");
+    assert.equal(uncertain.runtimeObjectId, 75, "unknown destroy must retain the last known runtime ID");
+
+    await assert.rejects(
+      () => inventory.recordDestroyed({
+        ...scope,
+        objectId: liveMappingDraft.objectId,
+        operationId: "inventory-premature-destroyed-0001",
+        actorId: "inventory-worker",
+        reason: "This transition must not skip reconciliation."
+      }),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_TRANSITION_INVALID")
+    );
+
+    const reconciled = await inventory.reconcileUnknown({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-reconcile-active-0001",
+      actorId: "inventory-reviewer",
+      reason: "Runtime inspection confirmed the object still exists.",
+      resolvedStatus: "active",
+      runtimeObjectId: 75
+    });
+    assert.equal(reconciled.status, "active");
+    assert.equal(reconciled.runtimeObjectId, 75);
+
+    const secondDestroyRequest = await inventory.requestDestroy({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-destroy-request-0002",
+      actorId: "inventory-admin",
+      reason: "Retry removal after reconciliation."
+    });
+    assert.equal(secondDestroyRequest.status, "destroy_pending");
+    const destroyed = await inventory.recordDestroyed({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-destroyed-0001",
+      actorId: "inventory-worker",
+      reason: "Adapter confirmed DestroyObject."
+    });
+    assert.equal(destroyed.status, "destroyed");
+    assert.equal(destroyed.runtimeObjectId, undefined);
+
+    const restorePending = await inventory.requestRestore({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-restore-request-0001",
+      actorId: "inventory-admin",
+      reason: "Recreate object from its immutable revision snapshot."
+    });
+    assert.equal(restorePending.status, "restore_pending");
+
+    const restored = await inventory.recordRestored({
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-restored-0001",
+      actorId: "inventory-worker",
+      reason: "Adapter confirmed recreation from snapshot.",
+      runtimeObjectId: 101
+    });
+    assert.equal(restored.status, "active");
+    assert.equal(restored.runtimeObjectId, 101);
+    assert.equal(restored.generation, 1);
+    assert.deepEqual(restored.snapshot, createRequest.snapshot);
+
+    const otherProject = await inventory.getObject({
+      ...scope,
+      projectId: "another-project"
+    }, liveMappingDraft.objectId);
+    assert.equal(otherProject, undefined);
+    assert.equal((await inventory.listObjects(scope, "active", 10)).length, 1);
+
+    const events = await inventory.listEvents(scope, liveMappingDraft.objectId, 30);
+    assert.deepEqual(events.map((event) => event.operationKind), [
+      "restored",
+      "restore_requested",
+      "destroyed",
+      "destroy_requested",
+      "reconciled",
+      "outcome_unknown",
+      "destroy_requested",
+      "created",
+      "create_requested"
+    ]);
+    assert.ok(events.every((event) => event.revisionId === revision.revisionId));
+    assert.ok(events.every((event) => event.snapshot.objectId === liveMappingDraft.objectId));
+
+    // Snapshot hashes detect privileged edits to the inventory JSONB record.
+    await context.pool.query(
+      "UPDATE samp_ai_mapping_server_objects " +
+      "SET snapshot_data = jsonb_set(snapshot_data, '{position,x}', '777'::jsonb) " +
+      "WHERE server_instance_id = $1 AND project_id = $2 AND object_id = $3",
+      [scope.serverInstanceId, scope.projectId, liveMappingDraft.objectId]
+    );
+    await assert.rejects(
+      () => inventory.getObject(scope, liveMappingDraft.objectId),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_HASH_MISMATCH")
+    );
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL object inventory binds snapshots to revisions and rolls back failed audit inserts", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const revision = await createLiveMappingRevision(
+      context,
+      "inventory-rollback-revision-0001",
+      liveMappingDraft
+    );
+    const inventory = new PostgresMappingServerObjectInventoryStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      projectId: liveMappingDraft.projectId
+    };
+    const input = {
+      ...scope,
+      objectId: liveMappingDraft.objectId,
+      operationId: "inventory-rollback-create-0001",
+      actorId: "inventory-admin",
+      reason: "Test atomic create lifecycle.",
+      revisionId: revision.revisionId,
+      snapshot: {
+        objectId: liveMappingDraft.objectId,
+        modelId: liveMappingDraft.modelId,
+        position: liveMappingDraft.position,
+        rotation: liveMappingDraft.rotation,
+        interiorId: liveMappingDraft.interiorId,
+        virtualWorldId: liveMappingDraft.virtualWorldId
+      }
+    };
+
+    await assert.rejects(
+      () => inventory.requestCreate({
+        ...input,
+        snapshot: { ...input.snapshot, modelId: 19378 }
+      }),
+      hasErrorCode("MAPPING_OBJECT_INVENTORY_REVISION_MISMATCH")
+    );
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_mapping_server_object_event_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected server object inventory audit failure';
+      END;
+      $$
+    `);
+    await context.pool.query(`
+      CREATE TRIGGER fail_mapping_server_object_event_insert
+      BEFORE INSERT ON samp_ai_mapping_server_object_events
+      FOR EACH ROW EXECUTE FUNCTION fail_mapping_server_object_event_insert();
+    `);
+
+    await assert.rejects(
+      () => inventory.requestCreate(input),
+      /injected server object inventory audit failure/
+    );
+    assert.equal(await inventory.getObject(scope, liveMappingDraft.objectId), undefined);
+
+    await context.pool.query(
+      "DROP TRIGGER fail_mapping_server_object_event_insert ON samp_ai_mapping_server_object_events"
+    );
+    await context.pool.query("DROP FUNCTION fail_mapping_server_object_event_insert()");
   } finally {
     await context.dispose();
   }

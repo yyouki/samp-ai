@@ -46,3 +46,5 @@ Row percakapan berisi teks pengguna, respons assistant, dan output tool. Batasi 
 Modul ini belum menyediakan dashboard, pencarian, ekspor, memori lintas project, atau identity provider produksi.
 
 `ConversationStore.acquireTurn()` menserialisasi seluruh turn sebelum history dibaca; PostgreSQL memakai session advisory lock lintas worker dan implementasi in-memory memakai mutex FIFO satu proses.
+
+Inventaris server-created object PostgreSQL tersedia melalui migration `0012_mapping_server_object_inventory.sql`. Store menyimpan snapshot revision-bound, riwayat create/destroy/restore intent dan hasil, serta status `outcome_unknown`; perubahan memakai permission `mapping.objects.manage`. Ini belum mengimplementasikan action DestroyObject/restore pada Pawn atau otomatis menghubungkan lifecycle ke worker adapter. Lihat [Inventaris Server Object PostgreSQL](POSTGRESQL_SERVER_OBJECT_INVENTORY.md).

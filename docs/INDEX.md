@@ -14,6 +14,7 @@
 | Mapping draft validation | [Catalog-Backed Draft Validation](MAPPING_DRAFT_VALIDATION.md) |
 | Mapping object groups and templates | [Reusable Object-Group Templates](MAPPING_OBJECT_GROUP_TEMPLATES.md) |
 | PostgreSQL template storage | [Scoped Template Revisions and Publication](POSTGRESQL_MAPPING_TEMPLATES.md) |
+| Server-object inventory | [PostgreSQL Lifecycle Inventory](POSTGRESQL_SERVER_OBJECT_INVENTORY.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
 | PostgreSQL task queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) |

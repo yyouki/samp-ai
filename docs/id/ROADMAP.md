@@ -58,7 +58,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [ ] Object groups dan template yang dapat digunakan ulang.
 - [x] Private preview per player dan editor.
 - [x] Orkestrasi edit, draft revision, dan approval gate.
-- [ ] Undo/restore untuk objek server-created dan history native-world removal.
+- [x] Inventaris PostgreSQL server-created object, snapshot terikat revision, lifecycle event, operation idempotency, dan rekonsiliasi outcome unknown.
+- [ ] Integrasikan lifecycle ke approved adapter execution dan tambahkan action DestroyObject/restore yang didukung runtime, serta history native-world removal.
 
 ## Fase 5–8
 

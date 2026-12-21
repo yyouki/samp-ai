@@ -1,0 +1,99 @@
+# Inventaris dan Lifecycle Server Object PostgreSQL
+
+> Bahasa: Indonesia | English (../POSTGRESQL_SERVER_OBJECT_INVENTORY.md) · Indeks dokumentasi (INDEX.md)
+
+## Cakupan
+
+`PostgresMappingServerObjectInventoryStore` menyimpan lifecycle **mapping object yang dibuat oleh server**. Setiap entri dibatasi oleh scope server/project/object ID, terhubung ke mapping draft revision immutable, dan menyimpan snapshot model/transform dengan hash integrity.
+
+Migration: `0012_mapping_server_object_inventory.sql`.
+
+Ini adalah fondasi penyimpanan dan rekonsiliasi. Store ini **tidak** menjalankan `CreateObject`, `DestroyObject`, streamer API, atau aksi restore dengan sendirinya.
+
+## Lifecycle
+
+Store mendukung transisi berikut:
+
+```text
+create_pending -> active -> destroy_pending -> destroyed
+                                      destroyed -> restore_pending -> active
+pending operation -> outcome_unknown -> explicit reconciliation
+create_pending -> not_created
+```
+
+- `requestCreate` mencatat intent dan snapshot sumber immutable **sebelum** request create dikirim ke adapter.
+- `recordCreated` mencatat runtime object ID hanya setelah adapter mengonfirmasi objek berhasil dibuat.
+- `recordCreateNotApplied` mencatat hasil bahwa objek dipastikan tidak dibuat.
+- `requestDestroy` mencatat intent penghancuran sambil mempertahankan runtime ID terakhir yang diketahui.
+- `recordDestroyed` menghapus runtime ID hanya setelah adapter mengonfirmasi penghancuran.
+- `requestRestore` menandai objek destroyed yang menunggu pembuatan ulang dari snapshot.
+- `recordRestored` mencatat runtime ID baru dan menaikkan generation objek.
+- `markOutcomeUnknown` mempertahankan runtime ID terakhir dan menyimpan jenis operasi pending yang hasilnya tidak diketahui.
+- `reconcileUnknown` membutuhkan keputusan operator yang eksplisit beserta alasan. Status tujuan yang diizinkan tergantung operasi yang menjadi tidak pasti.
+
+Transisi yang tidak valid ditolak. Worker yang gagal atau timeout tidak boleh dianggap otomatis berhasil membuat/menghapus/memulihkan objek. Status tetap `outcome_unknown` sampai host tepercaya memeriksa runtime dan melakukan rekonsiliasi eksplisit.
+
+## Revision, integrity, dan idempotency
+
+Snapshot awal objek harus sama dengan konten mapping revision pada scope server/project yang tepat serta canonical SHA-256 hash-nya. Snapshot yang disimpan memiliki hash tersendiri dan diverifikasi setiap kali dibaca.
+
+Setiap mutasi lifecycle memakai operation ID unik dalam satu server; menyimpan payload hash, actor, alasan, status sebelum/sesudah, revision, snapshot transform, runtime ID, dan generation; serta memperbarui row inventaris dan menambahkan event dalam satu transaksi PostgreSQL. Replay operation ID/payload yang sama tidak menjalankan transisi kedua kali. Pemakaian ulang operation ID dengan data berbeda ditolak.
+
+Tabel event bersifat append-only berdasarkan kebijakan aplikasi. Batasi role database aplikasi ke INSERT/SELECT untuk event serta privilege minimum read/write untuk current state.
+
+## Otorisasi host dan integrasi
+
+Gunakan `TrustedMappingServerObjectInventoryService` untuk operasi yang diekspos ke host. Service mengambil actor dari principal hasil autentikasi host dan mewajibkan permission `mapping.objects.manage` untuk scope server/project yang tepat.
+
+```ts
+import {
+  PostgresActorPermissionResolver,
+  PostgresMappingServerObjectInventoryStore,
+  ScopedMappingServerObjectInventoryAuthorizer,
+  TrustedMappingServerObjectInventoryService
+} from "samp-ai";
+
+const store = new PostgresMappingServerObjectInventoryStore(pool);
+const authorizer = new ScopedMappingServerObjectInventoryAuthorizer(
+  new PostgresActorPermissionResolver(pool)
+);
+const inventory = new TrustedMappingServerObjectInventoryService(store, authorizer);
+
+// Simpan intent sebelum dispatch operasi create ke adapter.
+await inventory.requestCreate(principal, {
+  serverInstanceId: "roleplay-server",
+  projectId: "hospital",
+  objectId: "hospital-wall-01",
+  operationId: "hospital-wall-create-request-01",
+  reason: "Record approved server-object creation intent.",
+  revisionId,
+  snapshot: {
+    objectId: "hospital-wall-01",
+    modelId: 19377,
+    position: { x: 101, y: 202, z: 5 },
+    rotation: { x: 0, y: 0, z: 90 },
+    interiorId: 0,
+    virtualWorldId: 0
+  }
+});
+
+// Setelah adapter mengonfirmasi hasil, catat runtime ID.
+await inventory.recordCreated(principal, {
+  serverInstanceId: "roleplay-server",
+  projectId: "hospital",
+  objectId: "hospital-wall-01",
+  operationId: "hospital-wall-create-result-01",
+  reason: "Adapter confirmed object creation.",
+  runtimeObjectId
+});
+```
+
+Principal wajib berasal dari autentikasi host tepercaya. Jangan menerima `actorId`, scope server, klaim permission, atau hasil runtime dari output model.
+
+## Batasan saat ini
+
+- Pawn reference adapter saat ini mendaftarkan `mapping.create_object` sebagai non-idempotent dengan manual compensation. Adapter belum memiliki aksi destroy/restore server object yang diperlukan untuk menjalankan undo.
+- PR ini belum menghubungkan inventaris secara otomatis ke `enqueueApprovedApply` atau worker adapter. Host harus memanggil inventory service di sekitar eksekusi adapter dan mengklasifikasikan hasil confirmed, failed, atau unknown secara benar.
+- Runtime object ID bergantung pada adapter dan dapat tidak valid setelah server/script restart. Snapshot dan riwayat lifecycle tetap tersimpan, tetapi integrasi adapter berikutnya harus merekonsiliasi runtime identity setelah restart.
+- Inventaris ini untuk server-created object. Penghapusan native GTA melalui `RemoveBuildingForPlayer` tetap berscope player/session dan tidak dapat dipulihkan secara exact; lihat [Native GTA World Objects](NATIVE_WORLD_OBJECTS.md).
+- Belum ada HTTP API publik, dashboard, identity provider produksi, atau executor compensation otomatis.

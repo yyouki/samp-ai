@@ -47,3 +47,6 @@ export * from "./mapping/draft-validator.js";
 export * from "./mapping/object-group-templates.js";
 export * from "./mapping/postgres-object-group-templates.js";
 export * from "./security/mapping-template-admin-service.js";
+export * from "./mapping/server-object-inventory.js";
+export * from "./mapping/postgres-server-object-inventory.js";
+export * from "./security/mapping-server-object-inventory-service.js";
