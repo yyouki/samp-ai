@@ -243,7 +243,7 @@ function inspectHostCookie(header: string): {
   readonly value: string;
   readonly attributes: ReadonlySet<string>;
 } {
-  if (header.length > 8192 || /[\\r\\n]/.test(header)) {
+  if (header.length > 8192 || /[\r\n]/.test(header)) {
     throw new Error("OIDC cookie header is invalid.");
   }
   const parts = header.split(";");
@@ -292,14 +292,21 @@ function assertCompletedSetCookies(
   const names = new Set(cookies.map((cookie) => cookie.name));
   if (names.size !== cookies.length) throw new Error("OIDC cookie names must be unique.");
   const transactionCookie = cookies.find((cookie) => cookie.name === transactionCookieName);
+  const applicationCookies = cookies.filter((cookie) => cookie.name !== transactionCookieName);
   if (
     !transactionCookie ||
     transactionCookie.value !== "" ||
     !transactionCookie.attributes.has("httponly") ||
     !transactionCookie.attributes.has("samesite=lax") ||
-    !transactionCookie.attributes.has("max-age=0")
+    !transactionCookie.attributes.has("max-age=0") ||
+    applicationCookies.length !== 2 ||
+    applicationCookies.filter((cookie) => cookie.attributes.has("httponly")).length !== 1 ||
+    applicationCookies.some((cookie) =>
+      !cookie.attributes.has("samesite=strict") ||
+      cookie.attributes.has("max-age=0")
+    )
   ) {
-    throw new Error("OIDC transaction cookie was not cleared.");
+    throw new Error("OIDC session and transaction cookies are invalid.");
   }
   return [...headers];
 }
@@ -326,8 +333,8 @@ function safePostLoginLocation(path: string, origin: string): string {
   if (
     !path.startsWith("/") ||
     path.startsWith("//") ||
-    path.includes("\\\\") ||
-    /[\\u0000-\\u001f\\u007f]/.test(path)
+    path.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(path)
   ) {
     throw new Error("OIDC post-login path is invalid.");
   }
