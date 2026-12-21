@@ -91,6 +91,7 @@ export class AgentRunner {
     const conversationKey = JSON.stringify([
       request.serverInstanceId,
       request.principal.subject,
+      request.projectId ?? null,
       request.sessionId
     ]);
 

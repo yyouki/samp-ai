@@ -32,6 +32,7 @@ export * from "./extensions/skill-registry.js";
 export * from "./extensions/skill-tool-dispatcher.js";
 export * from "./agent/contracts.js";
 export * from "./agent/in-memory-conversation-store.js";
+export * from "./agent/postgres-conversation-store.js";
 export * from "./agent/agent-runner.js";
 export * from "./providers/openai-responses-provider.js";
 export * from "./shared/contracts.js";
