@@ -1005,7 +1005,6 @@ export class HttpMappingHostAdminGateway {
     if (response.headersSent || response.destroyed) return;
     response.writeHead(statusCode, {
       "Set-Cookie": [...setCookieHeaders],
-      "Content-Length": "0",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
