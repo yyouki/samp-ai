@@ -244,12 +244,19 @@ function parseResolvedStatus(value: unknown): "active" | "destroyed" | "not_crea
 }
 
 function isSafePrincipal(principal: TrustedRequestPrincipal | undefined): principal is TrustedRequestPrincipal {
-  return !!principal &&
-    typeof principal.subject === "string" &&
-    principal.subject.length > 0 &&
-    principal.subject.length <= 512 &&
-    principal.subject.trim() === principal.subject &&
-    !/[\\u0000-\\u001f\\u007f]/.test(principal.subject);
+  if (
+    !principal ||
+    typeof principal.subject !== "string" ||
+    principal.subject.length === 0 ||
+    principal.subject.length > 512 ||
+    principal.subject.trim() !== principal.subject
+  ) return false;
+
+  // OIDC subjects may contain URI and provider separators; reject controls, not ordinary punctuation.
+  return !Array.from(principal.subject).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+  });
 }
 
 function statusForDomainError(error: SampAiError): number {
