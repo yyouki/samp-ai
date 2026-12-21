@@ -246,7 +246,10 @@ function parseResolvedStatus(value: unknown): "active" | "destroyed" | "not_crea
 function isSafePrincipal(principal: TrustedRequestPrincipal | undefined): principal is TrustedRequestPrincipal {
   return !!principal &&
     typeof principal.subject === "string" &&
-    IDENTIFIER_PATTERN.test(principal.subject);
+    principal.subject.length > 0 &&
+    principal.subject.length <= 512 &&
+    principal.subject.trim() === principal.subject &&
+    !/[\\u0000-\\u001f\\u007f]/.test(principal.subject);
 }
 
 function statusForDomainError(error: SampAiError): number {
@@ -279,7 +282,7 @@ function statusForDomainError(error: SampAiError): number {
     "MAPPING_OBJECT_INVENTORY_INPUT_INVALID"
   ].includes(code)) return 400;
 
-  if (code === "APPROVAL_IDENTITY_REQUIRED") return 401;
+  if (code === "APPROVAL_IDENTITY_REQUIRED" || code === "TRUSTED_IDENTITY_REQUIRED") return 401;
   return 500;
 }
 

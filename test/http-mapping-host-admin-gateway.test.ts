@@ -24,9 +24,13 @@ function createHarness(options: {
   readonly permissionError?: boolean;
   readonly objectFound?: boolean;
   readonly maxBodyBytes?: number;
+  readonly principalSubject?: string;
 } = {}) {
   const calls: Array<{ readonly method: string; readonly args: unknown[] }> = [];
   const authCalls: HostAdminAuthenticationContext[] = [];
+  const principal: TrustedRequestPrincipal = {
+    subject: options.principalSubject ?? PRINCIPAL.subject
+  };
 
   const service: MappingHostAdminHttpService = {
     async getProjectOverview(principal, scope, query) {
@@ -107,14 +111,14 @@ function createHarness(options: {
     async authenticate(_request: IncomingMessage, context: HostAdminAuthenticationContext) {
       authCalls.push(context);
       if (options.failAuthentication) throw new Error("Identity provider unavailable.");
-      return options.authenticated === false ? undefined : PRINCIPAL;
+      return options.authenticated === false ? undefined : principal;
     }
   };
 
   const gateway = new HttpMappingHostAdminGateway(service, authenticator, {
     maxBodyBytes: options.maxBodyBytes ?? 16 * 1024
   });
-  return { gateway, calls, authCalls };
+  return { gateway, calls, authCalls, principal };
 }
 
 async function withServer<T>(
@@ -172,6 +176,19 @@ test("approval queue passes the host-authenticated principal and exact project s
       args: [PRINCIPAL, SERVER, PROJECT, { status: "pending", limit: 25 }]
     });
     assert.equal(harness.authCalls[0]?.csrfRequired, false);
+  });
+});
+
+test("authenticated subjects from external identity providers are not restricted to local ID syntax", async () => {
+  const subject = "https://login.example/tenant|reviewer:42";
+  const harness = createHarness({ principalSubject: subject });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(
+      baseUrl + ROOT + "/approvals",
+      { headers: { "x-host-session": "trusted" } }
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(harness.calls[0]?.args[0], { subject });
   });
 });
 
