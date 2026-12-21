@@ -272,8 +272,8 @@ export function moveTextDrawElement(layout, elementId, deltaX, deltaY) {
   const element = source.elements.find((item) => item.elementId === elementId);
   if (!element) fail("TextDraw element was not found: " + elementId + ".");
   const rect = element.rect;
-  const x = roundCoordinate(clamp(rect.x + deltaX, 0, 640 - rect.width));
-  const y = roundCoordinate(clamp(rect.y + deltaY, 0, 480 - rect.height));
+  const x = Math.min(640 - rect.width, Math.max(0, roundCoordinate(clamp(rect.x + deltaX, 0, 640 - rect.width))));
+  const y = Math.min(480 - rect.height, Math.max(0, roundCoordinate(clamp(rect.y + deltaY, 0, 480 - rect.height))));
   return updateTextDrawElement(source, elementId, {rect:{x,y}});
 }
 
@@ -292,11 +292,16 @@ export function resizeTextDrawElement(layout, elementId, handle, deltaX, deltaY)
   if (handle.includes("n")) top = clamp(rect.y + deltaY, 0, bottom - MIN_RESIZE_DIMENSION);
   if (handle.includes("s")) bottom = clamp(rect.y + rect.height + deltaY, top + MIN_RESIZE_DIMENSION, 480);
 
+  // Round both rectangle edges first so their sum cannot escape the canvas.
+  const nextLeft = clamp(roundCoordinate(left), 0, 640 - MIN_RESIZE_DIMENSION);
+  const nextTop = clamp(roundCoordinate(top), 0, 480 - MIN_RESIZE_DIMENSION);
+  const nextRight = clamp(roundCoordinate(right), nextLeft + MIN_RESIZE_DIMENSION, 640);
+  const nextBottom = clamp(roundCoordinate(bottom), nextTop + MIN_RESIZE_DIMENSION, 480);
   const nextRect = {
-    x: roundCoordinate(left),
-    y: roundCoordinate(top),
-    width: roundCoordinate(right - left),
-    height: roundCoordinate(bottom - top)
+    x: nextLeft,
+    y: nextTop,
+    width: roundCoordinate(nextRight - nextLeft),
+    height: roundCoordinate(nextBottom - nextTop)
   };
   return updateTextDrawElement(source, elementId, {rect:nextRect});
 }

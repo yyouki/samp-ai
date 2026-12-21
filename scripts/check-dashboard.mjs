@@ -99,6 +99,19 @@ assert.equal(resizedNorthWest.layout.elements[1].rect.x, 0);
 assert.equal(resizedNorthWest.layout.elements[1].rect.y, 0);
 assert.equal(resizedNorthWest.layout.elements[1].rect.width, 470);
 assert.equal(resizedNorthWest.layout.elements[1].rect.height, 66);
+const fractionalLayout = updateTextDrawElement(validSample.layout, "power-status", {
+  rect: { x: 10.05, y: 20.05, width: 100.01, height: 60.01 }
+});
+const fractionalMove = moveTextDrawElement(fractionalLayout.layout, "power-status", 1000, 1000);
+const fractionalMovedRect = fractionalMove.layout.elements[2].rect;
+assert.ok(fractionalMovedRect.x + fractionalMovedRect.width <= 640);
+assert.ok(fractionalMovedRect.y + fractionalMovedRect.height <= 480);
+const fractionalResize = resizeTextDrawElement(fractionalLayout.layout, "power-status", "se", 1000, 1000);
+const fractionalResizedRect = fractionalResize.layout.elements[2].rect;
+assert.ok(fractionalResizedRect.x + fractionalResizedRect.width <= 640);
+assert.ok(fractionalResizedRect.y + fractionalResizedRect.height <= 480);
+assert.equal(fractionalResizedRect.x + fractionalResizedRect.width, 640);
+assert.equal(fractionalResizedRect.y + fractionalResizedRect.height, 480);
 const minResized = resizeTextDrawElement(validSample.layout, "header-title", "e", -1000, 0);
 assert.equal(minResized.layout.elements[1].rect.width, 1);
 assert.throws(() => resizeTextDrawElement(validSample.layout, "header-title", "invalid", 1, 1), /handle/);
