@@ -82,16 +82,6 @@ stock SampAI_FindTrackedObjectSlot(const projectId[], const objectId[])
     return -1;
 }
 
-stock SampAI_FindTrackedRuntimeObjectSlot(runtimeObjectId)
-{
-    for (new slot = 0; slot < SAMP_AI_MAX_CREATED_OBJECTS; slot++)
-    {
-        if (!g_SampAiCreatedObjectTracked[slot]) continue;
-        if (g_SampAiCreatedObjectRuntimeId[slot] == runtimeObjectId) return slot;
-    }
-    return -1;
-}
-
 stock SampAI_FindFreeCreatedObjectSlot()
 {
     for (new slot = 0; slot < SAMP_AI_MAX_CREATED_OBJECTS; slot++)
@@ -159,37 +149,6 @@ stock bool:SampAI_FloatMatches(Float:left, Float:right)
     return (right - left) <= 0.5;
 }
 
-// Verify a live native object against the immutable inventory snapshot before adoption.
-// This is a consistency check, not cryptographic proof of who created the object.
-stock bool:SampAI_MatchesNativeObjectSnapshot(
-    runtimeObjectId,
-    modelId,
-    Float:x,
-    Float:y,
-    Float:z,
-    Float:rx,
-    Float:ry,
-    Float:rz
-)
-{
-    if (runtimeObjectId < 0 || runtimeObjectId > 65535) return false;
-    if (!IsValidObject(runtimeObjectId)) return false;
-    if (GetObjectModel(runtimeObjectId) != modelId) return false;
-
-    new Float:actualX, Float:actualY, Float:actualZ;
-    new Float:actualRX, Float:actualRY, Float:actualRZ;
-    if (!GetObjectPos(runtimeObjectId, actualX, actualY, actualZ)) return false;
-    // GetObjectRot writes to its output variables and has no documented return value.
-    GetObjectRot(runtimeObjectId, actualRX, actualRY, actualRZ);
-
-    return SampAI_FloatMatches(actualX, x) &&
-        SampAI_FloatMatches(actualY, y) &&
-        SampAI_FloatMatches(actualZ, z) &&
-        SampAI_FloatMatches(actualRX, rx) &&
-        SampAI_FloatMatches(actualRY, ry) &&
-        SampAI_FloatMatches(actualRZ, rz);
-}
-
 // Runtime IDs can be reused by the game after deletion. Verify the current
 // native object still matches this process-local registry before destruction.
 stock bool:SampAI_IsTrackedObjectStillOwned(slot)
@@ -197,16 +156,22 @@ stock bool:SampAI_IsTrackedObjectStillOwned(slot)
     if (slot < 0 || slot >= SAMP_AI_MAX_CREATED_OBJECTS) return false;
     if (!g_SampAiCreatedObjectTracked[slot]) return false;
 
-    return SampAI_MatchesNativeObjectSnapshot(
-        g_SampAiCreatedObjectRuntimeId[slot],
-        g_SampAiCreatedObjectModelId[slot],
-        g_SampAiCreatedObjectPosition[slot][0],
-        g_SampAiCreatedObjectPosition[slot][1],
-        g_SampAiCreatedObjectPosition[slot][2],
-        g_SampAiCreatedObjectRotation[slot][0],
-        g_SampAiCreatedObjectRotation[slot][1],
-        g_SampAiCreatedObjectRotation[slot][2]
-    );
+    new runtimeObjectId = g_SampAiCreatedObjectRuntimeId[slot];
+    if (!IsValidObject(runtimeObjectId)) return false;
+    if (GetObjectModel(runtimeObjectId) != g_SampAiCreatedObjectModelId[slot]) return false;
+
+    new Float:x, Float:y, Float:z, Float:rx, Float:ry, Float:rz;
+    if (!GetObjectPos(runtimeObjectId, x, y, z)) return false;
+    // GetObjectRot writes to its output variables and has no documented return value.
+    GetObjectRot(runtimeObjectId, rx, ry, rz);
+
+    if (!SampAI_FloatMatches(x, g_SampAiCreatedObjectPosition[slot][0])) return false;
+    if (!SampAI_FloatMatches(y, g_SampAiCreatedObjectPosition[slot][1])) return false;
+    if (!SampAI_FloatMatches(z, g_SampAiCreatedObjectPosition[slot][2])) return false;
+    if (!SampAI_FloatMatches(rx, g_SampAiCreatedObjectRotation[slot][0])) return false;
+    if (!SampAI_FloatMatches(ry, g_SampAiCreatedObjectRotation[slot][1])) return false;
+    if (!SampAI_FloatMatches(rz, g_SampAiCreatedObjectRotation[slot][2])) return false;
+    return true;
 }
 
 stock SampAI_StartPlayerSession(playerid)
@@ -460,7 +425,6 @@ stock SampAI_BuildHello(body[], maxlen)
     // Advertise only actions that this reference script actually dispatches.
     JSON_ArrayAppendString(capabilities, "context.player_state");
     JSON_ArrayAppendString(capabilities, "mapping.create_object");
-    JSON_ArrayAppendString(capabilities, "mapping.adopt_object");
     JSON_ArrayAppendString(capabilities, "mapping.destroy_object");
     JSON_ArrayAppendString(capabilities, "mapping.restore_object");
     JSON_ArrayAppendString(capabilities, "mapping.preview_player_object");
@@ -1070,121 +1034,6 @@ stock bool:SampAI_ExecuteTask(
         JSON_ObjectSetInt(outputNode, "requested_interior_id", interiorId);
         JSON_ObjectSetInt(outputNode, "requested_virtual_world_id", virtualWorldId);
         JSON_ObjectSetInt(outputNode, "runtime_object_id", nativeObjectId);
-        return true;
-    }
-
-
-    if (!strcmp(actionId, "mapping.adopt_object", true))
-    {
-        new operationId[129], objectId[101], projectId[101];
-        new runtimeObjectId, modelId, interiorId, virtualWorldId;
-        new existingSlot, runtimeSlot, freeSlot;
-        new Float:x, Float:y, Float:z, Float:rx, Float:ry, Float:rz;
-
-        if (!JSON_GetStringByPath(payloadNode, "operation_id", operationId, sizeof(operationId)) ||
-            !JSON_GetStringByPath(payloadNode, "object_id", objectId, sizeof(objectId)) ||
-            !JSON_GetStringByPath(payloadNode, "project_id", projectId, sizeof(projectId)) ||
-            !JSON_GetIntByPath(payloadNode, "runtime_object_id", runtimeObjectId) ||
-            !JSON_GetIntByPath(payloadNode, "model_id", modelId) ||
-            !JSON_GetIntByPath(payloadNode, "interior_id", interiorId) ||
-            !JSON_GetIntByPath(payloadNode, "virtual_world_id", virtualWorldId) ||
-            !SampAI_ReadVector(payloadNode, "position", x, y, z) ||
-            !SampAI_ReadVector(payloadNode, "rotation", rx, ry, rz))
-        {
-            format(errorCode, errorCodeSize, "MAPPING_ADOPT_PAYLOAD_INVALID");
-            format(errorMessage, errorMessageSize, "The mapping.adopt_object payload is incomplete.");
-            return false;
-        }
-
-        if (!strlen(operationId) || !strlen(objectId) || !strlen(projectId) ||
-            runtimeObjectId < 0 || runtimeObjectId > 65535 ||
-            modelId < 1 || modelId > 65535)
-        {
-            format(errorCode, errorCodeSize, "MAPPING_ADOPT_VALUE_INVALID");
-            format(errorMessage, errorMessageSize, "Object identity, runtime_object_id, or model_id is outside the supported range.");
-            return false;
-        }
-
-        if (interiorId != 0 || virtualWorldId != 0)
-        {
-            format(errorCode, errorCodeSize, "MAPPING_CONTEXT_UNSUPPORTED");
-            format(errorMessage, errorMessageSize,
-                "This Pawn reference adapter can adopt only global objects recorded in interior 0 and virtual world 0.");
-            return false;
-        }
-
-        existingSlot = SampAI_FindTrackedObjectSlot(projectId, objectId);
-        if (existingSlot != -1)
-        {
-            if (g_SampAiCreatedObjectRuntimeId[existingSlot] != runtimeObjectId ||
-                g_SampAiCreatedObjectModelId[existingSlot] != modelId ||
-                !SampAI_FloatMatches(x, g_SampAiCreatedObjectPosition[existingSlot][0]) ||
-                !SampAI_FloatMatches(y, g_SampAiCreatedObjectPosition[existingSlot][1]) ||
-                !SampAI_FloatMatches(z, g_SampAiCreatedObjectPosition[existingSlot][2]) ||
-                !SampAI_FloatMatches(rx, g_SampAiCreatedObjectRotation[existingSlot][0]) ||
-                !SampAI_FloatMatches(ry, g_SampAiCreatedObjectRotation[existingSlot][1]) ||
-                !SampAI_FloatMatches(rz, g_SampAiCreatedObjectRotation[existingSlot][2]) ||
-                !SampAI_IsTrackedObjectStillOwned(existingSlot))
-            {
-                format(errorCode, errorCodeSize, "MAPPING_OBJECT_ADOPTION_CONFLICT");
-                format(errorMessage, errorMessageSize,
-                    "The logical object is already tracked with a different runtime identity or snapshot.");
-                return false;
-            }
-        }
-        else
-        {
-            runtimeSlot = SampAI_FindTrackedRuntimeObjectSlot(runtimeObjectId);
-            if (runtimeSlot != -1)
-            {
-                format(errorCode, errorCodeSize, "MAPPING_OBJECT_ADOPTION_RUNTIME_CONFLICT");
-                format(errorMessage, errorMessageSize,
-                    "The runtime object ID is already assigned to a different logical object in this filterscript.");
-                return false;
-            }
-
-            freeSlot = SampAI_FindFreeCreatedObjectSlot();
-            if (freeSlot == -1)
-            {
-                format(errorCode, errorCodeSize, "MAPPING_OBJECT_LIMIT");
-                format(errorMessage, errorMessageSize, "The Pawn adapter reached its configured object limit.");
-                return false;
-            }
-
-            if (!SampAI_MatchesNativeObjectSnapshot(runtimeObjectId, modelId, x, y, z, rx, ry, rz))
-            {
-                format(errorCode, errorCodeSize, "MAPPING_OBJECT_ADOPTION_MISMATCH");
-                format(errorMessage, errorMessageSize,
-                    "The native object is invalid or its model/transform does not match the durable inventory snapshot; no registry entry was created.");
-                return false;
-            }
-
-            if (!SampAI_RegisterCreatedObject(
-                freeSlot,
-                projectId,
-                objectId,
-                runtimeObjectId,
-                modelId,
-                x, y, z,
-                rx, ry, rz
-            ))
-            {
-                format(errorCode, errorCodeSize, "MAPPING_OBJECT_ADOPTION_FAILED");
-                format(errorMessage, errorMessageSize, "The verified native object could not be registered in the active filterscript.");
-                return false;
-            }
-        }
-
-        JSON_ObjectSetString(outputNode, "object_id", objectId);
-        JSON_ObjectSetString(outputNode, "project_id", projectId);
-        JSON_ObjectSetInt(outputNode, "model_id", modelId);
-        SampAI_AddVector(documentId, outputNode, "position", x, y, z);
-        SampAI_AddVector(documentId, outputNode, "rotation", rx, ry, rz);
-        JSON_ObjectSetString(outputNode, "scope", "global");
-        JSON_ObjectSetInt(outputNode, "requested_interior_id", interiorId);
-        JSON_ObjectSetInt(outputNode, "requested_virtual_world_id", virtualWorldId);
-        JSON_ObjectSetInt(outputNode, "runtime_object_id", runtimeObjectId);
-        JSON_ObjectSetBool(outputNode, "adopted", true);
         return true;
     }
 

@@ -112,58 +112,6 @@ const createObjectAction: AdapterActionDefinition = {
   }
 };
 
-
-const adoptObjectAction: AdapterActionDefinition = {
-  id: "mapping.adopt_object",
-  description: "Re-adopt an existing global native object into the active Pawn filterscript registry after validating its runtime ID, model, and transform against an inventory snapshot.",
-  requiredCapabilities: ["mapping.adopt_object"],
-  effect: "mutate",
-  risk: "high",
-  // Replays revalidate and reuse the same registry entry without changing the game object.
-  idempotent: true,
-  compensation: "manual",
-  payloadSchema: {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      operation_id: portableId(8, 128),
-      object_id: portableId(1, 100),
-      project_id: portableId(1, 100),
-      runtime_object_id: { type: "integer", minimum: 0, maximum: 65535 },
-      model_id: { type: "integer", minimum: 1, maximum: 65535 },
-      position: vectorSchema,
-      rotation: vectorSchema,
-      interior_id: { const: 0 },
-      virtual_world_id: { const: 0 }
-    },
-    required: [
-      "operation_id", "object_id", "project_id", "runtime_object_id",
-      "model_id", "position", "rotation", "interior_id", "virtual_world_id"
-    ]
-  },
-  resultSchema: {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      object_id: portableId(1, 100),
-      project_id: portableId(1, 100),
-      runtime_object_id: { type: "integer", minimum: 0, maximum: 65535 },
-      model_id: { type: "integer", minimum: 1, maximum: 65535 },
-      position: vectorSchema,
-      rotation: vectorSchema,
-      scope: { const: "global" },
-      requested_interior_id: { const: 0 },
-      requested_virtual_world_id: { const: 0 },
-      adopted: { const: true }
-    },
-    required: [
-      "object_id", "project_id", "runtime_object_id", "model_id",
-      "position", "rotation", "scope", "requested_interior_id",
-      "requested_virtual_world_id", "adopted"
-    ]
-  }
-};
-
 const destroyObjectAction: AdapterActionDefinition = {
   id: "mapping.destroy_object",
   description: "Destroy a server-created global object only when its logical ID, project, runtime ID, and current native snapshot match the active Pawn filterscript registry.",
@@ -420,7 +368,6 @@ export function registerPawnAdapterActions(
 ): void {
   registry.register(playerStateAction);
   registry.register(createObjectAction);
-  registry.register(adoptObjectAction);
   registry.register(destroyObjectAction);
   registry.register(restoreObjectAction);
   registry.register(previewPlayerObjectAction);
@@ -434,7 +381,6 @@ export function listPawnAdapterActions(): readonly AdapterActionDefinition[] {
   return Object.freeze([
     playerStateAction,
     createObjectAction,
-    adoptObjectAction,
     destroyObjectAction,
     restoreObjectAction,
     previewPlayerObjectAction,
