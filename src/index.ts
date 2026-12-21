@@ -39,3 +39,5 @@ export * from "./shared/contracts.js";
 export * from "./adapters/pawn/register-pawn-actions.js";
 export * from "./mapping/preview-edit-orchestrator.js";
 export * from "./mapping/layout-planner.js";
+
+export * from "./agent/provider-usage-budget.js";

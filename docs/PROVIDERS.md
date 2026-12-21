@@ -19,6 +19,9 @@ The implementation:
 - sends prior tool results as `function_call_output` items with the matching `call_id`;
 - accepts an injected fetch implementation for deterministic tests;
 - passes the agent AbortSignal to the HTTP request;
+- exposes stable `providerId` / `modelId` identifiers for optional usage policies;
+- reports normalized input, output, and cached-input token counts when the API response includes usage metadata;
+- honors the per-request `maxOutputTokens` cap.
 - avoids logging or returning the API key in provider errors;
 - requires HTTPS for non-loopback provider URLs, allowing plain HTTP only for local development.
 
@@ -56,4 +59,4 @@ Implement `ModelProvider.complete()` and map:
 - provider response text and tool calls;
 - cancellation and provider errors.
 
-The provider must not bypass SAMP.AI's tool dispatcher or invoke tools directly. Add mock-fetch tests for successful text, tool calls, malformed arguments, API errors, and cancellation.
+The provider must not bypass SAMP.AI's tool dispatcher or invoke tools directly. Add mock-fetch tests for successful text, tool calls, usage metadata, malformed arguments, API errors, and cancellation. Optional budget enforcement is described in [Provider Token and Cost Budgets](PROVIDER_USAGE_BUDGETS.md).

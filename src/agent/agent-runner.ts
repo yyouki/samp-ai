@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AuthorizationError, SampAiError } from "../core/errors.js";
 import { ExecutionContextFactory } from "../security/execution-context-factory.js";
 import { SkillRegistry } from "../extensions/skill-registry.js";
 import { SkillToolDispatcher } from "../extensions/skill-tool-dispatcher.js";
 import type { ExecutionContext } from "../shared/contracts.js";
+import type { ProviderUsageBudgetPort } from "./provider-usage-budget.js";
 import type {
   AgentMessage,
   AgentRunRequest,
@@ -20,6 +21,8 @@ const DEFAULT_MAX_TOOL_CALLS = 12;
 const HARD_MAX_TOOL_CALLS = 32;
 const DEFAULT_TIMEOUT_MS = 45_000;
 const HARD_MAX_TIMEOUT_MS = 120_000;
+const DEFAULT_MAX_OUTPUT_TOKENS = 2048;
+const HARD_MAX_OUTPUT_TOKENS = 32_000;
 
 interface ToolRoute {
   readonly extensionId: string;
@@ -48,13 +51,24 @@ function clampInteger(
   return Math.min(maximum, Math.max(minimum, Math.trunc(value)));
 }
 
+function estimateInputTokens(request: {
+  readonly systemInstructions: string;
+  readonly messages: readonly AgentMessage[];
+  readonly tools: readonly ProviderTool[];
+}): number {
+  // UTF-8 byte count is deliberately conservative; provider tokenization can be lower.
+  const serialized = JSON.stringify(request);
+  return Math.max(1, Buffer.byteLength(serialized, "utf8"));
+}
+
 export class AgentRunner {
   constructor(
     private readonly provider: ModelProvider,
     private readonly conversations: ConversationStore,
     private readonly skills: SkillRegistry,
     private readonly dispatcher: SkillToolDispatcher,
-    private readonly contexts: ExecutionContextFactory
+    private readonly contexts: ExecutionContextFactory,
+    private readonly usageBudget?: ProviderUsageBudgetPort
   ) {}
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
@@ -86,6 +100,14 @@ export class AgentRunner {
       1000,
       HARD_MAX_TIMEOUT_MS
     );
+    const providerOutputCeiling = this.provider.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+    const requestedOutputTokens = clampInteger(
+      request.maxOutputTokens,
+      providerOutputCeiling,
+      16,
+      HARD_MAX_OUTPUT_TOKENS
+    );
+    const maxOutputTokens = Math.min(requestedOutputTokens, providerOutputCeiling);
 
     // JSON tuple avoids key collisions if identifiers contain separators.
     const conversationKey = JSON.stringify([
@@ -232,12 +254,63 @@ export class AgentRunner {
         }
 
         steps = step;
-        const providerResponse = await this.provider.complete({
+        const providerRequest = {
           systemInstructions,
           messages: Object.freeze([...messages]),
-          tools: Object.freeze([...providerTools]),
-          signal: controller.signal
-        });
+          tools: Object.freeze([...providerTools])
+        };
+        if (this.usageBudget && (!this.provider.providerId || !this.provider.modelId)) {
+          throw new SampAiError(
+            "Usage-budget enforcement requires stable providerId and modelId values on the provider adapter.",
+            "PROVIDER_USAGE_IDENTITY_REQUIRED"
+          );
+        }
+        const budgetReservation = this.usageBudget
+          ? await this.usageBudget.reserve({
+              serverInstanceId: request.serverInstanceId,
+              actorId: request.principal.subject,
+              ...(request.projectId ? { projectId: request.projectId } : {}),
+              providerId: this.provider.providerId ?? "",
+              modelId: this.provider.modelId ?? "",
+              requestId: randomUUID(),
+              estimatedInputTokens: estimateInputTokens(providerRequest),
+              maxOutputTokens
+            })
+          : undefined;
+
+        if (controller.signal.aborted) {
+          if (budgetReservation) {
+            await this.usageBudget!.release(budgetReservation.reservationId);
+          }
+          throw new SampAiError("Provider request was cancelled before dispatch.", "PROVIDER_CANCELLED");
+        }
+
+        let providerResponse;
+        try {
+          providerResponse = await this.provider.complete({
+            ...providerRequest,
+            maxOutputTokens,
+            signal: controller.signal
+          });
+        } catch (error) {
+          if (budgetReservation) {
+            try {
+              // A lost network response may still have incurred provider usage; charge the reservation.
+              await this.usageBudget!.settle(budgetReservation.reservationId);
+            } catch {
+              throw new SampAiError(
+                "Provider outcome is unknown and usage settlement failed; inspect the reservation before retrying.",
+                "PROVIDER_USAGE_SETTLEMENT_FAILED"
+              );
+            }
+          }
+          throw error;
+        }
+
+        if (budgetReservation) {
+          // Do not dispatch model tool calls until usage has been durably accounted.
+          await this.usageBudget!.settle(budgetReservation.reservationId, providerResponse.usage);
+        }
 
         const requestedCalls = providerResponse.toolCalls ?? [];
         const remainingToolCalls = Math.max(0, maxToolCalls - toolCalls);

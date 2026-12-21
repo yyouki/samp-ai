@@ -50,6 +50,7 @@ npm run build
 | `src/agent/contracts.ts` | Provider-neutral model and conversation contracts |
 | `src/agent/in-memory-conversation-store.ts` | Development conversation history store |
 | `src/agent/postgres-conversation-store.ts` | Durable server/actor/project/session-scoped PostgreSQL history |
+| `src/agent/provider-usage-budget.ts` | Provider-neutral token/cost reservations and PostgreSQL usage accounting |
 | `src/agent/agent-runner.ts` | Bounded model/tool orchestration loop |
 | `src/providers/openai-responses-provider.ts` | Optional OpenAI Responses API provider adapter |
 | `src/adapters/mock/register-mock-tools.ts` | Deterministic mock mapping inspection tool |
@@ -122,7 +123,7 @@ The mock tool is for tests and development. It does not connect to an open.mp se
 
 The provider-neutral agent runner exposes only tools attached to skills enabled for the current server and visible to the authenticated actor. Every tool call is routed through the skill dispatcher and the permission-aware executor. The loop has capped steps, capped tool calls, a time budget, and cancellation support.
 
-The included in-memory conversation store is for tests and local development only. PostgresAgentConversationStore provides durable scoped history, transactional append batches, bounded retention, and exact-scope deletion. See [PostgreSQL Conversation Storage](POSTGRESQL_CONVERSATIONS.md). The agent loop exposes only tools from enabled skills, caps history/steps/tool calls/time/output, uses provider-compatible tool names, and propagates cancellation to tool handlers. An optional OpenAI Responses API provider is included; other providers remain independent adapters.
+The included in-memory conversation store is for tests and local development only. PostgresAgentConversationStore provides durable scoped history, transactional append batches, bounded retention, and exact-scope deletion. PostgresProviderUsageBudgetStore reserves token/cost allowances before provider dispatch and settles normalized usage metadata. See [PostgreSQL Conversation Storage](POSTGRESQL_CONVERSATIONS.md) and [Provider Usage Budgets](PROVIDER_USAGE_BUDGETS.md). The agent loop exposes only tools from enabled skills, caps history/steps/tool calls/time/output, uses provider-compatible tool names, and propagates cancellation to tool handlers. An optional OpenAI Responses API provider is included; other providers remain independent adapters.
 
 ## Important boundaries
 

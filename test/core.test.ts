@@ -959,8 +959,12 @@ test("agent runner exposes only active skill tools and executes through the skil
   );
   const dispatcher = new SkillToolDispatcher(skills, toolExecutor);
   let providerCalls = 0;
+  const usageEvents: string[] = [];
   const provider: ModelProvider = {
+    providerId: "mock-provider",
+    modelId: "mock-model",
     complete: async (request) => {
+      assert.equal(request.maxOutputTokens, 2048);
       providerCalls += 1;
       if (providerCalls === 1) {
         assert.equal(request.tools.length, 1);
@@ -968,6 +972,7 @@ test("agent runner exposes only active skill tools and executes through the skil
         assert.ok(request.tools[0]?.description.includes("community.scene-auditor.inspect"));
         return {
           content: "I will inspect the project.",
+          usage: { inputTokens: 120, outputTokens: 18 },
           toolCalls: [{
             id: "call-01",
             name: request.tools[0]!.name,
@@ -977,16 +982,51 @@ test("agent runner exposes only active skill tools and executes through the skil
       }
 
       assert.equal(request.messages.at(-1)?.role, "tool");
-      return { content: "The project inspection completed." };
+      return {
+        content: "The project inspection completed.",
+        usage: { inputTokens: 160, outputTokens: 12 }
+      };
     }
   };
 
+  const usageBudget = {
+    reserve: async (input: {
+      readonly requestId: string;
+      readonly estimatedInputTokens: number;
+      readonly maxOutputTokens: number;
+    }) => {
+      usageEvents.push("reserve");
+      assert.ok(input.estimatedInputTokens > 0);
+      assert.equal(input.maxOutputTokens, 2048);
+      return {
+        reservationId: "reservation-" + usageEvents.length,
+        inputTokensReserved: input.estimatedInputTokens,
+        outputTokensReserved: input.maxOutputTokens,
+        costMicrosReserved: 1,
+        expiresAt: new Date(Date.now() + 60_000).toISOString()
+      };
+    },
+    settle: async (_reservationId: string, usage?: { inputTokens: number; outputTokens: number }) => {
+      usageEvents.push("settle");
+      return {
+        inputTokens: usage?.inputTokens ?? 0,
+        outputTokens: usage?.outputTokens ?? 0,
+        costMicros: 1,
+        usageReported: usage !== undefined,
+        exceededReservation: false
+      };
+    },
+    release: async () => {
+      usageEvents.push("release");
+    }
+  };
   const runner = new AgentRunner(
     provider,
     new InMemoryAgentConversationStore(),
     skills,
     dispatcher,
-    contexts
+    contexts,
+    usageBudget
   );
 
   const result = await runner.run({
@@ -1001,6 +1041,50 @@ test("agent runner exposes only active skill tools and executes through the skil
   assert.equal(result.steps, 2);
   assert.equal(result.toolCalls, 1);
   assert.equal(result.stoppedBecause, "completed");
+  assert.equal(usageEvents.filter((event) => event === "reserve").length, 2);
+  assert.equal(usageEvents.filter((event) => event === "settle").length, 2);
+
+  let deniedProviderCalled = false;
+  const deniedRunner = new AgentRunner(
+    {
+      providerId: "mock-provider",
+      modelId: "mock-model",
+      complete: async () => {
+        deniedProviderCalled = true;
+        return { content: "This call must not happen." };
+      }
+    },
+    new InMemoryAgentConversationStore(),
+    skills,
+    dispatcher,
+    contexts,
+    {
+      reserve: async () => {
+        throw Object.assign(
+          new Error("Configured provider usage budget is exhausted."),
+          { code: "PROVIDER_USAGE_TOKEN_BUDGET_EXCEEDED" }
+        );
+      },
+      settle: async () => {
+        throw new Error("No reservation should be settled.");
+      },
+      release: async () => undefined
+    }
+  );
+  await assert.rejects(
+    () => deniedRunner.run({
+      principal: { subject: "mapper-01" },
+      serverInstanceId: "server-agent",
+      projectId: "hospital",
+      sessionId: "session-budget-denied",
+      userMessage: "This request should be blocked before provider dispatch."
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "PROVIDER_USAGE_TOKEN_BUDGET_EXCEEDED"
+  );
+  assert.equal(deniedProviderCalled, false);
 });
 
 test("agent runner cannot call a tool absent from the current enabled skill set", async () => {
@@ -1177,6 +1261,11 @@ test("OpenAI Responses provider maps text and function-call output items", async
     return new Response(JSON.stringify({
       id: "resp_test_001",
       status: "completed",
+      usage: {
+        input_tokens: 40,
+        output_tokens: 5,
+        input_tokens_details: { cached_tokens: 10 }
+      },
       output: [
         {
           type: "message",
@@ -1227,7 +1316,10 @@ test("OpenAI Responses provider maps text and function-call output items", async
   const sentTools = capturedBody?.tools as Array<Record<string, unknown>>;
   assert.equal(sentTools[0]?.type, "function");
   assert.equal(sentTools[0]?.strict, false);
+  assert.equal(provider.providerId, "openai");
+  assert.equal(provider.modelId, "test-model");
   assert.equal(result.content, "Saya akan memeriksa mapping.");
+  assert.deepEqual(result.usage, { inputTokens: 40, outputTokens: 5, cachedInputTokens: 10 });
   assert.deepEqual(result.toolCalls, [{
     id: "call_scene_001",
     name: "samp_0123456789abcdef01234567",

@@ -29,15 +29,30 @@ export interface ModelProviderRequest {
   readonly systemInstructions: string;
   readonly messages: readonly AgentMessage[];
   readonly tools: readonly ProviderTool[];
+  readonly maxOutputTokens?: number;
   readonly signal: AbortSignal;
+}
+
+export interface ModelProviderUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens?: number;
 }
 
 export interface ModelProviderResponse {
   readonly content: string;
   readonly toolCalls?: readonly ProviderToolCall[];
+  /** Omit only when the provider does not return usage metadata. */
+  readonly usage?: ModelProviderUsage;
 }
 
 export interface ModelProvider {
+  /** Stable, lowercase provider identifier used for usage policies. */
+  readonly providerId?: string;
+  /** Exact model identifier used for usage policies and configured pricing. */
+  readonly modelId?: string;
+  /** Provider-enforced output ceiling, when the adapter has a configured limit. */
+  readonly maxOutputTokens?: number;
   complete(request: ModelProviderRequest): Promise<ModelProviderResponse>;
 }
 
@@ -50,6 +65,7 @@ export interface AgentRunLimits {
   readonly maxSteps?: number;
   readonly maxToolCalls?: number;
   readonly timeoutMs?: number;
+  readonly maxOutputTokens?: number;
 }
 
 export interface AgentRunRequest extends AgentRunLimits {

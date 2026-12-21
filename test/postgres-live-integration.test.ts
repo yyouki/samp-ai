@@ -23,6 +23,7 @@ import {
   PostgresAutonomyPolicyResolver,
   PostgresAuditSink,
   PostgresAgentConversationStore,
+  PostgresProviderUsageBudgetStore,
   ProtocolValidator,
   createDefaultSchemaValidator,
   type AdapterTaskResult,
@@ -113,6 +114,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0008_postgres_conversations.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0009_provider_usage_budgets.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -1632,6 +1636,175 @@ test("live PostgreSQL conversations enforce retention and exact-scope deletion",
       (await store.load(otherKey)).map((message) => message.content),
       ["other-project"]
     );
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL provider budgets reserve atomically across concurrent requests and settle usage", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const budgets = new PostgresProviderUsageBudgetStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      actorId: "usage-budget-actor",
+      projectId: "usage-budget-project",
+      providerId: "openai",
+      modelId: "budget-test-model"
+    };
+    await budgets.setPolicy({
+      ...scope,
+      maxInputTokensPerRequest: 100,
+      maxOutputTokensPerRequest: 50,
+      dailyTokenLimit: 100,
+      monthlyTokenLimit: 150,
+      inputCostMicrosPerMillionTokens: 1_000_000,
+      cachedInputCostMicrosPerMillionTokens: 500_000,
+      outputCostMicrosPerMillionTokens: 2_000_000,
+      dailyCostLimitMicros: 1000,
+      monthlyCostLimitMicros: 2000,
+      updatedBy: "usage-admin",
+      reason: "Integration test budget."
+    });
+
+    const requests = await Promise.allSettled([
+      budgets.reserve({
+        ...scope,
+        requestId: randomUUID(),
+        estimatedInputTokens: 80,
+        maxOutputTokens: 20
+      }),
+      budgets.reserve({
+        ...scope,
+        requestId: randomUUID(),
+        estimatedInputTokens: 80,
+        maxOutputTokens: 20
+      })
+    ]);
+    const successful = requests.filter((item) => item.status === "fulfilled");
+    const rejected = requests.filter((item) => item.status === "rejected");
+    assert.equal(successful.length, 1, "one concurrent reservation should fit the 100-token daily cap");
+    assert.equal(rejected.length, 1, "the concurrent reservation should observe the locked daily cap");
+    if (rejected[0]?.status === "rejected") {
+      assert.equal(
+        (rejected[0].reason as { code?: string }).code,
+        "PROVIDER_USAGE_TOKEN_BUDGET_EXCEEDED"
+      );
+    }
+
+    const reservation = successful[0];
+    assert.ok(reservation && reservation.status === "fulfilled");
+    const settled = await budgets.settle(reservation.value.reservationId, {
+      inputTokens: 20,
+      outputTokens: 10,
+      cachedInputTokens: 5
+    });
+    assert.equal(settled.usageReported, true);
+    assert.equal(settled.exceededReservation, false);
+    assert.equal(settled.costMicros, 38);
+
+    const usage = await budgets.getUsage(scope);
+    const daily = usage.find((period) => period.period === "day");
+    const monthly = usage.find((period) => period.period === "month");
+    assert.ok(daily);
+    assert.ok(monthly);
+    assert.equal(daily.inputTokensUsed, 20);
+    assert.equal(daily.outputTokensUsed, 10);
+    assert.equal(daily.tokensReserved, 0);
+    assert.equal(daily.costMicrosUsed, 38);
+    assert.equal(daily.costMicrosReserved, 0);
+    assert.deepEqual(
+      [monthly.inputTokensUsed, monthly.outputTokensUsed, monthly.tokensReserved],
+      [20, 10, 0]
+    );
+
+    const released = await budgets.reserve({
+      ...scope,
+      requestId: randomUUID(),
+      estimatedInputTokens: 20,
+      maxOutputTokens: 10
+    });
+    await budgets.release(released.reservationId);
+    const afterRelease = await budgets.getUsage(scope);
+    assert.equal(afterRelease.find((period) => period.period === "day")?.tokensReserved, 0);
+
+    const isolatedScope = { ...scope, projectId: "usage-budget-other-project" };
+    await budgets.setPolicy({
+      ...isolatedScope,
+      maxInputTokensPerRequest: 20,
+      maxOutputTokensPerRequest: 10,
+      dailyTokenLimit: 30,
+      inputCostMicrosPerMillionTokens: 0,
+      cachedInputCostMicrosPerMillionTokens: 0,
+      outputCostMicrosPerMillionTokens: 0,
+      updatedBy: "usage-admin",
+      reason: "Separate project budget."
+    });
+    const isolatedReservation = await budgets.reserve({
+      ...isolatedScope,
+      requestId: randomUUID(),
+      estimatedInputTokens: 20,
+      maxOutputTokens: 10
+    });
+    await budgets.release(isolatedReservation.reservationId);
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL provider budgets charge the full reservation when usage metadata is unavailable", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const budgets = new PostgresProviderUsageBudgetStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      actorId: "usage-fallback-actor",
+      projectId: "usage-fallback-project",
+      providerId: "local-provider",
+      modelId: "local-model"
+    };
+    await budgets.setPolicy({
+      ...scope,
+      maxInputTokensPerRequest: 100,
+      maxOutputTokensPerRequest: 50,
+      dailyTokenLimit: 100,
+      inputCostMicrosPerMillionTokens: 1_000_000,
+      cachedInputCostMicrosPerMillionTokens: 1_000_000,
+      outputCostMicrosPerMillionTokens: 2_000_000,
+      updatedBy: "usage-admin",
+      reason: "Fallback accounting test."
+    });
+    const reservation = await budgets.reserve({
+      ...scope,
+      requestId: randomUUID(),
+      estimatedInputTokens: 30,
+      maxOutputTokens: 10
+    });
+    const settlement = await budgets.settle(reservation.reservationId);
+    assert.equal(settlement.inputTokens, 30);
+    assert.equal(settlement.outputTokens, 10);
+    assert.equal(settlement.costMicros, 50);
+    assert.equal(settlement.usageReported, false);
+
+    const replay = await budgets.settle(reservation.reservationId);
+    assert.deepEqual(replay, settlement);
+    await assert.rejects(
+      () => budgets.release(reservation.reservationId),
+      hasErrorCode("PROVIDER_USAGE_RESERVATION_FINALIZED")
+    );
+
+    const usage = await budgets.getUsage(scope);
+    const daily = usage.find((period) => period.period === "day");
+    assert.ok(daily);
+    assert.equal(daily.inputTokensUsed, 30);
+    assert.equal(daily.outputTokensUsed, 10);
+    assert.equal(daily.costMicrosUsed, 50);
+    assert.equal(daily.tokensReserved, 0);
   } finally {
     await context.dispose();
   }
