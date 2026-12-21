@@ -64,7 +64,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Catat full game-server restart melalui operasi host-authenticated; invalidasi runtime handle lama dan fence operasi pending sebagai outcome_unknown.
 - [x] Tambahkan workflow recreation dua orang dengan verifikasi Ed25519 untuk object `missing_after_restart`; simpan bukti reviewer di PostgreSQL dan cegah retry saat hasil restore `outcome_unknown`.
 - [x] Tambahkan control-plane service host tepercaya yang netral terhadap framework untuk menggabungkan query/keputusan approval dan operasi inventory server object.
-- [ ] Bangun middleware autentikasi host produksi, route HTTP yang terlindungi, dan reviewer UI; pisahkan credential mesin adapter dari identitas manusia.
+- [x] Tambahkan Node.js host-admin HTTP gateway dengan principal autentikasi manusia yang diinjeksi, allowlist route/body yang ketat, dan kontrak penegakan CSRF yang eksplisit; identity provider produksi, session middleware, implementasi CSRF, rate limit, dan reviewer UI tetap menjadi tanggung jawab host.
+- [ ] Bangun reviewer dashboard produksi dan integrasikan identity provider/session system yang dikelola host.
 
 ## Fase 5–8
 
