@@ -1,0 +1,253 @@
+const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]')?.content || "__Host-samp-ai-csrf";
+const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
+const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const byId = (id) => document.getElementById(id);
+const state = { scope: null, overview: null, loading: false };
+
+class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+function node(tag, className, value) {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (value !== undefined && value !== null) item.textContent = String(value);
+  return item;
+}
+
+function setStatus(message, kind = "info") {
+  const target = byId("status-message");
+  target.className = "status-message status-message--" + kind;
+  target.textContent = message;
+}
+
+function cookie(name) {
+  const prefix = name + "=";
+  const part = document.cookie.split(";").map((value) => value.trim()).find((value) => value.startsWith(prefix));
+  return part ? part.slice(prefix.length) : "";
+}
+
+async function api(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (options.body !== undefined) headers.set("content-type", "application/json");
+  if (options.method && options.method !== "GET") {
+    const token = cookie(csrfCookieName);
+    if (!token) throw new ApiError("CSRF cookie is missing. Refresh the session before retrying.", 403);
+    headers.set(csrfHeaderName, token);
+  }
+  const response = await fetch(path, { ...options, headers, credentials: "same-origin", cache: "no-store" });
+  const raw = await response.text();
+  let payload = {};
+  if (raw) {
+    try { payload = JSON.parse(raw); }
+    catch { throw new ApiError("The host returned an unreadable response.", response.status); }
+  }
+  if (!response.ok) throw new ApiError(payload.error?.message || "Request failed with HTTP " + response.status + ".", response.status);
+  return payload.data;
+}
+
+function date(value) {
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(parsed) : "—";
+}
+function status(value) { return String(value || "unknown").replaceAll("_", " "); }
+function number(value) { return typeof value === "number" && Number.isFinite(value) ? value.toFixed(3) : "—"; }
+function field(label, value, mono = false) {
+  const wrapper = node("div", "detail-field");
+  wrapper.append(node("dt", "", label), node("dd", mono ? "mono" : "", value ?? "—"));
+  return wrapper;
+}
+function empty(message) { return node("p", "empty-state", message); }
+function basePath() {
+  if (!state.scope) throw new Error("Select a server and project first.");
+  return "/v1/host-admin/servers/" + encodeURIComponent(state.scope.server) + "/projects/" + encodeURIComponent(state.scope.project);
+}
+
+function renderApprovals() {
+  const host = byId("approvals-list");
+  host.replaceChildren();
+  const requests = state.overview?.approvals?.requests || [];
+  byId("approval-count").textContent = String(requests.filter((item) => item.status === "pending").length);
+  if (!requests.length) { host.append(empty("No pending approval requests for this project.")); return; }
+  for (const request of requests) {
+    const card = node("article", "review-card");
+    const header = node("div", "card-header");
+    header.append(node("span", "status-pill status-pill--" + request.status, status(request.status)), node("time", "muted", date(request.createdAt)));
+    card.append(header, node("h4", "", request.toolId));
+    const metadata = node("dl", "metadata-grid");
+    metadata.append(field("Requested by", request.requestedBy), field("Request ID", request.approvalRequestId, true), field("Revision ID", request.revisionId, true), field("Draft hash", request.draftHash, true));
+    card.append(metadata);
+    if (request.status === "pending") {
+      const actions = node("div", "card-actions");
+      const approve = node("button", "button button--primary", "Approve draft");
+      approve.type = "button";
+      approve.addEventListener("click", () => decide(request, "approve"));
+      const reject = node("button", "button button--danger", "Reject");
+      reject.type = "button";
+      reject.addEventListener("click", () => decide(request, "reject"));
+      actions.append(approve, reject);
+      card.append(actions);
+    }
+    host.append(card);
+  }
+}
+
+async function decide(request, decision) {
+  if (state.loading) return;
+  let body = {};
+  if (decision === "approve") {
+    if (!window.confirm("Approve this exact draft revision? This issues an approval receipt; it does not apply the mapping to the server.")) return;
+  } else {
+    const reason = window.prompt("Enter a reason for rejecting this draft:");
+    if (reason === null) return;
+    if (!reason.trim()) { setStatus("A rejection reason is required.", "error"); return; }
+    body = { reason: reason.trim() };
+  }
+  try {
+    setStatus("Submitting reviewer decision…");
+    await api(basePath() + "/approvals/" + encodeURIComponent(request.approvalRequestId) + "/" + decision, { method: "POST", body: JSON.stringify(body) });
+    setStatus(decision === "approve" ? "Approval receipt issued." : "Approval request rejected.", "success");
+    await loadProject(false);
+  } catch (error) { setStatus(error.message, "error"); }
+}
+
+function renderObjects() {
+  const host = byId("objects-list");
+  host.replaceChildren();
+  const records = state.overview?.objects || [];
+  const filter = byId("object-filter").value;
+  const objects = filter === "all" ? records : records.filter((item) => item.status === filter);
+  byId("object-count").textContent = String(records.length);
+  if (!objects.length) { host.append(empty("No objects match this status filter.")); return; }
+  for (const record of objects) {
+    const card = node("article", "object-card");
+    const header = node("div", "card-header");
+    header.append(node("span", "status-pill status-pill--" + record.status, status(record.status)), node("span", "muted", "Updated " + date(record.updatedAt)));
+    const position = record.snapshot?.position || {};
+    card.append(header, node("h4", "", "Model " + record.snapshot?.modelId), node("p", "mono object-id", record.objectId), node("p", "muted", "Position: " + [position.x, position.y, position.z].map(number).join(", ")));
+    const inspect = node("button", "button button--quiet", "Inspect object");
+    inspect.type = "button";
+    inspect.addEventListener("click", () => inspectObject(record.objectId));
+    card.append(inspect);
+    host.append(card);
+  }
+}
+
+function renderDecisions() {
+  const host = byId("decisions-list");
+  host.replaceChildren();
+  const decisions = state.overview?.approvals?.decisions || [];
+  if (!decisions.length) { host.append(empty("No approval decisions have been recorded for this project.")); return; }
+  for (const decision of decisions) {
+    const card = node("article", "review-card");
+    const header = node("div", "card-header");
+    header.append(node("span", "status-pill status-pill--" + decision.decision, status(decision.decision)), node("time", "muted", date(decision.decidedAt)));
+    const metadata = node("dl", "metadata-grid");
+    metadata.append(field("Decided by", decision.decidedBy), field("Approval request", decision.approvalRequestId, true), field("Revision ID", decision.revisionId, true));
+    if (decision.rejectionReason) metadata.append(field("Reason", decision.rejectionReason));
+    if (decision.approvalId) metadata.append(field("Approval receipt ID", decision.approvalId, true));
+    card.append(header, node("h4", "", decision.toolId), metadata);
+    host.append(card);
+  }
+}
+
+async function inspectObject(objectId) {
+  const inspector = byId("object-inspector");
+  const detail = byId("object-detail");
+  const eventsHost = byId("object-events");
+  inspector.hidden = false;
+  detail.replaceChildren(node("p", "muted", "Loading object details…"));
+  eventsHost.replaceChildren();
+  try {
+    const id = encodeURIComponent(objectId);
+    const [record, events] = await Promise.all([api(basePath() + "/objects/" + id), api(basePath() + "/objects/" + id + "/events?limit=100")]);
+    const position = record.snapshot?.position || {};
+    const details = node("dl", "metadata-grid metadata-grid--detail");
+    details.append(field("Object ID", record.objectId, true), field("Status", status(record.status)), field("Model ID", record.snapshot?.modelId), field("Revision ID", record.revisionId, true), field("Runtime object ID", record.runtimeObjectId), field("Generation", record.generation), field("Created by", record.createdBy), field("Created at", date(record.createdAt)), field("Position", [position.x, position.y, position.z].map(number).join(", ")));
+    detail.replaceChildren(details);
+    if (!Array.isArray(events) || !events.length) eventsHost.append(empty("No lifecycle events are recorded."));
+    else for (const event of events) {
+      const item = node("article", "event-item");
+      item.append(node("strong", "", status(event.operationKind)), node("time", "muted", date(event.occurredAt)), node("p", "", event.reason || "No reason recorded."), node("small", "mono muted", event.operationId));
+      eventsHost.append(item);
+    }
+    inspector.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) { detail.replaceChildren(node("p", "error-text", error.message)); }
+}
+
+async function loadProject(showLoading = true) {
+  const server = byId("server-input").value.trim();
+  const project = byId("project-input").value.trim();
+  if (!identifierPattern.test(server) || !identifierPattern.test(project)) { setStatus("Server and project IDs must be valid identifiers (1–128 characters).", "error"); return; }
+  if (state.loading) return;
+  state.loading = true;
+  state.scope = { server, project };
+  byId("scope-label").textContent = server + " / " + project;
+  byId("refresh-button").disabled = true;
+  if (showLoading) setStatus("Loading project overview…");
+  const query = new URLSearchParams({ approvalStatus: "pending", approvalLimit: "100", objectLimit: "100" });
+  try {
+    state.overview = await api(basePath() + "/overview?" + query.toString());
+    const url = new URL(window.location.href);
+    url.searchParams.set("server", server);
+    url.searchParams.set("project", project);
+    window.history.replaceState({}, "", url);
+    renderApprovals(); renderObjects(); renderDecisions();
+    setStatus("Project overview loaded. Reviewer permissions remain enforced by the host service.", "success");
+  } catch (error) {
+    state.overview = null;
+    renderApprovals(); renderObjects(); renderDecisions();
+    setStatus(error.message, "error");
+  } finally { state.loading = false; byId("refresh-button").disabled = false; }
+}
+
+async function signOut() {
+  if (!window.confirm("Sign out of this SAMP.AI host-admin session?")) return;
+  try {
+    await api("/auth/logout", { method: "POST", body: "{}" });
+    byId("app-shell").hidden = true;
+    byId("auth-screen").hidden = false;
+    byId("auth-message").textContent = "You have signed out.";
+    byId("login-link").hidden = false;
+  } catch (error) { setStatus(error.message, "error"); }
+}
+
+function activateTab(name) {
+  for (const tab of document.querySelectorAll("[data-tab]")) {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle("is-active", active);
+    tab.setAttribute("aria-selected", String(active));
+  }
+  for (const panel of ["approvals", "objects", "decisions"]) byId("panel-" + panel).hidden = panel !== name;
+}
+
+async function bootstrap() {
+  try {
+    const session = await api("/auth/session");
+    if (!session || typeof session.subject !== "string" || !session.subject) throw new Error("The host returned an invalid session response.");
+    byId("subject-label").textContent = "Signed in · " + session.subject;
+    byId("auth-screen").hidden = true;
+    byId("app-shell").hidden = false;
+    const params = new URLSearchParams(window.location.search);
+    byId("server-input").value = params.get("server") || "";
+    byId("project-input").value = params.get("project") || "";
+    if (byId("server-input").value && byId("project-input").value) await loadProject();
+  } catch (error) {
+    byId("app-shell").hidden = true;
+    byId("auth-screen").hidden = false;
+    byId("auth-message").textContent = error instanceof ApiError && error.status === 401
+      ? "A valid host-admin session is required to open the reviewer workspace."
+      : error instanceof ApiError && error.status === 404
+        ? "The host-admin session route is unavailable. Enable OIDC session routes and serve this dashboard on the same origin as the gateway."
+        : error.message || "Unable to verify the host-admin session.";
+    byId("login-link").hidden = false;
+  }
+}
+
+byId("scope-form").addEventListener("submit", (event) => { event.preventDefault(); void loadProject(); });
+byId("refresh-button").addEventListener("click", () => void loadProject());
+byId("logout-button").addEventListener("click", () => void signOut());
+byId("object-filter").addEventListener("change", renderObjects);
+byId("close-inspector").addEventListener("click", () => { byId("object-inspector").hidden = true; });
+for (const tab of document.querySelectorAll("[data-tab]")) tab.addEventListener("click", () => activateTab(tab.dataset.tab));
+void bootstrap();

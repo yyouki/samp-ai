@@ -1,0 +1,59 @@
+# Host-Admin Reviewer Dashboard
+
+> **Language:** [English](HOST_ADMIN_DASHBOARD.md) | [Bahasa Indonesia](id/HOST_ADMIN_DASHBOARD.md) · [Documentation index](INDEX.md)
+
+## Scope
+
+The first reviewer workspace is a dependency-free browser application in `dashboard/`. It uses the existing host-admin HTTP API and provides:
+
+- authenticated session bootstrap and local sign-out;
+- explicit server-instance and project scope selection;
+- pending approval queue with approve/reject actions;
+- approval decision history;
+- server-object inventory and read-only object/lifecycle inspection.
+
+This is an initial reviewer workspace, not the complete SAMP.AI dashboard. Project discovery, conversations, interactive mapping previews, TextDraw editing, and a unified audit explorer remain future work. The current host-admin API does not provide a server/project discovery endpoint, so reviewers enter the exact IDs they have been given.
+
+## Same-origin deployment
+
+Serve the `dashboard/` directory at `/dashboard/` from the same HTTPS origin as the host-admin gateway. Reverse-proxy `/auth/*` and `/v1/host-admin/*` to the gateway. Do not expose the gateway on a different browser origin or attempt to solve this with permissive CORS; the cookie session and CSRF design expects same-origin requests.
+
+Configure the OIDC login service with:
+
+~~~ts
+const loginOptions = {
+  ...existingOidcOptions,
+  postLoginPath: "/dashboard/"
+};
+// Pass loginOptions to the existing OIDC login-service factory/constructor.
+~~~
+
+The snippet shows only the dashboard-specific setting; retain the required OIDC and session options from [OIDC Host-Admin Login](OIDC_HOST_ADMIN_LOGIN.md). The OIDC callback redirects to the configured `postLoginPath`, and `/auth/oidc/start` accepts no caller-controlled return URL.
+
+The dashboard expects these browser endpoints on the same origin:
+
+- `GET /auth/session` — authenticated subject only;
+- `POST /auth/logout` — local session revocation;
+- `/v1/host-admin/servers/{server}/projects/{project}/...` — scoped reviewer API.
+
+A reverse proxy must preserve the request `Origin` seen by the session authenticator and must not remove the CSRF header. The default dashboard metadata uses cookie `__Host-samp-ai-csrf` and header `x-samp-ai-csrf`. If the host configures different names, change the `samp-ai-csrf-cookie` and `samp-ai-csrf-header` meta values in `dashboard/index.html` to match the host's OIDC/session configuration. The session cookie remains HttpOnly; JavaScript reads only the separate CSRF cookie and copies it into the configured request header.
+
+Use HTTPS in production. Keep the dashboard assets and API behind the same trusted origin, and consider a restrictive Content Security Policy such as `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'`.
+
+## Reviewer behavior and safety
+
+The browser does not submit a reviewer subject or permission claim. It bootstraps the current subject from `/auth/session`; every mapping API request is independently authenticated and authorized by the host. Approve and reject requests include the CSRF header, and the host authenticator must continue checking the exact `Origin` and the authenticated reviewer's scoped permissions.
+
+Approving a request issues and records a signed approval receipt for that exact request/revision. It does **not** automatically apply the draft to the game server. Applying remains a separate trusted operation that must validate the receipt, revision hash, server/project scope, and `mapping.apply` permission. Rejection requires a reason. Object inspection is read-only; reconciliation and other object mutations are intentionally not exposed by this initial dashboard.
+
+All untrusted API values are rendered as text, not HTML. API requests use same-origin credentials and `no-store`. The dashboard never receives the session token or the ID token.
+
+## Validation
+
+Run:
+
+~~~sh
+npm run dashboard:check
+~~~
+
+This checks the browser module syntax and the dashboard asset/security invariants without adding a frontend framework or runtime dependency.

@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
 
+      - name: Validate reviewer dashboard assets
+        run: npm run dashboard:check
+
       - name: Check relative Markdown links
         run: npm run docs:check
 
@@ -181,6 +184,7 @@ jobs:
           set -Eeuo pipefail
           STAGE="$GITHUB_WORKSPACE/release-stage"
           mkdir -p "$STAGE/samp-ai/adapters/pawn/source" "$STAGE/samp-ai/docs"
+          cp -R dashboard "$STAGE/samp-ai/"
 
           cp package.json "$STAGE/samp-ai/"
           cp README.md "$STAGE/samp-ai/"

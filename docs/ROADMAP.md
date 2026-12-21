@@ -138,7 +138,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 The protocol and conformance tests should lead; additional adapters should not introduce language-specific behavior into the core.
 
 ## Phase 8 — Dashboard and ecosystem
-- [ ] Web dashboard for projects, conversation, previews, approvals, and audit.
+- [x] Initial same-origin reviewer workspace for the approval queue, decision history, project scope, and read-only server-object inspection.
+- [ ] Complete dashboard for project discovery, conversations, visual mapping previews, TextDraw editing, and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.
