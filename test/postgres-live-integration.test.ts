@@ -118,6 +118,9 @@ async function createIntegrationContext(
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0009_provider_usage_budgets.sql"), "utf8")
     );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0010_provider_usage_budget_policy_audit.sql"), "utf8")
+    );
 
     const adapters = new AdapterRegistry(
       new ProtocolValidator(createDefaultSchemaValidator())
@@ -228,11 +231,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events"].sort()
     );
   } finally {
     await context.dispose();
@@ -1805,6 +1808,94 @@ test("live PostgreSQL provider budgets charge the full reservation when usage me
     assert.equal(daily.outputTokensUsed, 10);
     assert.equal(daily.costMicrosUsed, 50);
     assert.equal(daily.tokensReserved, 0);
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL provider budget policy changes create append-only snapshots atomically", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const budgets = new PostgresProviderUsageBudgetStore(context.pool);
+    const scope = {
+      serverInstanceId: identity.serverInstanceId,
+      actorId: "usage-admin-audit-actor",
+      projectId: "usage-admin-audit-project",
+      providerId: "openai",
+      modelId: "audit-test-model"
+    };
+    const initialInput = {
+      ...scope,
+      maxInputTokensPerRequest: 100,
+      maxOutputTokensPerRequest: 40,
+      dailyTokenLimit: 1000,
+      inputCostMicrosPerMillionTokens: 1_000_000,
+      cachedInputCostMicrosPerMillionTokens: 500_000,
+      outputCostMicrosPerMillionTokens: 2_000_000,
+      updatedBy: "trusted-budget-admin",
+      reason: "Initial budget configuration."
+    };
+    const first = await budgets.setPolicy(initialInput);
+    let events = await budgets.listPolicyEvents(scope, 20);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.previousPolicy, undefined);
+    assert.equal(events[0]?.nextPolicy.maxInputTokensPerRequest, 100);
+    assert.equal(events[0]?.changedBy, "trusted-budget-admin");
+
+    const replay = await budgets.setPolicy(initialInput);
+    assert.equal(replay.policyId, first.policyId);
+    assert.equal((await budgets.listPolicyEvents(scope, 20)).length, 1, "unchanged policy must not append a duplicate event");
+
+    const updateInput = {
+      ...initialInput,
+      maxInputTokensPerRequest: 80,
+      dailyTokenLimit: 800,
+      reason: "Reduce the daily provider budget."
+    };
+    await budgets.setPolicy(updateInput);
+    events = await budgets.listPolicyEvents(scope, 20);
+    assert.equal(events.length, 2);
+    const updateEvent = events[0];
+    assert.ok(updateEvent);
+    assert.equal(updateEvent.previousPolicy?.maxInputTokensPerRequest, 100);
+    assert.equal(updateEvent.previousPolicy?.dailyTokenLimit, 1000);
+    assert.equal(updateEvent.nextPolicy.maxInputTokensPerRequest, 80);
+    assert.equal(updateEvent.nextPolicy.dailyTokenLimit, 800);
+
+    await context.pool.query(`
+      CREATE FUNCTION fail_provider_budget_policy_event_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected provider budget policy audit failure';
+      END;
+      $$
+    `);
+    await context.pool.query(`
+      CREATE TRIGGER fail_provider_budget_policy_event_insert
+      BEFORE INSERT ON samp_ai_provider_usage_policy_events
+      FOR EACH ROW EXECUTE FUNCTION fail_provider_budget_policy_event_insert();
+    `);
+
+    await assert.rejects(
+      () => budgets.setPolicy({
+        ...updateInput,
+        maxInputTokensPerRequest: 60,
+        reason: "This write must roll back with the failed audit insert."
+      }),
+      /injected provider budget policy audit failure/
+    );
+    const afterFailure = await budgets.getPolicy(scope);
+    assert.ok(afterFailure);
+    assert.equal(afterFailure.maxInputTokensPerRequest, 80);
+    assert.equal((await budgets.listPolicyEvents(scope, 20)).length, 2);
+
+    await context.pool.query(
+      "DROP TRIGGER fail_provider_budget_policy_event_insert ON samp_ai_provider_usage_policy_events"
+    );
+    await context.pool.query("DROP FUNCTION fail_provider_budget_policy_event_insert()");
   } finally {
     await context.dispose();
   }

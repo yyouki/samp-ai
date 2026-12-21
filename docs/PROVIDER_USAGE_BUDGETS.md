@@ -78,7 +78,7 @@ const runner = new AgentRunner(
 
 The example actor, model, rate, and quotas are placeholders. The host must use the authenticated actor subject and the exact provider/model identifier configured on the adapter.
 
-`setPolicy` is a storage operation, not an admin API. Never expose it directly to an untrusted client. Put it behind a host-authenticated authorization service and audit administrative changes.
+`setPolicy` is a storage operation, not an admin API. Never expose it directly to an untrusted client. Put it behind `TrustedProviderUsageBudgetAdministrationService`, which requires the scoped `provider.budget.manage` permission and records an immutable policy-change audit event in the same PostgreSQL transaction. See [Provider Budget Administration and Audit](PROVIDER_USAGE_BUDGET_ADMIN.md).
 
 ## Operations and limitations
 

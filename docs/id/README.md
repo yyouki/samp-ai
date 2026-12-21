@@ -29,6 +29,7 @@ Proyek ini belum menjadi aplikasi AI lengkap yang siap dijalankan. Backend host,
 - [Mapping revision, approval, dan audit PostgreSQL](POSTGRESQL_MAPPING_STORAGE.md)
 - [Penyimpanan percakapan PostgreSQL](POSTGRESQL_CONVERSATIONS.md)
 - [Anggaran token dan biaya provider](PROVIDER_USAGE_BUDGETS.md)
+- [Administrasi budget provider dan audit](PROVIDER_USAGE_BUDGET_ADMIN.md)
 - [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md)
 - [Penyimpanan Registry Adapter dan Credential](ADAPTER_STATE_STORAGE.md)
 - [Roadmap](ROADMAP.md)

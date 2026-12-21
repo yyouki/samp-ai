@@ -20,6 +20,7 @@
 | Penyimpanan mapping dan audit PostgreSQL | [Revision, Approval, dan Audit](POSTGRESQL_MAPPING_STORAGE.md) | [PostgreSQL Mapping Storage](../POSTGRESQL_MAPPING_STORAGE.md) |
 | Penyimpanan percakapan PostgreSQL | [Penyimpanan Percakapan](POSTGRESQL_CONVERSATIONS.md) | [PostgreSQL Conversations](../POSTGRESQL_CONVERSATIONS.md) |
 | Anggaran token dan biaya provider | [Anggaran Usage Provider](PROVIDER_USAGE_BUDGETS.md) | [Provider Usage Budgets](../PROVIDER_USAGE_BUDGETS.md) |
+| Administrasi budget provider | [Administrasi dan Audit](PROVIDER_USAGE_BUDGET_ADMIN.md) | [Provider Budget Administration](../PROVIDER_USAGE_BUDGET_ADMIN.md) |
 | Otoritas approval tepercaya | [Approval Ed25519](APPROVAL_AUTHORITY.md) | [Trusted Approval Authority](../APPROVAL_AUTHORITY.md) |
 | Audit keputusan approval | [Jejak Audit Keputusan](APPROVAL_DECISION_AUDIT.md) | [Decision Audit Trail](../APPROVAL_DECISION_AUDIT.md) |
 | Query review approval | [Antrean dan Riwayat Tepercaya](APPROVAL_REVIEW_QUERIES.md) | [Trusted Review Queries](../APPROVAL_REVIEW_QUERIES.md) |

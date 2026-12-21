@@ -20,3 +20,6 @@ Lihat [Penyimpanan Percakapan PostgreSQL](POSTGRESQL_CONVERSATIONS.md). Host har
 
 
 Budget provider opsional tersedia melalui `PostgresProviderUsageBudgetStore`. Reservasi token/biaya dilakukan sebelum provider dipanggil, usage metadata dinormalisasi setelah respons, dan limit harian/bulanan berscope server/actor/project/provider/model. Lihat [Anggaran Token dan Biaya Provider](PROVIDER_USAGE_BUDGETS.md).
+
+
+Pengaturan budget kini melalui `TrustedProviderUsageBudgetAdministrationService` dengan permission `provider.budget.manage`. Perubahan policy memiliki snapshot audit immutable yang disimpan dalam transaksi PostgreSQL yang sama. Lihat [Administrasi dan Audit Budget Provider](PROVIDER_USAGE_BUDGET_ADMIN.md).

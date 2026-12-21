@@ -20,6 +20,7 @@
 | PostgreSQL mapping and audit storage | [Revisions, Approvals, and Audit](POSTGRESQL_MAPPING_STORAGE.md) |
 | PostgreSQL conversation storage | [Conversation Storage](POSTGRESQL_CONVERSATIONS.md) |
 | Provider token and cost budgets | [Provider Usage Budgets](PROVIDER_USAGE_BUDGETS.md) |
+| Provider budget administration | [Administration and Audit](PROVIDER_USAGE_BUDGET_ADMIN.md) |
 | Trusted mapping approval | [Ed25519 Approval Authority](APPROVAL_AUTHORITY.md) |
 | Approval decisions and audit | [Decision Audit Trail](APPROVAL_DECISION_AUDIT.md) |
 | Approval review queries | [Trusted Review Queue and History](APPROVAL_REVIEW_QUERIES.md) |

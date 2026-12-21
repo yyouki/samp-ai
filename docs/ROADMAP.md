@@ -49,6 +49,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Enforce per-skill tool allowlists through a dedicated dispatcher.
 - [x] Add bounded steps/tool calls, time budget, and cancellation propagation to tool handlers.
 - [x] Add PostgreSQL provider/model token and cost budgets with pre-call reservations, provider usage settlement, UTC daily/monthly limits, and conservative handling for missing usage metadata.
+- [x] Add host-authorized provider budget administration using scoped actor permission and append-only before/after policy audit in the same PostgreSQL transaction.
 
 **Exit condition:** AI can discuss a request, ask clarifying questions, produce a structured plan, and cannot apply it without approval.
 

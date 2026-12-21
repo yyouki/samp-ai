@@ -62,6 +62,33 @@ export interface StoredProviderUsageBudgetPolicy extends ProviderUsageScope {
   readonly updatedAt: string;
 }
 
+export interface ProviderUsageBudgetPolicySnapshot {
+  readonly maxInputTokensPerRequest: number;
+  readonly maxOutputTokensPerRequest: number;
+  readonly dailyTokenLimit?: number;
+  readonly monthlyTokenLimit?: number;
+  readonly inputCostMicrosPerMillionTokens: number;
+  readonly cachedInputCostMicrosPerMillionTokens: number;
+  readonly outputCostMicrosPerMillionTokens: number;
+  readonly dailyCostLimitMicros?: number;
+  readonly monthlyCostLimitMicros?: number;
+}
+
+export interface ProviderUsageBudgetPolicyEvent {
+  readonly eventId: string;
+  readonly policyId: string;
+  readonly serverInstanceId: string;
+  readonly actorId: string;
+  readonly projectId?: string;
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly previousPolicy?: ProviderUsageBudgetPolicySnapshot;
+  readonly nextPolicy: ProviderUsageBudgetPolicySnapshot;
+  readonly changedBy: string;
+  readonly reason: string;
+  readonly occurredAt: string;
+}
+
 export interface ProviderUsageReservationInput extends ProviderUsageScope {
   readonly requestId: string;
   /** Conservative estimate supplied by AgentRunner before the provider request. */
@@ -125,6 +152,21 @@ interface PolicyRow extends Record<string, unknown> {
   change_reason: string;
   created_at: Date | string;
   updated_at: Date | string;
+}
+
+interface PolicyEventRow extends Record<string, unknown> {
+  event_id: string;
+  policy_id: string;
+  server_instance_id: string;
+  actor_id: string;
+  project_id: string | null;
+  provider_id: string;
+  model_id: string;
+  previous_policy: unknown;
+  next_policy: unknown;
+  changed_by: string;
+  change_reason: string;
+  occurred_at: Date | string;
 }
 
 interface PeriodRow extends Record<string, unknown> {
@@ -266,6 +308,105 @@ function validateScope(input: ProviderUsageScope): ProviderUsageScope {
     ...(input.projectId === undefined ? {} : { projectId: assertIdentifier(input.projectId, "projectId") }),
     providerId: assertProviderIdentity(input.providerId, "providerId", PROVIDER_ID),
     modelId: assertProviderIdentity(input.modelId, "modelId", MODEL_ID)
+  });
+}
+
+function policySnapshot(policy: StoredProviderUsageBudgetPolicy): ProviderUsageBudgetPolicySnapshot {
+  return Object.freeze({
+    maxInputTokensPerRequest: policy.maxInputTokensPerRequest,
+    maxOutputTokensPerRequest: policy.maxOutputTokensPerRequest,
+    ...(policy.dailyTokenLimit === undefined ? {} : { dailyTokenLimit: policy.dailyTokenLimit }),
+    ...(policy.monthlyTokenLimit === undefined ? {} : { monthlyTokenLimit: policy.monthlyTokenLimit }),
+    inputCostMicrosPerMillionTokens: policy.inputCostMicrosPerMillionTokens,
+    cachedInputCostMicrosPerMillionTokens: policy.cachedInputCostMicrosPerMillionTokens,
+    outputCostMicrosPerMillionTokens: policy.outputCostMicrosPerMillionTokens,
+    ...(policy.dailyCostLimitMicros === undefined ? {} : { dailyCostLimitMicros: policy.dailyCostLimitMicros }),
+    ...(policy.monthlyCostLimitMicros === undefined ? {} : { monthlyCostLimitMicros: policy.monthlyCostLimitMicros })
+  });
+}
+
+function snapshotFromInput(input: {
+  readonly maxInputTokensPerRequest: number;
+  readonly maxOutputTokensPerRequest: number;
+  readonly dailyTokenLimit?: number;
+  readonly monthlyTokenLimit?: number;
+  readonly inputCostMicrosPerMillionTokens: number;
+  readonly cachedInputCostMicrosPerMillionTokens: number;
+  readonly outputCostMicrosPerMillionTokens: number;
+  readonly dailyCostLimitMicros?: number;
+  readonly monthlyCostLimitMicros?: number;
+}): ProviderUsageBudgetPolicySnapshot {
+  return Object.freeze({
+    maxInputTokensPerRequest: input.maxInputTokensPerRequest,
+    maxOutputTokensPerRequest: input.maxOutputTokensPerRequest,
+    ...(input.dailyTokenLimit === undefined ? {} : { dailyTokenLimit: input.dailyTokenLimit }),
+    ...(input.monthlyTokenLimit === undefined ? {} : { monthlyTokenLimit: input.monthlyTokenLimit }),
+    inputCostMicrosPerMillionTokens: input.inputCostMicrosPerMillionTokens,
+    cachedInputCostMicrosPerMillionTokens: input.cachedInputCostMicrosPerMillionTokens,
+    outputCostMicrosPerMillionTokens: input.outputCostMicrosPerMillionTokens,
+    ...(input.dailyCostLimitMicros === undefined ? {} : { dailyCostLimitMicros: input.dailyCostLimitMicros }),
+    ...(input.monthlyCostLimitMicros === undefined ? {} : { monthlyCostLimitMicros: input.monthlyCostLimitMicros })
+  });
+}
+
+function mapPolicySnapshot(value: unknown): ProviderUsageBudgetPolicySnapshot {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed) as unknown;
+    } catch {
+      fail("PostgreSQL returned malformed provider budget audit JSON.", "PROVIDER_USAGE_AUDIT_ROW_INVALID");
+    }
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    fail("PostgreSQL returned a malformed provider budget policy snapshot.", "PROVIDER_USAGE_AUDIT_ROW_INVALID");
+  }
+  const row = parsed as Record<string, unknown>;
+  try {
+    return snapshotFromInput({
+      maxInputTokensPerRequest: assertSafeInteger(row.maxInputTokensPerRequest, "audit max input tokens", 1),
+      maxOutputTokensPerRequest: assertSafeInteger(row.maxOutputTokensPerRequest, "audit max output tokens", 1),
+      ...(row.dailyTokenLimit === undefined ? {} : { dailyTokenLimit: assertSafeInteger(row.dailyTokenLimit, "audit daily token limit") }),
+      ...(row.monthlyTokenLimit === undefined ? {} : { monthlyTokenLimit: assertSafeInteger(row.monthlyTokenLimit, "audit monthly token limit") }),
+      inputCostMicrosPerMillionTokens: assertSafeInteger(row.inputCostMicrosPerMillionTokens, "audit input price"),
+      cachedInputCostMicrosPerMillionTokens: assertSafeInteger(row.cachedInputCostMicrosPerMillionTokens, "audit cached input price"),
+      outputCostMicrosPerMillionTokens: assertSafeInteger(row.outputCostMicrosPerMillionTokens, "audit output price"),
+      ...(row.dailyCostLimitMicros === undefined ? {} : { dailyCostLimitMicros: assertSafeInteger(row.dailyCostLimitMicros, "audit daily cost limit") }),
+      ...(row.monthlyCostLimitMicros === undefined ? {} : { monthlyCostLimitMicros: assertSafeInteger(row.monthlyCostLimitMicros, "audit monthly cost limit") })
+    });
+  } catch {
+    fail("PostgreSQL returned an invalid provider budget policy snapshot.", "PROVIDER_USAGE_AUDIT_ROW_INVALID");
+  }
+}
+
+function mapPolicyEvent(row: PolicyEventRow): ProviderUsageBudgetPolicyEvent {
+  if (
+    typeof row.event_id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.event_id) ||
+    typeof row.policy_id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.policy_id)
+  ) {
+    fail("PostgreSQL returned an invalid provider budget audit identity.", "PROVIDER_USAGE_AUDIT_ROW_INVALID");
+  }
+  const scope = validateScope({
+    serverInstanceId: row.server_instance_id,
+    actorId: row.actor_id,
+    ...(row.project_id === null ? {} : { projectId: row.project_id }),
+    providerId: row.provider_id,
+    modelId: row.model_id
+  });
+  if (typeof row.changed_by !== "string" || !IDENTIFIER.test(row.changed_by)) {
+    fail("PostgreSQL returned an invalid provider budget audit actor.", "PROVIDER_USAGE_AUDIT_ROW_INVALID");
+  }
+  return Object.freeze({
+    eventId: row.event_id,
+    policyId: row.policy_id,
+    ...scope,
+    ...(row.previous_policy === null ? {} : { previousPolicy: mapPolicySnapshot(row.previous_policy) }),
+    nextPolicy: mapPolicySnapshot(row.next_policy),
+    changedBy: row.changed_by,
+    reason: assertReason(row.change_reason),
+    occurredAt: parseTimestamp(row.occurred_at, "provider usage policy audit occurred_at")
   });
 }
 
@@ -445,6 +586,26 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
         [scope.serverInstanceId, scope.actorId, scope.projectId ?? null, scope.providerId, scope.modelId]
       );
       const existing = existingResult.rows[0] as PolicyRow | undefined;
+      const previous = existing ? mapPolicy(existing) : undefined;
+      const nextSnapshot = snapshotFromInput({
+        maxInputTokensPerRequest: maxInput,
+        maxOutputTokensPerRequest: maxOutput,
+        ...(dailyTokens === undefined ? {} : { dailyTokenLimit: dailyTokens }),
+        ...(monthlyTokens === undefined ? {} : { monthlyTokenLimit: monthlyTokens }),
+        inputCostMicrosPerMillionTokens: inputPrice,
+        cachedInputCostMicrosPerMillionTokens: cachedPrice,
+        outputCostMicrosPerMillionTokens: outputPrice,
+        ...(dailyCost === undefined ? {} : { dailyCostLimitMicros: dailyCost }),
+        ...(monthlyCost === undefined ? {} : { monthlyCostLimitMicros: monthlyCost })
+      });
+      if (
+        previous &&
+        JSON.stringify(policySnapshot(previous)) === JSON.stringify(nextSnapshot) &&
+        previous.updatedBy === updatedBy &&
+        previous.reason === reason
+      ) {
+        return previous;
+      }
       const policyId = existing?.policy_id ?? randomUUID();
       const inserted = await client.query(
         "INSERT INTO samp_ai_provider_usage_policies (" +
@@ -473,7 +634,27 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
       );
       const row = inserted.rows[0] as PolicyRow | undefined;
       if (!row) fail("PostgreSQL did not return the stored provider usage policy.", "PROVIDER_USAGE_STORAGE_FAILED");
-      return mapPolicy(row);
+      const stored = mapPolicy(row);
+      await client.query(
+        "INSERT INTO samp_ai_provider_usage_policy_events (" +
+          "event_id, policy_id, server_instance_id, actor_id, project_id, provider_id, model_id, " +
+          "previous_policy, next_policy, changed_by, change_reason" +
+        ") VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11)",
+        [
+          randomUUID(),
+          stored.policyId,
+          scope.serverInstanceId,
+          scope.actorId,
+          scope.projectId ?? null,
+          scope.providerId,
+          scope.modelId,
+          previous ? JSON.stringify(policySnapshot(previous)) : null,
+          JSON.stringify(policySnapshot(stored)),
+          updatedBy,
+          reason
+        ]
+      );
+      return stored;
     });
   }
 
@@ -488,6 +669,32 @@ export class PostgresProviderUsageBudgetStore implements ProviderUsageBudgetPort
       );
       const row = result.rows[0] as PolicyRow | undefined;
       return row ? mapPolicy(row) : undefined;
+    });
+  }
+
+  async listPolicyEvents(
+    scopeInput: ProviderUsageScope,
+    limit = 50
+  ): Promise<readonly ProviderUsageBudgetPolicyEvent[]> {
+    const scope = validateScope(scopeInput);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      fail("Provider budget audit limit must be between 1 and 200.", "PROVIDER_USAGE_INPUT_INVALID");
+    }
+    return withClient(this.pool, async (client) => {
+      const policyResult = await client.query(
+        "SELECT policy_id FROM samp_ai_provider_usage_policies WHERE server_instance_id = $1 " +
+        "AND actor_id = $2 AND project_id IS NOT DISTINCT FROM $3::text " +
+        "AND provider_id = $4 AND model_id = $5",
+        [scope.serverInstanceId, scope.actorId, scope.projectId ?? null, scope.providerId, scope.modelId]
+      );
+      const policyId = policyResult.rows[0]?.policy_id;
+      if (typeof policyId !== "string") return Object.freeze([]);
+      const result = await client.query(
+        "SELECT * FROM samp_ai_provider_usage_policy_events WHERE policy_id = $1::uuid " +
+        "ORDER BY occurred_at DESC, event_id DESC LIMIT $2",
+        [policyId, limit]
+      );
+      return Object.freeze(result.rows.map((row) => mapPolicyEvent(row as PolicyEventRow)));
     });
   }
 

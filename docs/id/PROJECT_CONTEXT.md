@@ -69,4 +69,6 @@ Live PostgreSQL integration suite untuk queue dan operation ledger telah lulus p
 
 File percakapan: src/agent/postgres-conversation-store.ts; migration 0008_postgres_conversations.sql; [dokumentasi Indonesia](POSTGRESQL_CONVERSATIONS.md).
 
-File budget provider: `src/agent/provider-usage-budget.ts`; migration `0009_provider_usage_budgets.sql`; [dokumentasi Indonesia](PROVIDER_USAGE_BUDGETS.md). Pengaturan policy wajib dilindungi otorisasi administratif host.
+File budget provider: `src/agent/provider-usage-budget.ts`; migration `0009_provider_usage_budgets.sql`; [dokumentasi Indonesia](PROVIDER_USAGE_BUDGETS.md). Pengaturan policy kini melalui `TrustedProviderUsageBudgetAdministrationService` dengan permission `provider.budget.manage`; audit snapshot sebelum/sesudah tersimpan dalam transaksi yang sama. Identity provider dan endpoint HTTP tetap harus dipasok host.
+
+File administration budget: `src/security/provider-usage-budget-admin-service.ts`; migration `0010_provider_usage_budget_policy_audit.sql`; [dokumentasi](PROVIDER_USAGE_BUDGET_ADMIN.md).
