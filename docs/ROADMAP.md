@@ -142,6 +142,7 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Discover exact server/project scopes from active actor grants requiring both reviewer and object-inventory permissions; retain manual entry for server-wide grants.
 - [x] Add a read-only conversation list and transcript for the authenticated actor, rechecking reviewer/inventory permissions on every request.
 - [x] Add a read-only isometric mapping revision preview with immutable parent-revision comparison.
+- [x] Add multi-object scene grouping by draft ID, latest-per-object selection, and per-object parent comparison.
 - [ ] Add TextDraw editing and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.

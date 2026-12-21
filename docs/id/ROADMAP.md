@@ -75,6 +75,7 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Discovery scope project persis dari grant actor aktif yang memerlukan permission reviewer dan inventory; input manual tetap tersedia untuk grant server-wide.
 - [x] Daftar dan transkrip percakapan read-only milik actor terautentikasi, dengan pemeriksaan ulang permission reviewer/inventory pada setiap request.
 - [x] Tambahkan preview isometrik hanya-baca untuk revision mapping immutable dan perbandingan parent revision.
+- [x] Tambahkan grup scene multi-object berdasarkan draft ID, pemilihan revision terbaru per object, dan perbandingan parent per object.
 - [ ] Tambahkan editor TextDraw dan eksplorasi audit terpadu.
 - [ ] TextDraw MVP, project memory, adapter C++/TypeScript/Rust, conformance suite, dan extension manager.
 

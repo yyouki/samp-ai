@@ -55,3 +55,15 @@ Dashboard memakai endpoint terautentikasi berikut:
 Setiap request memeriksa ulang permission project dari principal terautentikasi sebelum membaca storage. ID revision berupa UUID, riwayat dibatasi maksimal 100 entri, dan revision milik server/project lain diperlakukan sebagai tidak ditemukan. Perbandingan parent hanya berlaku dalam project dan object yang sama.
 
 Browser menggambar skema isometrik dari posisi dan rotasi tersimpan. Model ID hanya ditampilkan sebagai label; mesh model GTA tidak dimuat karena katalog host menyimpan metadata/provenance, bukan geometri game. Preview bersifat hanya-baca: tidak mengantrekan task adapter, menerapkan draft, atau membaca world yang sedang berjalan. Approval dan penerapan tetap merupakan alur terpisah.
+
+
+## Preview scene multi-object
+
+Dashboard reviewer dapat mengelompokkan revision berdasarkan `draftId` yang sama. Port riwayat host-admin menambahkan:
+
+- `listDraftSummaries(serverInstanceId, projectId, limit)` untuk mengembalikan grup terbatas dan jumlah object unik;
+- `listLatestRevisions(serverInstanceId, projectId, draftId, limit)` untuk mengambil revision immutable terbaru dari setiap object pada draft terpilih.
+
+Implementasi PostgreSQL memakai agregasi jumlah object dan `DISTINCT ON (object_id)` untuk memilih revision terbaru per object. Service host memeriksa ulang permission project dari principal terautentikasi sebelum setiap pembacaan scene, memvalidasi scope server/project/draft tiap revision, dan membatasi satu respons scene hingga 200 object.
+
+Preview membandingkan revision terbaru tiap object dengan parent revision object tersebut. Relasi parent per-object ini bukan snapshot scene transaksional: skema revision saat ini belum menyimpan satu commit scene multi-object yang atomik. Dashboard menjelaskan batasan ini dan tetap hanya-baca. Tidak ada task adapter yang diantrekan dan tidak ada perubahan object yang diterapkan.
