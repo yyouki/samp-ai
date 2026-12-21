@@ -65,7 +65,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Tambahkan workflow recreation dua orang dengan verifikasi Ed25519 untuk object `missing_after_restart`; simpan bukti reviewer di PostgreSQL dan cegah retry saat hasil restore `outcome_unknown`.
 - [x] Tambahkan control-plane service host tepercaya yang netral terhadap framework untuk menggabungkan query/keputusan approval dan operasi inventory server object.
 - [x] Tambahkan Node.js host-admin HTTP gateway dengan principal autentikasi manusia yang diinjeksi, allowlist route/body yang ketat, dan kontrak penegakan CSRF yang eksplisit; identity provider produksi, session middleware, implementasi CSRF, rate limit, dan reviewer UI tetap menjadi tanggung jawab host.
-- [ ] Bangun reviewer dashboard produksi dan integrasikan identity provider/session system yang dikelola host.
+- [x] Tambahkan PostgreSQL host-admin session store dengan credential opaque yang di-hash, expiry/idle timeout, audit revocation/rotasi, cookie authenticator, serta pemeriksaan Origin/CSRF.
+- [ ] Integrasikan identity provider OIDC/SAML nyata dan bangun reviewer dashboard produksi; host hanya boleh menerbitkan session setelah autentikasi eksternal.
 
 ## Fase 5–8
 

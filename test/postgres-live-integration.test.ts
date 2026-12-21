@@ -26,6 +26,8 @@ import {
   PostgresProviderUsageBudgetStore,
   PostgresMappingTemplateStore,
   PostgresMappingServerObjectInventoryStore,
+  PostgresHostAdminSessionStore,
+  PostgresHostAdminSessionAuthenticator,
   ProtocolValidator,
   createDefaultSchemaValidator,
   type AdapterTaskResult,
@@ -134,6 +136,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0014_mapping_server_object_recreation_approvals.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0015_host_admin_sessions.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -2728,6 +2733,160 @@ test("live PostgreSQL object inventory binds snapshots to revisions and rolls ba
       "DROP TRIGGER fail_mapping_server_object_event_insert ON samp_ai_mapping_server_object_events"
     );
     await context.pool.query("DROP FUNCTION fail_mapping_server_object_event_insert()");
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL host-admin sessions hash credentials, enforce expiry/idle/CSRF, rotate, revoke, and audit", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const subject = "https://issuer.example/tenant|reviewer:session-test";
+    const otherSubject = "other-reviewer";
+    const store = new PostgresHostAdminSessionStore(context.pool);
+    const authenticator = new PostgresHostAdminSessionAuthenticator(store, {
+      allowedOrigins: ["https://admin.example"],
+      idleTimeoutMs: 30 * 60 * 1000
+    });
+    const makeRequest = (headers: Record<string, string>) =>
+      ({ headers }) as unknown as import("node:http").IncomingMessage;
+    const readContext = {
+      method: "GET",
+      path: "/v1/host-admin/servers/server/projects/project/approvals",
+      csrfRequired: false
+    };
+    const mutationContext = { ...readContext, method: "POST", csrfRequired: true };
+
+    const first = await store.issueSession(subject);
+    assert.match(first.sessionToken, /^[A-Za-z0-9_-]{43}$/);
+    assert.match(first.csrfToken, /^[A-Za-z0-9_-]{43}$/);
+    const persisted = await context.pool.query(
+      "SELECT session_token_digest, csrf_token_digest FROM samp_ai_host_admin_sessions WHERE session_id = $1::uuid",
+      [first.sessionId]
+    );
+    const persistedRow = persisted.rows[0]!;
+    assert.equal(persistedRow.session_token_digest, createHash("sha256").update(first.sessionToken).digest("hex"));
+    assert.equal(persistedRow.csrf_token_digest, createHash("sha256").update(first.csrfToken).digest("hex"));
+    assert.notEqual(persistedRow.session_token_digest, first.sessionToken);
+    assert.notEqual(persistedRow.csrf_token_digest, first.csrfToken);
+
+    const readPrincipal = await authenticator.authenticate(
+      makeRequest({ cookie: "__Host-samp-ai-session=" + first.sessionToken }),
+      readContext
+    );
+    assert.deepEqual(readPrincipal, { subject });
+
+    const csrfPrincipal = await authenticator.authenticate(
+      makeRequest({
+        cookie: "__Host-samp-ai-session=" + first.sessionToken,
+        origin: "https://admin.example",
+        "sec-fetch-site": "same-origin",
+        "x-samp-ai-csrf": first.csrfToken
+      }),
+      mutationContext
+    );
+    assert.deepEqual(csrfPrincipal, { subject });
+    assert.equal(await authenticator.authenticate(
+      makeRequest({
+        cookie: "__Host-samp-ai-session=" + first.sessionToken,
+        origin: "https://evil.example",
+        "x-samp-ai-csrf": first.csrfToken
+      }),
+      mutationContext
+    ), undefined);
+    assert.equal(await authenticator.authenticate(
+      makeRequest({
+        cookie: "__Host-samp-ai-session=" + first.sessionToken,
+        origin: "https://admin.example",
+        "x-samp-ai-csrf": "Z".repeat(43)
+      }),
+      mutationContext
+    ), undefined);
+
+    const rotated = await store.rotateSession(first.sessionToken);
+    assert.notEqual(rotated.sessionToken, first.sessionToken);
+    assert.equal(await authenticator.authenticate(
+      makeRequest({ cookie: "__Host-samp-ai-session=" + first.sessionToken }),
+      readContext
+    ), undefined);
+    assert.deepEqual(await authenticator.authenticate(
+      makeRequest({ cookie: "__Host-samp-ai-session=" + rotated.sessionToken }),
+      readContext
+    ), { subject });
+
+    assert.equal(await store.revokeSession(rotated.sessionId, subject, "User signed out."), true);
+    assert.equal(await store.revokeSession(rotated.sessionId, subject, "Repeated sign out."), false);
+    assert.equal(await authenticator.authenticate(
+      makeRequest({ cookie: "__Host-samp-ai-session=" + rotated.sessionToken }),
+      readContext
+    ), undefined);
+
+    const idle = await store.issueSession(subject);
+    await context.pool.query(
+      "UPDATE samp_ai_host_admin_sessions SET last_seen_at = clock_timestamp() - INTERVAL '31 minutes' WHERE session_id = $1::uuid",
+      [idle.sessionId]
+    );
+    assert.equal(await authenticator.authenticate(
+      makeRequest({ cookie: "__Host-samp-ai-session=" + idle.sessionToken }),
+      readContext
+    ), undefined);
+
+    const expiring = await store.issueSession(subject);
+    await context.pool.query(
+      "UPDATE samp_ai_host_admin_sessions SET expires_at = clock_timestamp() + INTERVAL '1 millisecond' WHERE session_id = $1::uuid",
+      [expiring.sessionId]
+    );
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 15));
+    assert.equal(await store.resolveSession(expiring.sessionToken), undefined);
+
+    const accountSession1 = await store.issueSession(subject);
+    const accountSession2 = await store.issueSession(subject);
+    const anotherUserSession = await store.issueSession(otherSubject);
+    assert.equal(
+      await store.revokeAllSessionsForSubject(subject, "security-admin", "External IdP account disabled."),
+      4
+    );
+    assert.equal(await store.resolveSession(accountSession1.sessionToken), undefined);
+    assert.equal(await store.resolveSession(accountSession2.sessionToken), undefined);
+    assert.ok(await store.resolveSession(anotherUserSession.sessionToken));
+
+    const events = await store.listAuditEvents(subject, 100);
+    assert.ok(events.some((event) => event.eventType === "issued"));
+    assert.ok(events.some((event) => event.eventType === "rotated"));
+    assert.ok(events.some((event) => event.eventType === "revoked" && event.actorSubject === "security-admin"));
+    const rotationEvent = events.find((event) => event.eventType === "rotated");
+    assert.ok(rotationEvent?.relatedSessionId);
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("live PostgreSQL host-admin session issuance rolls back when its audit event fails", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresHostAdminSessionStore(context.pool);
+    await context.pool.query(
+      "CREATE FUNCTION fail_host_admin_session_event_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected host admin session audit failure'; END; $$"
+    );
+    await context.pool.query(
+      "CREATE TRIGGER fail_host_admin_session_event_insert BEFORE INSERT ON samp_ai_host_admin_session_events FOR EACH ROW EXECUTE FUNCTION fail_host_admin_session_event_insert()"
+    );
+    const subject = "rollback-session-audit-reviewer";
+    await assert.rejects(
+      () => store.issueSession(subject),
+      /injected host admin session audit failure/
+    );
+    const count = await context.pool.query(
+      "SELECT count(*)::int AS count FROM samp_ai_host_admin_sessions WHERE subject = $1",
+      [subject]
+    );
+    assert.equal(count.rows[0]?.count, 0);
+    await context.pool.query("DROP TRIGGER fail_host_admin_session_event_insert ON samp_ai_host_admin_session_events");
+    await context.pool.query("DROP FUNCTION fail_host_admin_session_event_insert()");
   } finally {
     await context.dispose();
   }
