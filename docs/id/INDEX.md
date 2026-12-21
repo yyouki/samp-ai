@@ -31,6 +31,7 @@
 | Administrasi host mapping | [Control Plane Host Tepercaya](MAPPING_HOST_ADMIN_SERVICE.md) | [Trusted Mapping Control Plane](../MAPPING_HOST_ADMIN_SERVICE.md) |
 | HTTP gateway administrasi host | [API Administrasi Mapping Terautentikasi](MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) | [Authenticated Mapping Admin API](../MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) |
 | Session host-admin PostgreSQL | [Session Store, CSRF, dan Revocation](POSTGRESQL_HOST_ADMIN_SESSIONS.md) | [PostgreSQL Host-Admin Sessions](../POSTGRESQL_HOST_ADMIN_SESSIONS.md) |
+| Login OIDC host-admin | [Authorization Code, PKCE, dan Identity Policy](OIDC_HOST_ADMIN_LOGIN.md) | [OIDC Host-Admin Login](../OIDC_HOST_ADMIN_LOGIN.md) |
 | Permission actor berscope | [Izin Actor PostgreSQL](ACTOR_PERMISSIONS.md) | [PostgreSQL Actor Permissions](../ACTOR_PERMISSIONS.md) |
 | Kebijakan otonomi berscope | [Autonomy Policy PostgreSQL](POSTGRESQL_AUTONOMY_POLICIES.md) | [PostgreSQL Autonomy Policies](../POSTGRESQL_AUTONOMY_POLICIES.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
