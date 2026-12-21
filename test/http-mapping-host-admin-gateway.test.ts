@@ -59,6 +59,22 @@ const SECOND_REVISION = {
   revisionId: "dc8f26af-4e66-4e16-b5a4-11e0e5f2be9d",
   parentRevisionId: "55b62f9f-8db7-42d4-9f08-a7f3d37db5b4"
 };
+const SECOND_PARENT_REVISION = {
+  serverInstanceId: SERVER,
+  projectId: PROJECT,
+  draftId: "hospital-draft",
+  objectId: "hospital-door-01",
+  modelId: 19376,
+  position: { x: 12, y: 23, z: 5 },
+  rotation: { x: 0, y: 0, z: 45 },
+  interiorId: 0,
+  virtualWorldId: 0,
+  revisionId: "55b62f9f-8db7-42d4-9f08-a7f3d37db5b4",
+  sourceRequestId: "hospital-door-source-0001",
+  contentHash: "b".repeat(64),
+  createdBy: "mapping-author",
+  createdAt: "2026-12-20T00:00:00.000Z"
+};
 const SCENE_SUMMARY = {
   draftId: "hospital-draft",
   objectCount: 2,
@@ -70,7 +86,7 @@ const SCENE_DETAIL = {
   truncated: false,
   objects: [
     { revision: REVISION, parentRevision: PARENT_REVISION },
-    { revision: SECOND_REVISION, parentRevision: { ...SECOND_REVISION, parentRevisionId: undefined } }
+    { revision: SECOND_REVISION, parentRevision: SECOND_PARENT_REVISION }
   ]
 };
 const PRINCIPAL: TrustedRequestPrincipal = { subject: "reviewer-01" };

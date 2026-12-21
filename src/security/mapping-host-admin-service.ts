@@ -452,8 +452,14 @@ export class TrustedMappingHostAdminService {
     }
     const history = await this.assertMappingRevisionAccess(principal, scope);
     const summaries = await history.listDraftSummaries(scope.serverInstanceId, scope.projectId, 100);
+    if (!Array.isArray(summaries) || summaries.length > 100) {
+      fail("Mapping scene history returned an invalid draft summary list.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
     const summary = summaries.find((item) => item.draftId === draftId);
     if (!summary) return undefined;
+    if (!Number.isInteger(summary.objectCount) || summary.objectCount < 1 || !Number.isFinite(Date.parse(summary.updatedAt))) {
+      fail("Mapping scene history returned an invalid object count or timestamp.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
 
     const revisions = await history.listLatestRevisions(
       scope.serverInstanceId,
