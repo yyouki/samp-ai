@@ -113,7 +113,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Define a provider-neutral TextDraw screen-space contract on the documented 640x480 reference canvas, separately from world coordinates.
 - [ ] Support global and player TextDraw capabilities exposed by the adapter.
 - [ ] Generate HUD/menu layouts.
-- [ ] Preview at a selected reference resolution and report scaling risks.
+- [x] Add a read-only browser preview on the 640x480 canvas with selectable viewport aspect-ratio risk assessment.
 - [x] Validate design-layer element bounds, overlap warnings, and bounded element counts in the provider-neutral core.
 - [ ] Validate native conversion rules and adapter-specific TextDraw limits.
 - [ ] Add revisions and rollback.
@@ -144,7 +144,8 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Add a read-only conversation list and transcript for the authenticated actor, rechecking reviewer/inventory permissions on every request.
 - [x] Add a read-only isometric mapping revision preview with immutable parent-revision comparison.
 - [x] Add multi-object scene grouping by draft ID, latest-per-object selection, and per-object parent comparison.
-- [ ] Add TextDraw editing and unified audit exploration.
+- [x] Add a browser-only TextDraw visual preview with element inspection and overlap warnings.
+- [ ] Add TextDraw editing, persistence/revisions, and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.

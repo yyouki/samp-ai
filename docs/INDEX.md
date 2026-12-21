@@ -17,6 +17,7 @@
 | Server-object inventory | [PostgreSQL Lifecycle Inventory](POSTGRESQL_SERVER_OBJECT_INVENTORY.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | TextDraw layout contract | [Screen-Space Layouts and Validation](TEXTDRAW_LAYOUTS.md) |
+| TextDraw visual preview | [Browser Preview and Limitations](TEXTDRAW_PREVIEW.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
 | PostgreSQL task queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) |
 | Durable worker operations | [Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) |

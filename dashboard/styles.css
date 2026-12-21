@@ -146,3 +146,43 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
   .scene-object-list { grid-template-columns: minmax(0, 1fr); }
   #scene-preview-canvas { height: 430px; }
 }
+
+
+/* Browser-only, read-only TextDraw layout preview. */
+.textdraw-workspace { display:grid; grid-template-columns:minmax(280px,.78fr) minmax(0,1.22fr); gap:18px; align-items:start; }
+.textdraw-input-panel, .textdraw-preview-column { min-width:0; padding:16px; border:1px solid var(--border); border-radius:14px; background:#101827; }
+.textdraw-input-panel { display:grid; gap:12px; }
+.textdraw-input-panel label, .textdraw-toolbar label { display:grid; gap:7px; color:var(--muted); font-size:.8rem; font-weight:650; }
+.textdraw-input-panel input[type="file"], .textdraw-input-panel textarea, .textdraw-toolbar select { width:100%; min-width:0; border:1px solid var(--border); border-radius:9px; padding:10px; background:#0b1423; color:var(--text); font:inherit; }
+.textdraw-input-panel textarea { min-height:280px; resize:vertical; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.75rem; line-height:1.5; tab-size:2; }
+.textdraw-input-panel .button { justify-self:start; }
+.textdraw-import-status { margin:0; color:var(--muted); font-size:.78rem; line-height:1.5; overflow-wrap:anywhere; }
+.textdraw-import-status--success { color:#9be0bd; }
+.textdraw-import-status--warning { color:#f2d18e; }
+.textdraw-import-status--error { color:#ffb4ba; }
+.textdraw-element-browser { display:grid; gap:9px; }
+.textdraw-element-browser h4 { margin:4px 0; }
+#textdraw-element-list { display:grid; gap:8px; }
+.textdraw-element-card { display:grid; gap:5px; width:100%; min-width:0; padding:11px; border:1px solid var(--border); border-radius:10px; background:#172338; color:var(--text); text-align:left; cursor:pointer; }
+.textdraw-element-card:hover, .textdraw-element-card.is-selected { border-color:var(--accent); background:#20314e; }
+.textdraw-element-card strong, .textdraw-element-card span, .textdraw-element-card small { overflow-wrap:anywhere; }
+.textdraw-element-card strong { font-size:.82rem; }
+.textdraw-element-card span, .textdraw-element-card small { font-size:.74rem; }
+.textdraw-toolbar { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.textdraw-toolbar label { width:min(250px,100%); }
+.textdraw-viewport-assessment { max-width:100%; margin:0; color:var(--muted); font-size:.78rem; line-height:1.5; }
+.textdraw-risk--low { color:#9be0bd; }
+.textdraw-risk--moderate { color:#f2d18e; }
+.textdraw-risk--high { color:#ffb4ba; }
+.textdraw-viewport-shell { display:flex; width:100%; aspect-ratio:16 / 9; align-items:center; justify-content:center; overflow:hidden; border:1px solid var(--border); border-radius:12px; background:repeating-linear-gradient(135deg,#0b1423,#0b1423 12px,#111d30 12px,#111d30 24px); }
+.textdraw-reference-frame { width:auto; height:100%; max-width:100%; aspect-ratio:4 / 3; overflow:hidden; background:#091321; box-shadow:0 0 0 1px #70829b66; }
+#textdraw-preview-canvas { display:block; width:100%; height:100%; }
+.textdraw-element-inspector { margin-top:16px; padding:14px; border:1px solid var(--border); border-radius:12px; background:#121d30; }
+.textdraw-element-inspector .section-heading { margin-bottom:8px; }
+.textdraw-element-inspector h4 { margin:0; }
+.textdraw-element-inspector .metadata-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media (max-width:900px) {
+  .textdraw-workspace { grid-template-columns:minmax(0,1fr); }
+  .textdraw-reference-frame { width:min(100%,calc(100vw * .78)); height:auto; }
+  .textdraw-element-inspector .metadata-grid { grid-template-columns:minmax(0,1fr); }
+}
