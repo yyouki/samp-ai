@@ -80,7 +80,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Validasi batas desain, warning overlap, dan jumlah elemen terbatas di core.
 - [x] Preview browser pada canvas 640x480 dengan penilaian risiko aspect ratio viewport target.
 - [x] Tambahkan preview visual TextDraw read-only di browser, inspeksi elemen, dan warning overlap.
-- [ ] Tambahkan editor TextDraw, persistence/revision, konversi native per adapter, dan eksplorasi audit terpadu.
+- [x] Tambahkan editor elemen TextDraw lokal untuk geometri/style, validasi real-time, tambah/hapus elemen, dan ekspor JSON.
+- [ ] Tambahkan persistence/revision layout, konversi native per adapter, dan eksplorasi audit terpadu.
 - [ ] TextDraw MVP lengkap (UI editor, native adapter, revisions/approval), project memory, adapter C++/TypeScript/Rust, conformance suite, dan extension manager.
 
 Fitur selesai bila schema/protokol, authorization, capability/fallback, failure tests, dokumentasi pengguna, serta preview/audit mutasi tersedia.

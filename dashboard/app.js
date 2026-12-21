@@ -1,4 +1,4 @@
-import { assessTextDrawViewport, drawTextDrawLayout, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
+import { addTextDrawElement, assessTextDrawViewport, drawTextDrawLayout, removeTextDrawElement, serializeTextDrawLayout, updateTextDrawElement, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
 
 const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]')?.content || "__Host-samp-ai-csrf";
 const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
@@ -808,42 +808,246 @@ async function signOut() {
 }
 
 
-function renderTextDrawElementInspector(element) {
-  const inspector=byId("textdraw-element-inspector"), details=byId("textdraw-element-details");
-  details.replaceChildren();
-  if (!element) { inspector.hidden=true; return; }
-  inspector.hidden=false;
-  details.append(
-    field("Element ID",element.elementId,true), field("Role",element.role), field("Text",element.text||"—"),
-    field("Position",[element.rect.x,element.rect.y].join(", ")),
-    field("Estimated bounds",element.rect.width+" × "+element.rect.height),
-    field("Font",element.style.font), field("Alignment",element.style.alignment),
-    field("Letter size",element.style.letterSize.width+" × "+element.style.letterSize.height),
-    field("Text color",element.style.textColor,true), field("Background color",element.style.backgroundColor,true),
-    field("Box color",element.style.boxColor,true),
-    field("Box / proportional",String(element.style.useBox)+" / "+String(element.style.proportional)),
-    field("Outline / shadow",element.style.outline+" / "+element.style.shadow)
-  );
+function textDrawEditorControl(label, name, value, type = "text", options = {}) {
+  const wrapper = node("label", "textdraw-editor-field");
+  wrapper.append(node("span", "", label));
+  const control = document.createElement(type === "textarea" ? "textarea" : "input");
+  if (type !== "textarea") control.type = type;
+  control.name = name;
+  control.value = value == null ? "" : String(value);
+  if (options.min !== undefined) control.min = String(options.min);
+  if (options.max !== undefined) control.max = String(options.max);
+  if (options.step !== undefined) control.step = String(options.step);
+  if (options.maxLength !== undefined) control.maxLength = options.maxLength;
+  control.required = options.required !== false;
+  wrapper.append(control);
+  return wrapper;
 }
+
+function textDrawEditorSelect(label, name, value, options) {
+  const wrapper = node("label", "textdraw-editor-field");
+  wrapper.append(node("span", "", label));
+  const select = document.createElement("select");
+  select.name = name;
+  for (const [optionValue, optionLabel] of options) {
+    const option = document.createElement("option");
+    option.value = String(optionValue);
+    option.textContent = optionLabel;
+    select.append(option);
+  }
+  select.value = String(value);
+  wrapper.append(select);
+  return wrapper;
+}
+
+function textDrawEditorCheckbox(label, name, checked) {
+  const wrapper = node("label", "textdraw-editor-checkbox");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.name = name;
+  input.checked = Boolean(checked);
+  wrapper.append(input, node("span", "", label));
+  return wrapper;
+}
+
+function collectTextDrawEditorPatch(form, element) {
+  const control = (name) => form.elements.namedItem(name);
+  const number = (name) => Number(control(name)?.value);
+  const style = {
+    font: number("font"),
+    alignment: control("alignment")?.value,
+    letterSize: { width: number("letterWidth"), height: number("letterHeight") },
+    textColor: control("textColor")?.value.trim(),
+    backgroundColor: control("backgroundColor")?.value.trim(),
+    boxColor: control("boxColor")?.value.trim(),
+    useBox: Boolean(control("useBox")?.checked),
+    proportional: Boolean(control("proportional")?.checked),
+    outline: number("outline"),
+    shadow: number("shadow")
+  };
+  return {
+    ...(element.role === "text" ? { text: control("text")?.value ?? "" } : {}),
+    rect: {
+      x: number("x"), y: number("y"),
+      width: number("width"), height: number("height")
+    },
+    style
+  };
+}
+
+function renderTextDrawElementInspector(element) {
+  const inspector = byId("textdraw-element-inspector");
+  const details = byId("textdraw-element-details");
+  details.replaceChildren();
+  if (!element) {
+    inspector.hidden = true;
+    return;
+  }
+  inspector.hidden = false;
+  const summary = node("dl", "metadata-grid textdraw-element-summary");
+  summary.append(
+    field("Element ID", element.elementId, true),
+    field("Role", element.role),
+    field("Design coordinate space", "640 × 480"),
+    field("Text length", element.text.length)
+  );
+  const form = document.createElement("form");
+  form.id = "textdraw-element-editor";
+  form.className = "textdraw-element-editor";
+  form.noValidate = true;
+  if (element.role === "text") {
+    form.append(textDrawEditorControl("Text", "text", element.text, "textarea", { required: true, maxLength: 2048 }));
+  }
+  const geometry = node("div", "textdraw-editor-grid");
+  geometry.append(
+    textDrawEditorControl("X", "x", element.rect.x, "number", { min: 0, max: 639.99, step: 0.1 }),
+    textDrawEditorControl("Y", "y", element.rect.y, "number", { min: 0, max: 479.99, step: 0.1 }),
+    textDrawEditorControl("Width", "width", element.rect.width, "number", { min: 0.01, max: 640, step: 0.1 }),
+    textDrawEditorControl("Height", "height", element.rect.height, "number", { min: 0.01, max: 480, step: 0.1 })
+  );
+  form.append(node("h5", "", "Visual bounds"), geometry);
+  const styles = node("div", "textdraw-editor-grid");
+  styles.append(
+    textDrawEditorSelect("Font", "font", element.style.font, [[0,"Font 0"],[1,"Font 1"],[2,"Font 2"],[3,"Font 3"]]),
+    textDrawEditorSelect("Alignment", "alignment", element.style.alignment, [["left","Left"],["center","Center"],["right","Right"]]),
+    textDrawEditorControl("Letter width", "letterWidth", element.style.letterSize.width, "number", { min: 0.001, max: 20, step: 0.01 }),
+    textDrawEditorControl("Letter height", "letterHeight", element.style.letterSize.height, "number", { min: 0.001, max: 20, step: 0.01 }),
+    textDrawEditorControl("Text color (#RRGGBBAA)", "textColor", element.style.textColor, "text", { maxLength: 9 }),
+    textDrawEditorControl("Background color (#RRGGBBAA)", "backgroundColor", element.style.backgroundColor, "text", { maxLength: 9 }),
+    textDrawEditorControl("Box color (#RRGGBBAA)", "boxColor", element.style.boxColor, "text", { maxLength: 9 }),
+    textDrawEditorControl("Outline", "outline", element.style.outline, "number", { min: 0, max: 5, step: 1 }),
+    textDrawEditorControl("Shadow", "shadow", element.style.shadow, "number", { min: 0, max: 5, step: 1 })
+  );
+  form.append(node("h5", "", "Text style"), styles);
+  const flags = node("div", "textdraw-editor-flags");
+  flags.append(
+    textDrawEditorCheckbox("Use box", "useBox", element.style.useBox),
+    textDrawEditorCheckbox("Proportional", "proportional", element.style.proportional)
+  );
+  form.append(flags);
+  const status = node("p", "textdraw-editor-status", "Edit a property to validate a local draft, then save it.");
+  status.id = "textdraw-editor-status";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  const save = node("button", "button button--primary", "Save element changes");
+  save.type = "submit";
+  form.append(status, save);
+  form.addEventListener("input", () => previewTextDrawEdits(form, element));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    commitTextDrawEdits(form, element);
+  });
+  details.append(summary, form);
+}
+
 function renderTextDrawPreview() {
-  const layout=state.textDrawLayout, list=byId("textdraw-element-list");
+  const layout = state.textDrawLayout;
+  const list = byId("textdraw-element-list");
   list.replaceChildren();
-  if (!layout) { list.append(empty("No valid layout loaded.")); renderTextDrawElementInspector(null); return; }
+  const hasLayout = Boolean(layout);
+  for (const id of ["textdraw-add-text", "textdraw-add-panel", "textdraw-export-json"]) byId(id).disabled = !hasLayout || layout.elements.length >= 256;
+  byId("textdraw-remove-element").disabled = !hasLayout || layout.elements.length <= 1;
+  if (!layout) {
+    list.append(empty("No valid layout loaded."));
+    renderTextDrawElementInspector(null);
+    return;
+  }
   for (const element of layout.elements) {
-    const selected=state.selectedTextDrawElementId===element.elementId;
-    const button=node("button","textdraw-element-card"+(selected?" is-selected":""));
-    button.type="button";
-    button.setAttribute("aria-pressed",String(selected));
-    button.append(node("strong","",""+element.elementId),
-      node("span","muted",element.role+" · "+element.rect.width+" × "+element.rect.height),
-      node("small","muted",element.text||"Panel"));
-    button.addEventListener("click",()=>{ state.selectedTextDrawElementId=element.elementId; renderTextDrawPreview(); });
+    const selected = state.selectedTextDrawElementId === element.elementId;
+    const button = node("button", "textdraw-element-card" + (selected ? " is-selected" : ""));
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(selected));
+    button.append(
+      node("strong", "", element.elementId),
+      node("span", "muted", element.role + " · " + element.rect.width + " × " + element.rect.height),
+      node("small", "muted", element.text || "Panel")
+    );
+    button.addEventListener("click", () => {
+      state.selectedTextDrawElementId = element.elementId;
+      renderTextDrawPreview();
+    });
     list.append(button);
   }
-  const selected=layout.elements.find((item)=>item.elementId===state.selectedTextDrawElementId)||null;
+  const selected = layout.elements.find((item) => item.elementId === state.selectedTextDrawElementId) || null;
   renderTextDrawElementInspector(selected);
-  drawTextDrawLayout(byId("textdraw-preview-canvas"),layout,state.selectedTextDrawElementId);
+  drawTextDrawLayout(byId("textdraw-preview-canvas"), layout, state.selectedTextDrawElementId);
 }
+
+function setTextDrawLayout(result, selectedElementId, message) {
+  state.textDrawLayout = result.layout;
+  state.textDrawWarnings = result.warnings;
+  state.selectedTextDrawElementId = selectedElementId;
+  byId("textdraw-json-input").value = serializeTextDrawLayout(result.layout);
+  byId("textdraw-import-status").className = result.warnings.length
+    ? "textdraw-import-status textdraw-import-status--warning"
+    : "textdraw-import-status textdraw-import-status--success";
+  byId("textdraw-import-status").textContent = message + (result.warnings.length
+    ? " " + result.warnings.length + " layout warning(s): " + result.warnings.map((item) => item.message).join(" ")
+    : " Validation passed with no layout warnings.");
+  renderTextDrawPreview();
+}
+
+function previewTextDrawEdits(form, element) {
+  try {
+    const result = updateTextDrawElement(state.textDrawLayout, element.elementId, collectTextDrawEditorPatch(form, element));
+    const status = byId("textdraw-editor-status");
+    status.className = result.warnings.length ? "textdraw-editor-status textdraw-import-status--warning" : "textdraw-editor-status textdraw-import-status--success";
+    status.textContent = result.warnings.length
+      ? "Valid local draft; " + result.warnings.length + " warning(s): " + result.warnings.map((item) => item.message).join(" ")
+      : "Valid local draft. Save element changes to keep this edit in the current layout.";
+    drawTextDrawLayout(byId("textdraw-preview-canvas"), result.layout, element.elementId);
+  } catch (error) {
+    const status = byId("textdraw-editor-status");
+    status.className = "textdraw-editor-status textdraw-import-status--error";
+    status.textContent = error.message || "This edit is not valid yet.";
+  }
+}
+
+function commitTextDrawEdits(form, element) {
+  try {
+    const result = updateTextDrawElement(state.textDrawLayout, element.elementId, collectTextDrawEditorPatch(form, element));
+    setTextDrawLayout(result, element.elementId, "Updated " + element.elementId + ".");
+  } catch (error) {
+    byId("textdraw-editor-status").className = "textdraw-editor-status textdraw-import-status--error";
+    byId("textdraw-editor-status").textContent = error.message || "Unable to save this element.";
+  }
+}
+
+function addTextDrawElementFromDashboard(role) {
+  try {
+    const result = addTextDrawElement(state.textDrawLayout, role);
+    const selected = result.layout.elements[result.layout.elements.length - 1];
+    setTextDrawLayout(result, selected.elementId, "Added " + selected.role + " element " + selected.elementId + ".");
+  } catch (error) {
+    byId("textdraw-import-status").className = "textdraw-import-status textdraw-import-status--error";
+    byId("textdraw-import-status").textContent = error.message || "Unable to add element.";
+  }
+}
+
+function removeSelectedTextDrawElement() {
+  try {
+    const result = removeTextDrawElement(state.textDrawLayout, state.selectedTextDrawElementId);
+    const selected = result.layout.elements[Math.max(0, result.layout.elements.length - 1)];
+    setTextDrawLayout(result, selected.elementId, "Removed the selected element.");
+  } catch (error) {
+    byId("textdraw-import-status").className = "textdraw-import-status textdraw-import-status--error";
+    byId("textdraw-import-status").textContent = error.message || "Unable to remove element.";
+  }
+}
+
+function exportTextDrawJson() {
+  if (!state.textDrawLayout) return;
+  const blob = new Blob([serializeTextDrawLayout(state.textDrawLayout)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "textdraw-" + state.textDrawLayout.layoutId + ".json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function updateTextDrawViewport() {
   const match=/^(\d{3,5})x(\d{3,5})$/.exec(byId("textdraw-viewport-select").value);
   if (!match) return;
@@ -865,6 +1069,7 @@ function previewTextDrawJson() {
     state.textDrawLayout=result.layout;
     state.textDrawWarnings=result.warnings;
     state.selectedTextDrawElementId=result.layout.elements[0]?.elementId||null;
+    byId("textdraw-json-input").value=serializeTextDrawLayout(result.layout);
     const warningText=result.warnings.length
       ? " Validated with "+result.warnings.length+" warning(s): "+result.warnings.map((item)=>item.message).join(" ")
       : " Validation passed with no layout warnings.";
@@ -936,6 +1141,11 @@ window.addEventListener("resize", () => {
   if (state.selectedScene) drawMappingScenePreview(byId("scene-preview-canvas"),state.selectedScene);
 });
 byId("textdraw-preview-button").addEventListener("click",previewTextDrawJson);
+byId("textdraw-add-text").addEventListener("click",()=>addTextDrawElementFromDashboard("text"));
+byId("textdraw-add-panel").addEventListener("click",()=>addTextDrawElementFromDashboard("panel"));
+byId("textdraw-remove-element").addEventListener("click",removeSelectedTextDrawElement);
+byId("textdraw-export-json").addEventListener("click",exportTextDrawJson);
+
 byId("textdraw-file-input").addEventListener("change",(event)=>void readTextDrawFile(event.target.files?.[0]));
 byId("textdraw-viewport-select").addEventListener("change",updateTextDrawViewport);
 updateTextDrawViewport();

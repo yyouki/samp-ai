@@ -145,7 +145,8 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Add a read-only isometric mapping revision preview with immutable parent-revision comparison.
 - [x] Add multi-object scene grouping by draft ID, latest-per-object selection, and per-object parent comparison.
 - [x] Add a browser-only TextDraw visual preview with element inspection and overlap warnings.
-- [ ] Add TextDraw editing, persistence/revisions, and unified audit exploration.
+- [x] Add a local-only TextDraw element editor for geometry/style, real-time validation, add/remove controls, and JSON export.
+- [ ] Add layout persistence/revisions, native adapter translation, and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.
