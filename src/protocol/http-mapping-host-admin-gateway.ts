@@ -42,6 +42,7 @@ const RESOLVED_STATUSES = new Set(["active", "destroyed", "not_created"]);
 const DEFAULT_MAX_BODY_BYTES = 16 * 1024;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_CONFIGURED_BODY_BYTES = 1024 * 1024;
+const OIDC_START_PATH = "/auth/oidc/start";
 
 export type MappingHostAdminHttpService = Pick<
   TrustedMappingHostAdminService,
@@ -74,9 +75,31 @@ export interface HostAdminAuthenticator {
   ): Promise<TrustedRequestPrincipal | undefined>;
 }
 
+/**
+ * Framework-neutral OIDC login port. The callback URI and transaction cookie
+ * name must match the values used by the login service.
+ */
+export interface HostAdminOidcLoginPort {
+  readonly callbackUri: string;
+  readonly transactionCookieName: string;
+  startLogin(): Promise<{
+    readonly authorizationUrl: string;
+    readonly transactionCookie: string;
+  }>;
+  completeLogin(
+    callbackUrl: URL,
+    transactionCookieValue: string
+  ): Promise<{
+    readonly redirectPath: string;
+    readonly setCookieHeaders: readonly string[];
+  }>;
+}
+
 export interface HttpMappingHostAdminGatewayOptions {
   readonly maxBodyBytes?: number;
   readonly requestTimeoutMs?: number;
+  /** Optional browser OIDC routes mounted on this same HTTP gateway. */
+  readonly oidcLogin?: HostAdminOidcLoginPort;
 }
 
 class HttpRequestError extends Error {
@@ -184,6 +207,151 @@ function assertAllowedQuery(url: URL, allowed: readonly string[]): void {
       throw new HttpRequestError("Query parameters must not be repeated.", 400);
     }
   }
+}
+
+function isLoopbackHttp(url: URL): boolean {
+  return url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
+}
+
+function readSingleCookieValue(header: string | undefined, cookieName: string): string {
+  const matches: string[] = [];
+  for (const part of (header ?? "").split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === cookieName) {
+      matches.push(part.slice(separator + 1).trim());
+    }
+  }
+  const value = matches[0];
+  if (
+    matches.length !== 1 ||
+    typeof value !== "string" ||
+    !/^[A-Za-z0-9._-]{1,4096}$/.test(value)
+  ) {
+    throw new HttpRequestError(
+      "A single valid OIDC transaction cookie is required.",
+      400,
+      "OIDC_TRANSACTION_COOKIE_INVALID"
+    );
+  }
+  return value;
+}
+
+function inspectHostCookie(header: string): {
+  readonly name: string;
+  readonly value: string;
+  readonly attributes: ReadonlySet<string>;
+} {
+  if (header.length > 8192 || /[\r\n]/.test(header)) {
+    throw new Error("OIDC cookie header is invalid.");
+  }
+  const parts = header.split(";");
+  const pair = parts.shift()?.trim() ?? "";
+  const separator = pair.indexOf("=");
+  if (separator < 1) throw new Error("OIDC cookie pair is invalid.");
+  const name = pair.slice(0, separator);
+  const value = pair.slice(separator + 1);
+  if (
+    !/^__Host-[A-Za-z0-9_-]{1,100}$/.test(name) ||
+    (value !== "" && !/^[A-Za-z0-9._~-]{1,4096}$/.test(value))
+  ) {
+    throw new Error("OIDC cookie pair is invalid.");
+  }
+  const attributes = new Set(parts.map((part) => part.trim().toLowerCase()));
+  if (
+    !attributes.has("path=/") ||
+    !attributes.has("secure") ||
+    Array.from(attributes).some((attribute) => attribute.startsWith("domain="))
+  ) {
+    throw new Error("OIDC cookie attributes are invalid.");
+  }
+  return { name, value, attributes };
+}
+
+function assertTransactionSetCookie(header: string, expectedName: string): void {
+  const cookie = inspectHostCookie(header);
+  if (
+    cookie.name !== expectedName ||
+    !cookie.value.startsWith("v1.") ||
+    !cookie.attributes.has("httponly") ||
+    !cookie.attributes.has("samesite=lax")
+  ) {
+    throw new Error("OIDC transaction cookie is invalid.");
+  }
+}
+
+function assertCompletedSetCookies(
+  headers: readonly string[],
+  transactionCookieName: string
+): string[] {
+  if (!Array.isArray(headers) || headers.length !== 3) {
+    throw new Error("OIDC session cookie result is invalid.");
+  }
+  const cookies = headers.map(inspectHostCookie);
+  const names = new Set(cookies.map((cookie) => cookie.name));
+  if (names.size !== cookies.length) throw new Error("OIDC cookie names must be unique.");
+  const transactionCookie = cookies.find((cookie) => cookie.name === transactionCookieName);
+  const applicationCookies = cookies.filter((cookie) => cookie.name !== transactionCookieName);
+  if (
+    !transactionCookie ||
+    transactionCookie.value !== "" ||
+    !transactionCookie.attributes.has("httponly") ||
+    !transactionCookie.attributes.has("samesite=lax") ||
+    !transactionCookie.attributes.has("max-age=0") ||
+    applicationCookies.length !== 2 ||
+    applicationCookies.filter((cookie) => cookie.attributes.has("httponly")).length !== 1 ||
+    applicationCookies.some((cookie) =>
+      !cookie.attributes.has("samesite=strict") ||
+      cookie.attributes.has("max-age=0")
+    )
+  ) {
+    throw new Error("OIDC session and transaction cookies are invalid.");
+  }
+  return [...headers];
+}
+
+function safeAuthorizationUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("OIDC authorization URL is invalid.");
+  }
+  if (
+    (url.protocol !== "https:" && !isLoopbackHttp(url)) ||
+    url.username.length > 0 ||
+    url.password.length > 0 ||
+    url.hash.length > 0
+  ) {
+    throw new Error("OIDC authorization URL is not safe.");
+  }
+  return url.href;
+}
+
+function safePostLoginLocation(path: string, origin: string): string {
+  if (
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(path)
+  ) {
+    throw new Error("OIDC post-login path is invalid.");
+  }
+  const target = new URL(path, origin);
+  if (
+    target.origin !== origin ||
+    target.username.length > 0 ||
+    target.password.length > 0 ||
+    target.hash.length > 0
+  ) {
+    throw new Error("OIDC post-login path must be same-origin.");
+  }
+  return target.href;
+}
+
+function clearedOidcTransactionCookie(cookieName: string): string {
+  return cookieName + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 }
 
 function getLimit(url: URL, name: string, fallback = 100, maximum = 500): number {
@@ -297,6 +465,8 @@ export class HttpMappingHostAdminGateway {
   private server: Server | undefined;
   private readonly maxBodyBytes: number;
   private readonly requestTimeoutMs: number;
+  private readonly oidcLogin: HostAdminOidcLoginPort | undefined;
+  private readonly oidcCallbackUri: URL | undefined;
 
   constructor(
     private readonly service: MappingHostAdminHttpService,
@@ -305,6 +475,30 @@ export class HttpMappingHostAdminGateway {
   ) {
     this.maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.oidcLogin = options.oidcLogin;
+    if (this.oidcLogin) {
+      let callbackUri: URL;
+      try {
+        callbackUri = new URL(this.oidcLogin.callbackUri);
+      } catch {
+        throw new Error("OIDC callback URI must be an absolute URL.");
+      }
+      if (
+        (callbackUri.protocol !== "https:" && !isLoopbackHttp(callbackUri)) ||
+        callbackUri.username.length > 0 ||
+        callbackUri.password.length > 0 ||
+        callbackUri.search.length > 0 ||
+        callbackUri.hash.length > 0 ||
+        callbackUri.pathname === "/" ||
+        callbackUri.pathname === OIDC_START_PATH ||
+        callbackUri.pathname === "/health" ||
+        callbackUri.pathname.startsWith("/v1/host-admin/") ||
+        !/^__Host-[A-Za-z0-9_-]{1,100}$/.test(this.oidcLogin.transactionCookieName)
+      ) {
+        throw new Error("OIDC callback route or transaction cookie configuration is invalid.");
+      }
+      this.oidcCallbackUri = callbackUri;
+    }
 
     if (
       !Number.isInteger(this.maxBodyBytes) ||
@@ -376,6 +570,15 @@ export class HttpMappingHostAdminGateway {
       url = new URL(request.url ?? "/", "http://localhost");
     } catch {
       this.sendError(response, new HttpRequestError("Request URL is invalid.", 400));
+      return;
+    }
+
+    if (
+      this.oidcLogin &&
+      this.oidcCallbackUri &&
+      (url.pathname === OIDC_START_PATH || url.pathname === this.oidcCallbackUri.pathname)
+    ) {
+      await this.handleOidcRequest(request, response, url);
       return;
     }
 
@@ -587,6 +790,105 @@ export class HttpMappingHostAdminGateway {
     }
   }
 
+  private async handleOidcRequest(
+    request: IncomingMessage,
+    response: ServerResponse,
+    requestUrl: URL
+  ): Promise<void> {
+    const login = this.oidcLogin;
+    const callbackUri = this.oidcCallbackUri;
+    if (!login || !callbackUri) return;
+
+    if (request.method !== "GET") {
+      this.sendJson(response, 405, {
+        error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." }
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === OIDC_START_PATH) {
+      try {
+        assertAllowedQuery(requestUrl, []);
+        const started = await login.startLogin();
+        const authorizationUrl = safeAuthorizationUrl(started.authorizationUrl);
+        assertTransactionSetCookie(started.transactionCookie, login.transactionCookieName);
+        this.sendRedirect(response, authorizationUrl, [started.transactionCookie]);
+      } catch (error) {
+        if (error instanceof HttpRequestError) {
+          this.sendError(response, error);
+        } else {
+          this.sendJson(response, 503, {
+            error: {
+              code: "OIDC_LOGIN_UNAVAILABLE",
+              message: "Host-admin sign-in is temporarily unavailable."
+            }
+          });
+        }
+      }
+      return;
+    }
+
+    try {
+      assertAllowedQuery(requestUrl, [
+        "code",
+        "state",
+        "iss",
+        "error",
+        "error_description",
+        "error_uri"
+      ]);
+      if (!requestUrl.searchParams.has("state")) {
+        throw new HttpRequestError("OIDC callback state is required.", 400);
+      }
+
+      // Build the callback from trusted configuration; never use the request Host header.
+      const callbackUrl = new URL(callbackUri.href);
+      callbackUrl.search = requestUrl.search;
+      const transactionCookie = readSingleCookieValue(
+        request.headers.cookie,
+        login.transactionCookieName
+      );
+      const completed = await login.completeLogin(callbackUrl, transactionCookie);
+      const setCookieHeaders = assertCompletedSetCookies(
+        completed.setCookieHeaders,
+        login.transactionCookieName
+      );
+      const location = safePostLoginLocation(completed.redirectPath, callbackUri.origin);
+      this.sendRedirect(response, location, setCookieHeaders);
+    } catch {
+      this.sendJson(
+        response,
+        401,
+        {
+          error: {
+            code: "OIDC_LOGIN_FAILED",
+            message: "Sign-in could not be completed. Start a new sign-in attempt."
+          }
+        },
+        [clearedOidcTransactionCookie(login.transactionCookieName)]
+      );
+    }
+  }
+
+  private sendRedirect(
+    response: ServerResponse,
+    location: string,
+    setCookieHeaders: readonly string[]
+  ): void {
+    if (response.headersSent || response.destroyed) return;
+    response.writeHead(302, {
+      Location: location,
+      "Set-Cookie": [...setCookieHeaders],
+      "Content-Length": "0",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+    });
+    response.end();
+  }
+
   private assertJsonContentType(request: IncomingMessage): void {
     const contentType = request.headers["content-type"] ?? "";
     if (
@@ -665,7 +967,8 @@ export class HttpMappingHostAdminGateway {
   private sendJson(
     response: ServerResponse,
     statusCode: number,
-    body: Record<string, unknown>
+    body: Record<string, unknown>,
+    setCookieHeaders: readonly string[] = []
   ): void {
     if (response.headersSent || response.destroyed) return;
     const serialized = JSON.stringify(body);
@@ -676,7 +979,8 @@ export class HttpMappingHostAdminGateway {
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "X-Frame-Options": "DENY",
-      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      ...(setCookieHeaders.length === 0 ? {} : { "Set-Cookie": [...setCookieHeaders] })
     });
     response.end(serialized);
   }

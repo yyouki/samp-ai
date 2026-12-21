@@ -302,7 +302,7 @@ export class OidcHostAdminLoginService {
   private readonly postLoginPath: string;
   private readonly transactionTtlMs: number;
   private readonly sessionTtlMs: number;
-  private readonly transactionCookieName: string;
+  private readonly transactionCookieNameValue: string;
   private readonly csrfCookieName: string;
 
   constructor(
@@ -335,7 +335,7 @@ export class OidcHostAdminLoginService {
     this.postLoginPath = validatePostLoginPath(options.postLoginPath);
     this.transactionTtlMs = validateTransactionTtl(options.transactionTtlMs);
     this.sessionTtlMs = validateSessionTtl(options.sessionTtlMs);
-    this.transactionCookieName = validateCookieName(
+    this.transactionCookieNameValue = validateCookieName(
       options.transactionCookieName ?? DEFAULT_TRANSACTION_COOKIE,
       "__Host-"
     );
@@ -343,6 +343,16 @@ export class OidcHostAdminLoginService {
       options.csrfCookieName ?? DEFAULT_CSRF_COOKIE,
       "__Host-"
     );
+  }
+
+  /** Exact registered callback URI; the HTTP gateway uses it instead of request Host data. */
+  get callbackUri(): string {
+    return this.redirectUri.href;
+  }
+
+  /** Cookie name the browser must return on the registered callback route. */
+  get transactionCookieName(): string {
+    return this.transactionCookieNameValue;
   }
 
   /** Discovers a configured OIDC issuer once during host startup. */
@@ -421,7 +431,7 @@ export class OidcHostAdminLoginService {
     return Object.freeze({
       authorizationUrl: authorizationUrl.href,
       transactionCookie: buildOidcTransactionCookie(
-        this.transactionCookieName,
+        this.transactionCookieNameValue,
         encrypted,
         Math.ceil(this.transactionTtlMs / 1000)
       )
@@ -484,7 +494,7 @@ export class OidcHostAdminLoginService {
       setCookieHeaders: Object.freeze([
         buildHostAdminSessionCookie(session.sessionToken, maxAgeSeconds),
         buildHostAdminCsrfCookie(session.csrfToken, maxAgeSeconds, this.csrfCookieName),
-        buildClearedOidcTransactionCookie(this.transactionCookieName)
+        buildClearedOidcTransactionCookie(this.transactionCookieNameValue)
       ])
     });
   }

@@ -65,6 +65,23 @@ const completed = await login.completeLogin(
 
 Use a 32-byte random transaction-encryption key from a secret manager. The sample environment lookups are illustrative; do not commit real credentials or keys.
 
+## HTTP gateway integration
+
+Pass the configured login service to the existing host-admin gateway; a second HTTP server is not required:
+
+~~~ts
+const gateway = new HttpMappingHostAdminGateway(
+  hostAdmin,
+  hostAdminSessionAuthenticator,
+  { oidcLogin: login }
+);
+await gateway.listen(8788);
+~~~
+
+This mounts `GET /auth/oidc/start` and the callback path from the service's exact `redirectUri`. The gateway sets the transaction cookie on the start redirect, validates the callback against the configured callback origin/path (not the request's `Host` header), applies each session/CSRF/transaction-clearing cookie separately, and redirects to the configured same-origin `postLoginPath`. It rejects repeated callback parameters and duplicate transaction cookies. Do not add a user-controlled `returnTo` query parameter.
+
+The session authenticator remains responsible for validating the issued session on subsequent mapping API requests and enforcing Origin/CSRF checks for mutations.
+
 ## Identity authorization
 
 The default helper `AllowlistedHostAdminOidcIdentityPolicy` admits only exact OIDC `sub` values supplied by the host. For organizations using group/role claims, implement `HostAdminOidcIdentityPolicy` and inspect only claims returned by the successfully validated ID token. Map the approved identity to a stable local subject. Do not trust email addresses alone as durable identities.
@@ -82,4 +99,4 @@ The policy is mandatory. If it denies an account, no host-admin session is issue
 
 ## Limits
 
-This service does not implement a reviewer dashboard, account provisioning, group synchronization, MFA policy, provider-specific user management, logout redirect to the provider, or rate limiting. The host supplies the identity policy, HTTP routes, secure configuration, and account lifecycle integration. Use the identity provider's own MFA and conditional-access controls.
+The existing `HttpMappingHostAdminGateway` can mount the login start/callback routes when `oidcLogin` is supplied. This service and route adapter still do not implement a reviewer dashboard, account provisioning, group synchronization, provider-side MFA policy, provider-specific user management, logout redirect to the provider, or rate limiting. The host supplies the identity policy, secure configuration, session authenticator, and account lifecycle integration. Use the identity provider's own MFA and conditional-access controls.

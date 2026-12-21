@@ -65,6 +65,23 @@ const completed = await login.completeLogin(
 
 Gunakan transaction-encryption key acak 32-byte dari secret manager. Contoh lookup environment di atas hanya ilustrasi; jangan commit credential atau key asli.
 
+## Integrasi HTTP gateway
+
+Berikan login service yang sudah dikonfigurasi kepada host-admin gateway yang ada; server HTTP kedua tidak diperlukan:
+
+~~~ts
+const gateway = new HttpMappingHostAdminGateway(
+  hostAdmin,
+  hostAdminSessionAuthenticator,
+  { oidcLogin: login }
+);
+await gateway.listen(8788);
+~~~
+
+Ini memasang `GET /auth/oidc/start` dan path callback dari `redirectUri` persis milik service. Gateway memasang transaction cookie saat redirect awal, memvalidasi callback terhadap origin/path yang dikonfigurasi (bukan header `Host` request), menerapkan setiap cookie session/CSRF/penghapusan transaction secara terpisah, lalu redirect ke `postLoginPath` same-origin yang dikonfigurasi. Parameter callback berulang dan transaction cookie duplikat ditolak. Jangan tambahkan query parameter `returnTo` yang dikendalikan pengguna.
+
+Session authenticator tetap bertanggung jawab memvalidasi session yang diterbitkan pada request API mapping berikutnya dan menegakkan Origin/CSRF untuk mutasi.
+
 ## Otorisasi identitas
 
 Helper default `AllowlistedHostAdminOidcIdentityPolicy` hanya mengizinkan nilai OIDC `sub` yang terdaftar secara persis oleh host. Organisasi yang menggunakan group/role claims dapat mengimplementasikan `HostAdminOidcIdentityPolicy` dan memeriksa claims yang dikembalikan oleh ID token yang berhasil divalidasi. Petakan identitas yang diizinkan ke subject lokal yang stabil. Jangan mengandalkan email saja sebagai identitas permanen.
@@ -82,4 +99,4 @@ Policy wajib disediakan. Jika akun ditolak, host-admin session tidak diterbitkan
 
 ## Batasan
 
-Service ini belum membuat reviewer dashboard, provisioning akun, sinkronisasi group, kebijakan MFA, pengelolaan user khusus provider, logout redirect ke provider, atau rate limiter. Host menyediakan identity policy, HTTP routes, konfigurasi aman, dan integrasi siklus hidup akun. Gunakan MFA serta conditional-access milik identity provider.
+Host-admin gateway yang ada dapat memasang route awal login/callback ketika opsi `oidcLogin` diberikan. Service dan route adapter ini tetap belum mengimplementasikan dashboard reviewer, provisioning akun, sinkronisasi group, kebijakan MFA provider, pengelolaan user khusus provider, redirect logout ke provider, atau rate limit. Host menyediakan identity policy, konfigurasi aman, session authenticator, dan integrasi siklus hidup akun. Gunakan MFA serta conditional-access milik identity provider.

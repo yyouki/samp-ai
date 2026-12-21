@@ -10,10 +10,12 @@ The gateway accepts a `HostAdminAuthenticator` supplied by the application host.
 
 ## Endpoints
 
-All routes except `GET /health` require the injected host authenticator.
+The login-start and registered OIDC callback routes are enabled only when the `oidcLogin` option is supplied. They run before an admin session exists. All mapping administration routes except `GET /health` still require the injected host authenticator.
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/auth/oidc/start` | Start OIDC Authorization Code + PKCE login; set transaction cookie and redirect to the provider |
+| GET | The exact path configured in the OIDC `redirectUri` (for example, `/auth/oidc/callback`) | Validate the OIDC callback, set host-admin session/CSRF cookies, and redirect to the configured post-login path |
 | GET | `/v1/host-admin/servers/{server}/projects/{project}/overview` | Bounded approval and object overview |
 | GET | `.../approvals?status=pending&limit=100` | Approval queue |
 | GET | `.../approvals/decisions?limit=100` | Decision history |
@@ -43,7 +45,8 @@ const hostAdmin = new TrustedMappingHostAdminService({
 
 const gateway = new HttpMappingHostAdminGateway(
   hostAdmin,
-  hostAdminAuthenticator
+  hostAdminSessionAuthenticator,
+  { oidcLogin } // Optional: mounts the OIDC start and configured callback routes.
 );
 
 // Binds to loopback by default. Supply an authenticated host authenticator.
@@ -51,6 +54,10 @@ await gateway.listen(8788);
 ~~~
 
 The host authenticator receives the incoming request and an authentication context. For mutating requests, `csrfRequired` is true. If browser cookies are used, the authenticator or trusted upstream middleware must enforce CSRF tokens and origin checks before returning a principal. The gateway fails closed when authentication throws, returns no principal, or returns an invalid subject.
+
+When `oidcLogin` is configured, `GET /auth/oidc/start` creates the encrypted short-lived transaction cookie and redirects to the provider. The callback path is taken from the login service's exact configured `redirectUri`; the gateway builds the callback URL from that trusted configuration rather than the incoming `Host` or forwarded-host headers. The callback accepts only a narrow set of OIDC parameters, rejects repeated parameters/cookies, applies every returned `Set-Cookie` header separately, and redirects only to the configured same-origin post-login path. Failed callbacks return a generic error and clear the transaction cookie. The start route accepts no query parameters, so callers cannot supply an arbitrary `returnTo` destination.
+
+The OIDC routes do not authenticate mapping API requests themselves. After a successful callback, the injected `HostAdminAuthenticator` must validate the issued session cookie (for example, with `PostgresHostAdminSessionAuthenticator`) and continue enforcing Origin/CSRF checks for mutations.
 
 ## Security requirements
 
@@ -71,7 +78,7 @@ This is a transport adapter, not an identity provider or a reviewer UI. Approval
 
 ## Limitations
 
-- No built-in user registration, password handling, OAuth/OIDC integration, or session persistence.
+- No built-in user registration, password handling, account provisioning, provider-side MFA policy, logout integration, or reviewer dashboard.
 - No reviewer dashboard, browser UI, CORS policy, rate limiter, or TLS termination.
-- The injected authenticator owns identity-provider integration and CSRF/origin validation.
+- The injected session authenticator owns session validation and CSRF/origin enforcement. The optional OIDC login service performs provider login and session issuance, but account lifecycle and logout remain host responsibilities.
 - The combined project overview is not an atomic cross-store snapshot.
