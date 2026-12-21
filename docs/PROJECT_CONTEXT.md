@@ -160,6 +160,10 @@ The PostgreSQL server-object inventory now has an explicit recreation path for `
 
 The host-admin gateway exposes `GET /v1/host-admin/scopes?limit=200`. It derives the actor only from the authenticated host principal and returns exact project scopes for which the actor has both `mapping.approve` and `mapping.objects.manage`. The query reads active project-specific PostgreSQL permission grants; it does not expose grantor/reason/audit metadata and never expands server-wide grants into project IDs. The dashboard can select discovered scopes or keep manual ID entry for server-wide access. This is discovery convenience only: downstream reviewer and inventory services independently enforce permissions on every request.
 
+## Host-admin conversation workspace
+
+The reviewer dashboard exposes read-only conversation list and transcript routes under the exact server/project URL scope. `PostgresAgentConversationStore.listConversations` filters by server, actor, and project and returns bounded summaries with truncated title/preview text. Detail reads use the exact JSON conversation key `[serverInstanceId, authenticatedPrincipal.subject, projectId, sessionId]`. `PostgresMappingHostAdminScopeDiscovery.assertCanAccessProject` rechecks both `mapping.approve` and `mapping.objects.manage`, including inherited server-wide grants, for every list/detail request. Browser clients cannot provide actor IDs; only the authenticated actor's own transcripts are exposed. Details are limited to 100 messages and there are no conversation mutation/delete/search/export routes. Host wiring injects the existing `PostgresAgentConversationStore` as `conversationHistory` and permission-backed scope discovery as `scopeDiscovery`.
+
 ## Working conventions for future sessions
 
 1. Start by reading this file, `README.md`, `docs/ROADMAP.md`, and the relevant action/runtime guide.
@@ -173,7 +177,7 @@ The host-admin gateway exposes `GET /v1/host-admin/scopes?limit=200`. It derives
 
 ## Next recommended work
 
-1. Extend the dashboard beyond reviewer operations with project conversation browsing, visual mapping previews, TextDraw editing, and an authorized audit explorer.
+1. Extend the dashboard beyond reviewer operations with interactive mapping previews, TextDraw editing, and an authorized audit explorer; a read-only own-actor project conversation workspace is now available when wired by the host.
 2. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
 2. Build a runnable backend host and secure admin interface that wires the AI agent, trusted actor resolver, task queue, editor orchestrator, and approval request/verification ports.
 3. Integrate the Ed25519 approval authority and trusted rejection service with a production identity provider, protected secret manager, reviewer UI, and operational audit workflow; add production actor authentication and a durable server-object inventory. Retain conservative operation-ledger behavior and require manual reconciliation for unknown native outcomes. A future Rust storage service remains optional, not required for the TypeScript core.
