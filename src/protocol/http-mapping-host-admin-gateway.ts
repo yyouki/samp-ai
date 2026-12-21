@@ -55,6 +55,8 @@ export type MappingHostAdminHttpService = Pick<
   | "getConversation"
   | "listMappingRevisions"
   | "getMappingRevision"
+  | "listMappingScenes"
+  | "getMappingScene"
   | "listApprovalRequests"
   | "listApprovalDecisions"
   | "approveRequest"
@@ -136,6 +138,8 @@ type HostAdminRoute =
   | { readonly kind: "conversations"; readonly scope: MappingTemplateScope }
   | { readonly kind: "revisions"; readonly scope: MappingTemplateScope }
   | { readonly kind: "revision"; readonly scope: MappingTemplateScope; readonly revisionId: string }
+  | { readonly kind: "scenes"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "scene"; readonly scope: MappingTemplateScope; readonly draftId: string }
   | { readonly kind: "approvals"; readonly scope: MappingTemplateScope }
   | { readonly kind: "decisions"; readonly scope: MappingTemplateScope }
   | { readonly kind: "approve"; readonly scope: MappingTemplateScope; readonly approvalRequestId: string }
@@ -191,6 +195,13 @@ function parseRoute(pathname: string): HostAdminRoute | undefined {
   if (tail.length === 1 && tail[0] === "revisions") {
     return { kind: "revisions", scope };
   }
+  if (tail.length === 1 && tail[0] === "scenes") {
+    return { kind: "scenes", scope };
+  }
+  const draftId = tail.length === 2 && tail[0] === "scenes"
+    ? decodeIdentifier(tail[1] ?? "")
+    : undefined;
+  if (draftId) return { kind: "scene", scope, draftId };
   const revisionId = tail[1];
   if (tail.length === 2 && tail[0] === "revisions" && revisionId && UUID_PATTERN.test(revisionId)) {
     return { kind: "revision", scope, revisionId };
@@ -748,6 +759,35 @@ export class HttpMappingHostAdminGateway {
         if (!data) {
           this.sendJson(response, 404, {
             error: { code: "MAPPING_REVISION_NOT_FOUND", message: "Mapping revision was not found in this project." }
+          });
+          return;
+        }
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "scenes" && scope) {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.listMappingScenes(
+          principal,
+          scope,
+          getLimit(url, "limit", 50, 100)
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "scene" && scope) {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.getMappingScene(
+          principal,
+          scope,
+          route.draftId,
+          getLimit(url, "limit", 100, 200)
+        );
+        if (!data) {
+          this.sendJson(response, 404, {
+            error: { code: "MAPPING_SCENE_NOT_FOUND", message: "Mapping scene was not found in this project." }
           });
           return;
         }
