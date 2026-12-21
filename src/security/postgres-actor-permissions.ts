@@ -57,6 +57,11 @@ export interface ActorPermissionGrantStore {
   revokePermission(input: RevokeActorPermissionInput): Promise<ActorPermissionGrant>;
 }
 
+export interface ActorProjectPermissionScope {
+  readonly serverInstanceId: string;
+  readonly projectId: string;
+}
+
 interface PermissionGrantRow extends Record<string, unknown> {
   grant_id: string;
   actor_id: string;
@@ -207,6 +212,67 @@ function permissionGrantLockKey(input: {
 /** Resolves only active server-level and exact-project grants; project grants never leak across projects. */
 export class PostgresActorPermissionResolver implements ActorPermissionResolver {
   constructor(private readonly pool: PostgresPoolLike) {}
+
+  /**
+   * Lists exact project scopes where the actor has every requested active permission.
+   * Server-wide grants are not expanded because this table is not a project directory.
+   */
+  async listProjectScopes(
+    actorId: string,
+    requiredPermissions: readonly string[],
+    limit = 200
+  ): Promise<readonly ActorProjectPermissionScope[]> {
+    assertIdentifier(actorId, "actorId");
+    if (
+      !Array.isArray(requiredPermissions) ||
+      requiredPermissions.length < 1 ||
+      requiredPermissions.length > 16 ||
+      requiredPermissions.some((permission) =>
+        typeof permission !== "string" || !PERMISSION_PATTERN.test(permission)
+      ) ||
+      new Set(requiredPermissions).size !== requiredPermissions.length
+    ) {
+      fail(
+        "Required project permissions must contain 1-16 unique namespaced permission IDs.",
+        "ACTOR_PERMISSION_QUERY_INVALID"
+      );
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      fail("Project scope limit must be between 1 and 200.", "ACTOR_PERMISSION_QUERY_INVALID");
+    }
+
+    const permissions = [...requiredPermissions].sort();
+    const result = await withClient(this.pool, (client) => client.query(
+      "SELECT server_instance_id, project_id, " +
+        "array_agg(DISTINCT permission ORDER BY permission) AS permissions " +
+      "FROM samp_ai_actor_permission_grants " +
+      "WHERE actor_id = $1 AND revoked_at IS NULL AND project_id IS NOT NULL " +
+        "AND permission = ANY($2::text[]) " +
+      "GROUP BY server_instance_id, project_id " +
+      "HAVING COUNT(DISTINCT permission) = $3 " +
+      "ORDER BY server_instance_id, project_id LIMIT $4",
+      [actorId, permissions, permissions.length, limit]
+    ));
+
+    return Object.freeze(result.rows.map((row) => {
+      const value = row as Record<string, unknown>;
+      const serverInstanceId = value.server_instance_id;
+      const projectId = value.project_id;
+      const foundPermissions = value.permissions;
+      if (
+        typeof serverInstanceId !== "string" ||
+        !IDENTIFIER_PATTERN.test(serverInstanceId) ||
+        typeof projectId !== "string" ||
+        !IDENTIFIER_PATTERN.test(projectId) ||
+        !Array.isArray(foundPermissions) ||
+        foundPermissions.length !== permissions.length ||
+        foundPermissions.some((permission, index) => permission !== permissions[index])
+      ) {
+        fail("PostgreSQL returned a malformed project permission scope.", "ACTOR_PERMISSION_ROW_INVALID");
+      }
+      return Object.freeze({ serverInstanceId, projectId });
+    }));
+  }
 
   async resolve(
     actorId: string,

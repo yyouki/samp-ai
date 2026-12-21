@@ -24,6 +24,20 @@ import type {
 } from "./approval-review-query-service.js";
 import type { TrustedMappingServerObjectInventoryService } from "./mapping-server-object-inventory-service.js";
 
+const HOST_ADMIN_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+export interface HostAdminAccessibleProjectScope {
+  readonly serverInstanceId: string;
+  readonly projectId: string;
+}
+
+export interface HostAdminProjectScopeDiscovery {
+  listAccessibleProjects(
+    principal: TrustedRequestPrincipal,
+    limit: number
+  ): Promise<readonly HostAdminAccessibleProjectScope[]>;
+}
+
 const OBJECT_STATUSES = new Set<MappingServerObjectStatus>([
   "create_pending",
   "active",
@@ -60,6 +74,8 @@ export interface TrustedMappingHostAdminPorts {
     TrustedMappingServerObjectInventoryService,
     "getObject" | "listObjects" | "listEvents" | "reconcileUnknown"
   >;
+  /** Optional exact-project discovery backed by the authenticated actor's grants. */
+  readonly scopeDiscovery?: HostAdminProjectScopeDiscovery;
 }
 
 function fail(message: string, code: string): never {
@@ -87,6 +103,56 @@ function validateObjectQuery(
  */
 export class TrustedMappingHostAdminService {
   constructor(private readonly ports: TrustedMappingHostAdminPorts) {}
+
+  async listAccessibleProjects(
+    principal: TrustedRequestPrincipal,
+    limit = 200
+  ): Promise<readonly HostAdminAccessibleProjectScope[]> {
+    if (
+      !principal ||
+      typeof principal.subject !== "string" ||
+      principal.subject.trim().length === 0 ||
+      principal.subject.length > 512 ||
+      Array.from(principal.subject).some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || (code >= 0x7f && code <= 0x9f);
+      })
+    ) {
+      fail("An authenticated host principal is required for project discovery.", "HOST_ADMIN_SCOPE_IDENTITY_REQUIRED");
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      fail("Project discovery limit must be between 1 and 200.", "HOST_ADMIN_SCOPE_QUERY_INVALID");
+    }
+    if (!this.ports.scopeDiscovery) {
+      fail("Project scope discovery is not configured on this host.", "HOST_ADMIN_SCOPE_DISCOVERY_UNAVAILABLE");
+    }
+
+    const scopes = await this.ports.scopeDiscovery.listAccessibleProjects(principal, limit);
+    if (!Array.isArray(scopes) || scopes.length > limit) {
+      fail("Project scope discovery returned an invalid result.", "HOST_ADMIN_SCOPE_RESULT_INVALID");
+    }
+    const seen = new Set<string>();
+    return Object.freeze(scopes.map((scope) => {
+      if (
+        !scope ||
+        typeof scope.serverInstanceId !== "string" ||
+        !HOST_ADMIN_IDENTIFIER_PATTERN.test(scope.serverInstanceId) ||
+        typeof scope.projectId !== "string" ||
+        !HOST_ADMIN_IDENTIFIER_PATTERN.test(scope.projectId)
+      ) {
+        fail("Project scope discovery returned a malformed scope.", "HOST_ADMIN_SCOPE_RESULT_INVALID");
+      }
+      const key = JSON.stringify([scope.serverInstanceId, scope.projectId]);
+      if (seen.has(key)) {
+        fail("Project scope discovery returned duplicate scopes.", "HOST_ADMIN_SCOPE_RESULT_INVALID");
+      }
+      seen.add(key);
+      return Object.freeze({
+        serverInstanceId: scope.serverInstanceId,
+        projectId: scope.projectId
+      });
+    }));
+  }
 
   async listApprovalRequests(
     principal: TrustedRequestPrincipal,
