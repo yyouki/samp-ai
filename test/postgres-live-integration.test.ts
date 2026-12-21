@@ -1244,7 +1244,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     );
     assert.deepEqual(
       (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
-      ["mapping.approve", "mapping.edit"]
+      ["mapping.approve", "mapping.edit", "mapping.objects.manage"]
     );
 
     const revoked = await grants.revokePermission({
