@@ -6,6 +6,7 @@ import {
 import * as oidc from "openid-client";
 import { SampAiError } from "../core/errors.js";
 import {
+  buildClearedHostAdminCsrfCookie,
   buildClearedHostAdminSessionCookie,
   buildHostAdminCsrfCookie,
   buildHostAdminSessionCookie,
@@ -19,6 +20,7 @@ const MIN_TRANSACTION_TTL_MS = 60 * 1000;
 const MAX_TRANSACTION_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const DEFAULT_TRANSACTION_COOKIE = "__Host-samp-ai-oidc-transaction";
+const DEFAULT_SESSION_COOKIE = "__Host-samp-ai-session";
 const DEFAULT_CSRF_COOKIE = "__Host-samp-ai-csrf";
 const TRANSACTION_AAD = Buffer.from("samp-ai:host-admin:oidc-transaction:v1", "utf8");
 const TOKEN_PART_PATTERN = /^[A-Za-z0-9_-]{16,512}$/;
@@ -69,6 +71,7 @@ export interface HostAdminOidcLoginOptions {
   readonly transactionTtlMs?: number;
   readonly sessionTtlMs?: number;
   readonly transactionCookieName?: string;
+  readonly sessionCookieName?: string;
   readonly csrfCookieName?: string;
 }
 
@@ -303,11 +306,12 @@ export class OidcHostAdminLoginService {
   private readonly transactionTtlMs: number;
   private readonly sessionTtlMs: number;
   private readonly transactionCookieNameValue: string;
-  private readonly csrfCookieName: string;
+  private readonly sessionCookieNameValue: string;
+  private readonly csrfCookieNameValue: string;
 
   constructor(
     private readonly client: HostAdminOidcClient,
-    private readonly sessions: Pick<PostgresHostAdminSessionStore, "issueSession">,
+    private readonly sessions: Pick<PostgresHostAdminSessionStore, "issueSession" | "revokeSessionByToken">,
     private readonly identityPolicy: HostAdminOidcIdentityPolicy,
     options: HostAdminOidcLoginOptions
   ) {
@@ -339,7 +343,11 @@ export class OidcHostAdminLoginService {
       options.transactionCookieName ?? DEFAULT_TRANSACTION_COOKIE,
       "__Host-"
     );
-    this.csrfCookieName = validateCookieName(
+    this.sessionCookieNameValue = validateCookieName(
+      options.sessionCookieName ?? DEFAULT_SESSION_COOKIE,
+      "__Host-"
+    );
+    this.csrfCookieNameValue = validateCookieName(
       options.csrfCookieName ?? DEFAULT_CSRF_COOKIE,
       "__Host-"
     );
@@ -355,10 +363,20 @@ export class OidcHostAdminLoginService {
     return this.transactionCookieNameValue;
   }
 
+  /** Cookie name used for the HttpOnly host-admin session. */
+  get sessionCookieName(): string {
+    return this.sessionCookieNameValue;
+  }
+
+  /** Cookie name used for the browser-readable CSRF token. */
+  get csrfCookieName(): string {
+    return this.csrfCookieNameValue;
+  }
+
   /** Discovers a configured OIDC issuer once during host startup. */
   static async discover(
     options: HostAdminOidcDiscoveryOptions,
-    sessions: Pick<PostgresHostAdminSessionStore, "issueSession">,
+    sessions: Pick<PostgresHostAdminSessionStore, "issueSession" | "revokeSessionByToken">,
     identityPolicy: HostAdminOidcIdentityPolicy
   ): Promise<OidcHostAdminLoginService> {
     const issuer = validateHttpsUrl(options.issuer, "OIDC issuer");
@@ -492,9 +510,34 @@ export class OidcHostAdminLoginService {
       subject: identity.subject,
       redirectPath: this.postLoginPath,
       setCookieHeaders: Object.freeze([
-        buildHostAdminSessionCookie(session.sessionToken, maxAgeSeconds),
-        buildHostAdminCsrfCookie(session.csrfToken, maxAgeSeconds, this.csrfCookieName),
+        buildHostAdminSessionCookie(
+          session.sessionToken,
+          maxAgeSeconds,
+          this.sessionCookieNameValue
+        ),
+        buildHostAdminCsrfCookie(session.csrfToken, maxAgeSeconds, this.csrfCookieNameValue),
         buildClearedOidcTransactionCookie(this.transactionCookieNameValue)
+      ])
+    });
+  }
+
+  /**
+   * Revokes only the authenticated browser session, matching its token digest and
+   * owner subject in PostgreSQL before clearing the browser's two auth cookies.
+   */
+  async logout(
+    sessionToken: string,
+    actorSubject: string
+  ): Promise<{ readonly setCookieHeaders: readonly string[] }> {
+    await this.sessions.revokeSessionByToken(
+      sessionToken,
+      actorSubject,
+      "Browser logout."
+    );
+    return Object.freeze({
+      setCookieHeaders: Object.freeze([
+        buildClearedHostAdminSessionCookie(this.sessionCookieNameValue),
+        buildClearedHostAdminCsrfCookie(this.csrfCookieNameValue)
       ])
     });
   }

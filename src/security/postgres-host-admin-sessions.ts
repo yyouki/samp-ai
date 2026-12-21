@@ -299,6 +299,43 @@ export class PostgresHostAdminSessionStore {
     });
   }
 
+  /**
+   * Revokes the session identified by its opaque browser token, matching only its owner.
+   * The token is SHA-256 hashed before lookup and never appears in SQL or audit data.
+   */
+  async revokeSessionByToken(
+    sessionToken: string,
+    revokedBy: string,
+    reason: string
+  ): Promise<boolean> {
+    assertSessionToken(sessionToken);
+    assertSubject(revokedBy);
+    assertReason(reason);
+
+    return this.withTransaction(async (client) => {
+      const result = await client.query(
+        "UPDATE samp_ai_host_admin_sessions SET revoked_at = clock_timestamp() " +
+        "WHERE session_token_digest = $1 AND subject = $2 AND revoked_at IS NULL " +
+        "RETURNING session_id::text, subject",
+        [digest(sessionToken), revokedBy]
+      );
+      const row = result.rows[0];
+      if (!row || typeof row.session_id !== "string" || typeof row.subject !== "string") {
+        return false;
+      }
+      assertSessionId(row.session_id);
+      assertSubject(row.subject);
+      await this.insertEvent(client, {
+        sessionId: row.session_id,
+        subject: row.subject,
+        eventType: "revoked",
+        actorSubject: revokedBy,
+        reason
+      });
+      return true;
+    });
+  }
+
   /** Revokes every active session for a subject, e.g. after an external IdP account disable. */
   async revokeAllSessionsForSubject(
     subject: string,

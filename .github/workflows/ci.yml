@@ -55,6 +55,18 @@ jobs:
 
       - name: Install 32-bit runtime libraries for Pawn compiler
         run: |
+          # The Pawn build only needs Ubuntu runtime packages. Disable an optional
+          # Microsoft package feed on the hosted runner so a transient 403 there
+          # cannot block apt metadata refresh for the required Ubuntu packages.
+          if [[ -f /etc/apt/sources.list ]] && grep -q "packages.microsoft.com" /etc/apt/sources.list; then
+            sudo sed -i '\|packages.microsoft.com|d' /etc/apt/sources.list
+          fi
+          for source in /etc/apt/sources.list.d/*; do
+            [[ -f "$source" ]] || continue
+            if grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install --yes libc6:i386 libstdc++6:i386

@@ -16,6 +16,7 @@ The login-start and registered OIDC callback routes are enabled only when the `o
 |---|---|---|
 | GET | `/auth/oidc/start` | Start OIDC Authorization Code + PKCE login; set transaction cookie and redirect to the provider |
 | GET | The exact path configured in the OIDC `redirectUri` (for example, `/auth/oidc/callback`) | Validate the OIDC callback, set host-admin session/CSRF cookies, and redirect to the configured post-login path |
+| POST | `/auth/logout` | Revoke the caller's active browser session and clear session/CSRF cookies (requires session authentication, exact Origin, and CSRF) |
 | GET | `/v1/host-admin/servers/{server}/projects/{project}/overview` | Bounded approval and object overview |
 | GET | `.../approvals?status=pending&limit=100` | Approval queue |
 | GET | `.../approvals/decisions?limit=100` | Decision history |
@@ -55,7 +56,7 @@ await gateway.listen(8788);
 
 The host authenticator receives the incoming request and an authentication context. For mutating requests, `csrfRequired` is true. If browser cookies are used, the authenticator or trusted upstream middleware must enforce CSRF tokens and origin checks before returning a principal. The gateway fails closed when authentication throws, returns no principal, or returns an invalid subject.
 
-When `oidcLogin` is configured, `GET /auth/oidc/start` creates the encrypted short-lived transaction cookie and redirects to the provider. The callback path is taken from the login service's exact configured `redirectUri`; the gateway builds the callback URL from that trusted configuration rather than the incoming `Host` or forwarded-host headers. The callback accepts only a narrow set of OIDC parameters, rejects repeated parameters/cookies, applies every returned `Set-Cookie` header separately, and redirects only to the configured same-origin post-login path. Failed callbacks return a generic error and clear the transaction cookie. The start route accepts no query parameters, so callers cannot supply an arbitrary `returnTo` destination.
+When `oidcLogin` is configured, `GET /auth/oidc/start` creates the encrypted short-lived transaction cookie and redirects to the provider. `POST /auth/logout` authenticates with `csrfRequired: true`, revokes only the session whose token digest matches the authenticated subject, writes its audit event in the same PostgreSQL transaction, and clears both session and CSRF cookies only after revocation succeeds. The callback path is taken from the login service's exact configured `redirectUri`; the gateway builds the callback URL from that trusted configuration rather than the incoming `Host` or forwarded-host headers. The callback accepts only a narrow set of OIDC parameters, rejects repeated parameters/cookies, applies every returned `Set-Cookie` header separately, and redirects only to the configured same-origin post-login path. Failed callbacks return a generic error and clear the transaction cookie. The start route accepts no query parameters, so callers cannot supply an arbitrary `returnTo` destination.
 
 The OIDC routes do not authenticate mapping API requests themselves. After a successful callback, the injected `HostAdminAuthenticator` must validate the issued session cookie (for example, with `PostgresHostAdminSessionAuthenticator`) and continue enforcing Origin/CSRF checks for mutations.
 

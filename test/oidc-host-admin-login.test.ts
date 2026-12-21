@@ -28,9 +28,11 @@ function createHarness(options: {
     grant?: { url: URL; checks: OidcCodeGrantChecks };
     issuedSubjects: string[];
     policyClaims: Array<Readonly<Record<string, unknown>>>;
+    revokedSessions: Array<{ sessionToken: string; actorSubject: string; reason: string }>;
   } = {
     issuedSubjects: [],
-    policyClaims: []
+    policyClaims: [],
+    revokedSessions: []
   };
 
   const client: HostAdminOidcClient = {
@@ -71,6 +73,10 @@ function createHarness(options: {
         csrfToken: "X".repeat(43),
         expiresAt: "2026-12-21T18:00:00.000Z"
       };
+    },
+    async revokeSessionByToken(sessionToken: string, actorSubject: string, reason: string) {
+      calls.revokedSessions.push({ sessionToken, actorSubject, reason });
+      return true;
     }
   };
 
@@ -243,7 +249,10 @@ test("OIDC service rejects unsafe callback paths, missing openid scope, and weak
   assert.throws(
     () => new OidcHostAdminLoginService(
       {} as HostAdminOidcClient,
-      { async issueSession() { throw new Error("unused"); } },
+      {
+        async issueSession() { throw new Error("unused"); },
+        async revokeSessionByToken() { throw new Error("unused"); }
+      },
       { authorizeVerifiedClaims() { return undefined; } },
       {
         issuer: "https://issuer.example",
@@ -253,4 +262,22 @@ test("OIDC service rejects unsafe callback paths, missing openid scope, and weak
     ),
     { code: "HOST_ADMIN_OIDC_ENCRYPTION_KEY_INVALID" }
   );
+});
+
+
+test("OIDC logout revokes only the caller's token and clears the session and CSRF cookies", async () => {
+  const harness = createHarness();
+  const sessionToken = "T".repeat(43);
+  const result = await harness.service.logout(sessionToken, SUBJECT);
+
+  assert.deepEqual(harness.calls.revokedSessions, [{
+    sessionToken,
+    actorSubject: SUBJECT,
+    reason: "Browser logout."
+  }]);
+  assert.deepEqual(result.setCookieHeaders, [
+    "__Host-samp-ai-session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+    "__Host-samp-ai-csrf=; Path=/; Secure; SameSite=Strict; Max-Age=0"
+  ]);
+  assert.equal(result.setCookieHeaders.some((header) => header.includes(sessionToken)), false);
 });

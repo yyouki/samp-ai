@@ -39,7 +39,7 @@ Set the returned cookie on the host's HTTPS response. The helper applies `__Host
 - Absolute TTL defaults to eight hours and is bounded to 5 minutes–24 hours.
 - Idle timeout defaults to 30 minutes and is bounded to 1 minute–24 hours. Each successful authentication refreshes `last_seen_at` using the database clock.
 - `rotateSession` locks and revokes the current session and creates its replacement plus both audit events in one PostgreSQL transaction.
-- `revokeSession` revokes one session. `revokeAllSessionsForSubject` revokes every active session for an identity, such as after an account disable or security incident.
+- `revokeSession` revokes one session by its internal UUID. `revokeSessionByToken` hashes an opaque browser token, matches both its owner subject and active state, and revokes it without exposing a session ID to the browser. `revokeAllSessionsForSubject` revokes every active session for an identity, such as after an account disable or security incident.
 - Issue, rotation, and revocation events are persisted with the session transition in the same transaction.
 
 Migration `0015_host_admin_sessions.sql` creates the session and append-only audit-event tables. Apply migrations in order after `0014_mapping_server_object_recreation_approvals.sql`.
@@ -61,4 +61,4 @@ Use exact HTTPS origins in production. Loopback HTTP origins are accepted only f
 
 The host remains responsible for authenticating users and mapping identity-provider subjects to application actors. Call `issueSession` only after login/MFA/identity-provider checks succeed. Revoke sessions when the identity provider reports account disablement, logout-all, or a security incident. The subject must be stable, unique to the identity provider's namespace, and never copied from request JSON.
 
-The helper does not provide OIDC login/callback routes, MFA, account provisioning, password storage, session cleanup scheduling, rate limiting, or browser UI. Configure appropriate retention and backup for the session audit table. This is a session store and authenticator, not a complete production identity platform.
+The session-store module does not itself provide HTTP login/logout routes, MFA, account provisioning, password storage, session cleanup scheduling, rate limiting, or browser UI. The host-admin gateway can mount the optional OIDC and local logout routes; identity-provider SSO logout remains a host responsibility. Configure appropriate retention and backup for the session audit table. This is a session store and authenticator, not a complete production identity platform.

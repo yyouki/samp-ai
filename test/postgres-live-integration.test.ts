@@ -2823,6 +2823,22 @@ test("live PostgreSQL host-admin sessions hash credentials, enforce expiry/idle/
       readContext
     ), undefined);
 
+    const logoutSession = await store.issueSession(subject);
+    assert.equal(
+      await store.revokeSessionByToken(logoutSession.sessionToken, otherSubject, "Forged logout."),
+      false
+    );
+    assert.ok(await store.resolveSession(logoutSession.sessionToken));
+    assert.equal(
+      await store.revokeSessionByToken(logoutSession.sessionToken, subject, "Browser logout."),
+      true
+    );
+    assert.equal(
+      await store.revokeSessionByToken(logoutSession.sessionToken, subject, "Repeated browser logout."),
+      false
+    );
+    assert.equal(await store.resolveSession(logoutSession.sessionToken), undefined);
+
     const idle = await store.issueSession(subject);
     await context.pool.query(
       "UPDATE samp_ai_host_admin_sessions SET last_seen_at = clock_timestamp() - INTERVAL '31 minutes' WHERE session_id = $1::uuid",
@@ -2856,6 +2872,11 @@ test("live PostgreSQL host-admin sessions hash credentials, enforce expiry/idle/
     assert.ok(events.some((event) => event.eventType === "issued"));
     assert.ok(events.some((event) => event.eventType === "rotated"));
     assert.ok(events.some((event) => event.eventType === "revoked" && event.actorSubject === "security-admin"));
+    assert.ok(events.some((event) =>
+      event.eventType === "revoked" &&
+      event.actorSubject === subject &&
+      event.reason === "Browser logout."
+    ));
     const rotationEvent = events.find((event) => event.eventType === "rotated");
     assert.ok(rotationEvent?.relatedSessionId);
   } finally {
@@ -2886,6 +2907,47 @@ test("live PostgreSQL host-admin session issuance rolls back when its audit even
     );
     assert.equal(count.rows[0]?.count, 0);
     await context.pool.query("DROP TRIGGER fail_host_admin_session_event_insert ON samp_ai_host_admin_session_events");
+    await context.pool.query("DROP FUNCTION fail_host_admin_session_event_insert()");
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+test("live PostgreSQL token-based logout rolls back revocation when its audit insert fails", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresHostAdminSessionStore(context.pool);
+    const session = await store.issueSession("rollback-token-logout-reviewer");
+
+    await context.pool.query(
+      "CREATE FUNCTION fail_host_admin_session_event_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected host admin session audit failure'; END; $$"
+    );
+    await context.pool.query(
+      "CREATE TRIGGER fail_host_admin_session_event_insert BEFORE INSERT ON samp_ai_host_admin_session_events FOR EACH ROW EXECUTE FUNCTION fail_host_admin_session_event_insert()"
+    );
+
+    await assert.rejects(
+      () => store.revokeSessionByToken(
+        session.sessionToken,
+        "rollback-token-logout-reviewer",
+        "Browser logout."
+      ),
+      /injected host admin session audit failure/
+    );
+
+    const row = await context.pool.query(
+      "SELECT revoked_at FROM samp_ai_host_admin_sessions WHERE session_id = $1::uuid",
+      [session.sessionId]
+    );
+    assert.equal(row.rows[0]?.revoked_at, null);
+    assert.ok(await store.resolveSession(session.sessionToken));
+
+    await context.pool.query(
+      "DROP TRIGGER fail_host_admin_session_event_insert ON samp_ai_host_admin_session_events"
+    );
     await context.pool.query("DROP FUNCTION fail_host_admin_session_event_insert()");
   } finally {
     await context.dispose();
