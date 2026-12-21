@@ -49,6 +49,15 @@ new g_SampAiWorkerSessionId[128];
 new g_SampAiPendingTaskResponse[SAMP_AI_MAX_BODY];
 new g_SampAiPendingResultBody[SAMP_AI_MAX_BODY];
 new g_SampAiCreatedObjectCount;
+// Runtime ownership is intentionally process-local. After a filterscript restart,
+// old global object IDs are not considered safe to destroy automatically.
+new bool:g_SampAiCreatedObjectTracked[SAMP_AI_MAX_CREATED_OBJECTS];
+new g_SampAiCreatedObjectRuntimeId[SAMP_AI_MAX_CREATED_OBJECTS];
+new g_SampAiCreatedObjectLogicalId[SAMP_AI_MAX_CREATED_OBJECTS][101];
+new g_SampAiCreatedObjectProjectId[SAMP_AI_MAX_CREATED_OBJECTS][101];
+new g_SampAiCreatedObjectModelId[SAMP_AI_MAX_CREATED_OBJECTS];
+new Float:g_SampAiCreatedObjectPosition[SAMP_AI_MAX_CREATED_OBJECTS][3];
+new Float:g_SampAiCreatedObjectRotation[SAMP_AI_MAX_CREATED_OBJECTS][3];
 new g_SampAiPreviewObject[MAX_PLAYERS];
 new g_SampAiPreviewId[MAX_PLAYERS][101];
 new g_SampAiPreviewEditState[MAX_PLAYERS]; // 0=ready, 1=editing, 2=completed, 3=cancelled
@@ -60,6 +69,110 @@ new g_SampAiSessionSequence;
 forward SampAI_PollTimer();
 forward SampAI_HeartbeatTimer();
 forward SampAI_OnHttpResponse(index, response[], status, error);
+
+stock SampAI_FindTrackedObjectSlot(const projectId[], const objectId[])
+{
+    for (new slot = 0; slot < SAMP_AI_MAX_CREATED_OBJECTS; slot++)
+    {
+        if (!g_SampAiCreatedObjectTracked[slot]) continue;
+        if (strcmp(g_SampAiCreatedObjectProjectId[slot], projectId, false) != 0) continue;
+        if (strcmp(g_SampAiCreatedObjectLogicalId[slot], objectId, false) != 0) continue;
+        return slot;
+    }
+    return -1;
+}
+
+stock SampAI_FindFreeCreatedObjectSlot()
+{
+    for (new slot = 0; slot < SAMP_AI_MAX_CREATED_OBJECTS; slot++)
+    {
+        if (!g_SampAiCreatedObjectTracked[slot]) return slot;
+    }
+    return -1;
+}
+
+stock SampAI_ClearTrackedCreatedObject(slot)
+{
+    if (slot < 0 || slot >= SAMP_AI_MAX_CREATED_OBJECTS) return 0;
+    if (!g_SampAiCreatedObjectTracked[slot]) return 1;
+
+    g_SampAiCreatedObjectTracked[slot] = false;
+    g_SampAiCreatedObjectRuntimeId[slot] = INVALID_OBJECT_ID;
+    g_SampAiCreatedObjectLogicalId[slot][0] = EOS;
+    g_SampAiCreatedObjectProjectId[slot][0] = EOS;
+    g_SampAiCreatedObjectModelId[slot] = 0;
+    g_SampAiCreatedObjectPosition[slot][0] = 0.0;
+    g_SampAiCreatedObjectPosition[slot][1] = 0.0;
+    g_SampAiCreatedObjectPosition[slot][2] = 0.0;
+    g_SampAiCreatedObjectRotation[slot][0] = 0.0;
+    g_SampAiCreatedObjectRotation[slot][1] = 0.0;
+    g_SampAiCreatedObjectRotation[slot][2] = 0.0;
+    if (g_SampAiCreatedObjectCount > 0) g_SampAiCreatedObjectCount--;
+    return 1;
+}
+
+stock SampAI_RegisterCreatedObject(
+    slot,
+    const projectId[],
+    const objectId[],
+    runtimeObjectId,
+    modelId,
+    Float:x,
+    Float:y,
+    Float:z,
+    Float:rx,
+    Float:ry,
+    Float:rz
+)
+{
+    if (slot < 0 || slot >= SAMP_AI_MAX_CREATED_OBJECTS) return 0;
+    if (g_SampAiCreatedObjectTracked[slot]) return 0;
+
+    g_SampAiCreatedObjectTracked[slot] = true;
+    g_SampAiCreatedObjectRuntimeId[slot] = runtimeObjectId;
+    format(g_SampAiCreatedObjectLogicalId[slot], sizeof(g_SampAiCreatedObjectLogicalId[]), "%s", objectId);
+    format(g_SampAiCreatedObjectProjectId[slot], sizeof(g_SampAiCreatedObjectProjectId[]), "%s", projectId);
+    g_SampAiCreatedObjectModelId[slot] = modelId;
+    g_SampAiCreatedObjectPosition[slot][0] = x;
+    g_SampAiCreatedObjectPosition[slot][1] = y;
+    g_SampAiCreatedObjectPosition[slot][2] = z;
+    g_SampAiCreatedObjectRotation[slot][0] = rx;
+    g_SampAiCreatedObjectRotation[slot][1] = ry;
+    g_SampAiCreatedObjectRotation[slot][2] = rz;
+    g_SampAiCreatedObjectCount++;
+    return 1;
+}
+
+stock bool:SampAI_FloatMatches(Float:left, Float:right)
+{
+    if (left >= right) return (left - right) <= 0.5;
+    return (right - left) <= 0.5;
+}
+
+// Runtime IDs can be reused by the game after deletion. Verify the current
+// native object still matches this process-local registry before destruction.
+stock bool:SampAI_IsTrackedObjectStillOwned(slot)
+{
+    if (slot < 0 || slot >= SAMP_AI_MAX_CREATED_OBJECTS) return false;
+    if (!g_SampAiCreatedObjectTracked[slot]) return false;
+
+    new runtimeObjectId = g_SampAiCreatedObjectRuntimeId[slot];
+    if (!IsValidObject(runtimeObjectId)) return false;
+    if (GetObjectModel(runtimeObjectId) != g_SampAiCreatedObjectModelId[slot]) return false;
+
+    new Float:x, Float:y, Float:z, Float:rx, Float:ry, Float:rz;
+    if (!GetObjectPos(runtimeObjectId, x, y, z)) return false;
+    // GetObjectRot writes to its output variables and has no documented return value.
+    GetObjectRot(runtimeObjectId, rx, ry, rz);
+
+    if (!SampAI_FloatMatches(x, g_SampAiCreatedObjectPosition[slot][0])) return false;
+    if (!SampAI_FloatMatches(y, g_SampAiCreatedObjectPosition[slot][1])) return false;
+    if (!SampAI_FloatMatches(z, g_SampAiCreatedObjectPosition[slot][2])) return false;
+    if (!SampAI_FloatMatches(rx, g_SampAiCreatedObjectRotation[slot][0])) return false;
+    if (!SampAI_FloatMatches(ry, g_SampAiCreatedObjectRotation[slot][1])) return false;
+    if (!SampAI_FloatMatches(rz, g_SampAiCreatedObjectRotation[slot][2])) return false;
+    return true;
+}
 
 stock SampAI_StartPlayerSession(playerid)
 {
@@ -112,6 +225,18 @@ stock SampAI_ClearPreviewForPlayer(playerid)
 
 public OnFilterScriptInit()
 {
+    // The object registry is deliberately not recovered from numeric IDs after
+    // a script reload: the game may have reused those IDs for unrelated objects.
+    g_SampAiCreatedObjectCount = 0;
+    for (new slot = 0; slot < SAMP_AI_MAX_CREATED_OBJECTS; slot++)
+    {
+        g_SampAiCreatedObjectTracked[slot] = false;
+        g_SampAiCreatedObjectRuntimeId[slot] = INVALID_OBJECT_ID;
+        g_SampAiCreatedObjectLogicalId[slot][0] = EOS;
+        g_SampAiCreatedObjectProjectId[slot][0] = EOS;
+        g_SampAiCreatedObjectModelId[slot] = 0;
+    }
+
     JSON_Init();
     https_set_max_body_bytes(SAMP_AI_MAX_BODY);
 
@@ -148,7 +273,8 @@ public OnFilterScriptExit()
     }
 
     // Do not destroy successfully-created global mapping objects when the adapter unloads.
-    // Their lifecycle is owned by the server; this sample has no durable object index.
+    // The process-local ownership registry is lost on reload; old runtime IDs must not be reused
+    // for automatic destruction until an operator reconciles the durable inventory.
     print("[SAMP.AI] Pawn adapter stopped. Review any in-flight task before restarting.");
     return 1;
 }
@@ -299,6 +425,8 @@ stock SampAI_BuildHello(body[], maxlen)
     // Advertise only actions that this reference script actually dispatches.
     JSON_ArrayAppendString(capabilities, "context.player_state");
     JSON_ArrayAppendString(capabilities, "mapping.create_object");
+    JSON_ArrayAppendString(capabilities, "mapping.destroy_object");
+    JSON_ArrayAppendString(capabilities, "mapping.restore_object");
     JSON_ArrayAppendString(capabilities, "mapping.preview_player_object");
     JSON_ArrayAppendString(capabilities, "mapping.clear_player_preview");
     JSON_ArrayAppendString(capabilities, "mapping.begin_player_preview_edit");
@@ -810,6 +938,7 @@ stock bool:SampAI_ExecuteTask(
         new operationId[129], objectId[101], projectId[101];
         new modelId, interiorId, virtualWorldId;
         new Float:x, Float:y, Float:z, Float:rx, Float:ry, Float:rz;
+        new existingSlot, freeSlot;
 
         if (!JSON_GetStringByPath(payloadNode, "operation_id", operationId, sizeof(operationId)) ||
             !JSON_GetStringByPath(payloadNode, "object_id", objectId, sizeof(objectId)) ||
@@ -842,7 +971,17 @@ stock bool:SampAI_ExecuteTask(
             return false;
         }
 
-        if (g_SampAiCreatedObjectCount >= SAMP_AI_MAX_CREATED_OBJECTS)
+        existingSlot = SampAI_FindTrackedObjectSlot(projectId, objectId);
+        if (existingSlot != -1)
+        {
+            format(errorCode, errorCodeSize, "MAPPING_OBJECT_ALREADY_TRACKED");
+            format(errorMessage, errorMessageSize,
+                "This logical object is already tracked by the active Pawn filterscript.");
+            return false;
+        }
+
+        freeSlot = SampAI_FindFreeCreatedObjectSlot();
+        if (freeSlot == -1)
         {
             format(errorCode, errorCodeSize, "MAPPING_OBJECT_LIMIT");
             format(errorMessage, errorMessageSize, "The Pawn adapter reached its configured object limit.");
@@ -857,7 +996,33 @@ stock bool:SampAI_ExecuteTask(
             return false;
         }
 
-        g_SampAiCreatedObjectCount++;
+        if (!SampAI_RegisterCreatedObject(
+            freeSlot,
+            projectId,
+            objectId,
+            nativeObjectId,
+            modelId,
+            x, y, z,
+            rx, ry, rz
+        ))
+        {
+            // Registration should be guaranteed after reserving a free slot.
+            // Attempt immediate compensation if an internal invariant is broken.
+            DestroyObject(nativeObjectId);
+            if (IsValidObject(nativeObjectId))
+            {
+                format(errorCode, errorCodeSize, "MAPPING_OBJECT_CREATE_OUTCOME_UNKNOWN");
+                format(errorMessage, errorMessageSize,
+                    "CreateObject succeeded but registry insertion and immediate compensation could not be confirmed; inspect the server.");
+            }
+            else
+            {
+                format(errorCode, errorCodeSize, "MAPPING_OBJECT_REGISTRY_FAILED");
+                format(errorMessage, errorMessageSize,
+                    "CreateObject was compensated, but the runtime registry could not store ownership.");
+            }
+            return false;
+        }
 
         JSON_ObjectSetString(outputNode, "object_id", objectId);
         JSON_ObjectSetString(outputNode, "project_id", projectId);
@@ -865,6 +1030,169 @@ stock bool:SampAI_ExecuteTask(
         SampAI_AddVector(documentId, outputNode, "position", x, y, z);
         SampAI_AddVector(documentId, outputNode, "rotation", rx, ry, rz);
         // CreateObject is global; do not claim the native scoped it.
+        JSON_ObjectSetString(outputNode, "scope", "global");
+        JSON_ObjectSetInt(outputNode, "requested_interior_id", interiorId);
+        JSON_ObjectSetInt(outputNode, "requested_virtual_world_id", virtualWorldId);
+        JSON_ObjectSetInt(outputNode, "runtime_object_id", nativeObjectId);
+        return true;
+    }
+
+    if (!strcmp(actionId, "mapping.destroy_object", true))
+    {
+        new operationId[129], objectId[101], projectId[101];
+        new runtimeObjectId, slot;
+
+        if (!JSON_GetStringByPath(payloadNode, "operation_id", operationId, sizeof(operationId)) ||
+            !JSON_GetStringByPath(payloadNode, "object_id", objectId, sizeof(objectId)) ||
+            !JSON_GetStringByPath(payloadNode, "project_id", projectId, sizeof(projectId)) ||
+            !JSON_GetIntByPath(payloadNode, "runtime_object_id", runtimeObjectId))
+        {
+            format(errorCode, errorCodeSize, "MAPPING_DESTROY_PAYLOAD_INVALID");
+            format(errorMessage, errorMessageSize, "The mapping.destroy_object payload is incomplete.");
+            return false;
+        }
+
+        if (!strlen(operationId) || !strlen(objectId) || !strlen(projectId) ||
+            runtimeObjectId < 0 || runtimeObjectId > 65535)
+        {
+            format(errorCode, errorCodeSize, "MAPPING_DESTROY_VALUE_INVALID");
+            format(errorMessage, errorMessageSize, "Object identity or runtime_object_id is outside the supported range.");
+            return false;
+        }
+
+        slot = SampAI_FindTrackedObjectSlot(projectId, objectId);
+        if (slot == -1 || g_SampAiCreatedObjectRuntimeId[slot] != runtimeObjectId)
+        {
+            format(errorCode, errorCodeSize, "OBJECT_OWNERSHIP_UNKNOWN");
+            format(errorMessage, errorMessageSize,
+                "The active Pawn filterscript cannot prove ownership of this logical/runtime object tuple; no destroy was attempted.");
+            return false;
+        }
+
+        if (!SampAI_IsTrackedObjectStillOwned(slot))
+        {
+            format(errorCode, errorCodeSize, "OBJECT_RUNTIME_IDENTITY_UNKNOWN");
+            format(errorMessage, errorMessageSize,
+                "The runtime ID is missing or no longer matches the recorded model/transform; no destroy was attempted.");
+            return false;
+        }
+
+        DestroyObject(runtimeObjectId);
+        if (IsValidObject(runtimeObjectId))
+        {
+            format(errorCode, errorCodeSize, "OBJECT_DESTROY_OUTCOME_UNKNOWN");
+            format(errorMessage, errorMessageSize,
+                "DestroyObject was called but the runtime still reports the ID as valid; inspect the server before retrying.");
+            return false;
+        }
+
+        new modelId = g_SampAiCreatedObjectModelId[slot];
+        SampAI_ClearTrackedCreatedObject(slot);
+
+        JSON_ObjectSetString(outputNode, "object_id", objectId);
+        JSON_ObjectSetString(outputNode, "project_id", projectId);
+        JSON_ObjectSetInt(outputNode, "model_id", modelId);
+        JSON_ObjectSetInt(outputNode, "runtime_object_id", runtimeObjectId);
+        JSON_ObjectSetBool(outputNode, "destroyed", true);
+        JSON_ObjectSetString(outputNode, "scope", "global");
+        return true;
+    }
+
+    if (!strcmp(actionId, "mapping.restore_object", true))
+    {
+        new operationId[129], objectId[101], projectId[101];
+        new modelId, interiorId, virtualWorldId;
+        new existingSlot, freeSlot;
+        new Float:x, Float:y, Float:z, Float:rx, Float:ry, Float:rz;
+
+        if (!JSON_GetStringByPath(payloadNode, "operation_id", operationId, sizeof(operationId)) ||
+            !JSON_GetStringByPath(payloadNode, "object_id", objectId, sizeof(objectId)) ||
+            !JSON_GetStringByPath(payloadNode, "project_id", projectId, sizeof(projectId)) ||
+            !JSON_GetIntByPath(payloadNode, "model_id", modelId) ||
+            !JSON_GetIntByPath(payloadNode, "interior_id", interiorId) ||
+            !JSON_GetIntByPath(payloadNode, "virtual_world_id", virtualWorldId) ||
+            !SampAI_ReadVector(payloadNode, "position", x, y, z) ||
+            !SampAI_ReadVector(payloadNode, "rotation", rx, ry, rz))
+        {
+            format(errorCode, errorCodeSize, "MAPPING_RESTORE_PAYLOAD_INVALID");
+            format(errorMessage, errorMessageSize, "The mapping.restore_object payload is incomplete.");
+            return false;
+        }
+
+        if (!strlen(operationId) || !strlen(objectId) || !strlen(projectId) ||
+            modelId < 1 || modelId > 65535)
+        {
+            format(errorCode, errorCodeSize, "MAPPING_RESTORE_VALUE_INVALID");
+            format(errorMessage, errorMessageSize, "Object identity or model_id is outside the supported range.");
+            return false;
+        }
+
+        if (interiorId != 0 || virtualWorldId != 0)
+        {
+            format(errorCode, errorCodeSize, "MAPPING_CONTEXT_UNSUPPORTED");
+            format(errorMessage, errorMessageSize,
+                "This Pawn reference adapter only restores global objects in interior 0 and virtual world 0.");
+            return false;
+        }
+
+        existingSlot = SampAI_FindTrackedObjectSlot(projectId, objectId);
+        if (existingSlot != -1)
+        {
+            format(errorCode, errorCodeSize, "MAPPING_OBJECT_ALREADY_TRACKED");
+            format(errorMessage, errorMessageSize,
+                "A logical object with this project/object ID is already tracked by the active filterscript.");
+            return false;
+        }
+
+        freeSlot = SampAI_FindFreeCreatedObjectSlot();
+        if (freeSlot == -1)
+        {
+            format(errorCode, errorCodeSize, "MAPPING_OBJECT_LIMIT");
+            format(errorMessage, errorMessageSize, "The Pawn adapter reached its configured object limit.");
+            return false;
+        }
+
+        new nativeObjectId = CreateObject(modelId, x, y, z, rx, ry, rz);
+        if (nativeObjectId == INVALID_OBJECT_ID)
+        {
+            format(errorCode, errorCodeSize, "GAME_OBJECT_RESTORE_FAILED");
+            format(errorMessage, errorMessageSize, "CreateObject could not recreate the saved server-object snapshot.");
+            return false;
+        }
+
+        if (!SampAI_RegisterCreatedObject(
+            freeSlot,
+            projectId,
+            objectId,
+            nativeObjectId,
+            modelId,
+            x, y, z,
+            rx, ry, rz
+        ))
+        {
+            // Registration should be guaranteed after reserving a free slot.
+            // Compensate immediately if an internal invariant is unexpectedly broken.
+            DestroyObject(nativeObjectId);
+            if (IsValidObject(nativeObjectId))
+            {
+                format(errorCode, errorCodeSize, "MAPPING_OBJECT_RESTORE_OUTCOME_UNKNOWN");
+                format(errorMessage, errorMessageSize,
+                    "Restore created a native object but registration and immediate compensation could not be confirmed; inspect the server.");
+            }
+            else
+            {
+                format(errorCode, errorCodeSize, "MAPPING_OBJECT_REGISTRY_FAILED");
+                format(errorMessage, errorMessageSize,
+                    "Restore was compensated, but the runtime registry could not store ownership.");
+            }
+            return false;
+        }
+
+        JSON_ObjectSetString(outputNode, "object_id", objectId);
+        JSON_ObjectSetString(outputNode, "project_id", projectId);
+        JSON_ObjectSetInt(outputNode, "model_id", modelId);
+        SampAI_AddVector(documentId, outputNode, "position", x, y, z);
+        SampAI_AddVector(documentId, outputNode, "rotation", rx, ry, rz);
         JSON_ObjectSetString(outputNode, "scope", "global");
         JSON_ObjectSetInt(outputNode, "requested_interior_id", interiorId);
         JSON_ObjectSetInt(outputNode, "requested_virtual_world_id", virtualWorldId);

@@ -31,6 +31,8 @@ function createPawnActionHarness() {
       capabilities: [
         "context.player_state",
         "mapping.create_object",
+        "mapping.destroy_object",
+        "mapping.restore_object",
         "mapping.preview_player_object",
         "mapping.clear_player_preview",
         "mapping.begin_player_preview_edit",
@@ -60,7 +62,7 @@ test("Pawn adapter registers only its implemented read and mapping actions", () 
 
   assert.deepEqual(
     actions.list().map((entry) => entry.id),
-    ["context.get_player_state", "mapping.create_object", "mapping.preview_player_object", "mapping.clear_player_preview", "mapping.begin_player_preview_edit", "mapping.get_player_preview_edit_result"]
+    ["context.get_player_state", "mapping.create_object", "mapping.destroy_object", "mapping.restore_object", "mapping.preview_player_object", "mapping.clear_player_preview", "mapping.begin_player_preview_edit", "mapping.get_player_preview_edit_result"]
   );
 
   assert.equal(actions.get("context.get_player_state").effect, "read");
@@ -274,6 +276,76 @@ test("Pawn preview editor starts asynchronously and exposes final or cancelled t
       status: "applied"
     }, "invalid preview edit status"),
     /Invalid invalid preview edit status/
+  );
+});
+
+test("Pawn server-object destroy and restore actions require explicit capabilities and are non-idempotent", () => {
+  const { actions, schemas } = createPawnActionHarness();
+  const destroy = actions.get("mapping.destroy_object");
+  const restore = actions.get("mapping.restore_object");
+
+  assert.equal(destroy.effect, "delete");
+  assert.equal(destroy.risk, "high");
+  assert.equal(destroy.idempotent, false);
+  assert.equal(destroy.compensation, "manual");
+  assert.deepEqual(destroy.requiredCapabilities, ["mapping.destroy_object"]);
+
+  const destroyPayload = {
+    operation_id: "hospital-wall-destroy-0001",
+    object_id: "hospital-wall-01",
+    project_id: "hospital",
+    runtime_object_id: 17
+  };
+  schemas.assert(destroy.payloadSchema, destroyPayload, "Pawn destroy payload");
+  schemas.assert(destroy.resultSchema, {
+    object_id: "hospital-wall-01",
+    project_id: "hospital",
+    model_id: 19377,
+    runtime_object_id: 17,
+    destroyed: true,
+    scope: "global"
+  }, "Pawn destroy result");
+
+  assert.equal(restore.effect, "mutate");
+  assert.equal(restore.risk, "high");
+  assert.equal(restore.idempotent, false);
+  assert.equal(restore.compensation, "manual");
+  assert.deepEqual(restore.requiredCapabilities, ["mapping.restore_object"]);
+
+  const restorePayload = {
+    operation_id: "hospital-wall-restore-0001",
+    object_id: "hospital-wall-01",
+    project_id: "hospital",
+    model_id: 19377,
+    position: { x: 100, y: 200, z: 5 },
+    rotation: { x: 0, y: 0, z: 90 },
+    interior_id: 0,
+    virtual_world_id: 0
+  };
+  schemas.assert(restore.payloadSchema, restorePayload, "Pawn restore payload");
+  schemas.assert(restore.resultSchema, {
+    object_id: "hospital-wall-01",
+    project_id: "hospital",
+    model_id: 19377,
+    position: restorePayload.position,
+    rotation: restorePayload.rotation,
+    scope: "global",
+    requested_interior_id: 0,
+    requested_virtual_world_id: 0,
+    runtime_object_id: 18
+  }, "Pawn restore result");
+
+  assert.throws(
+    () => schemas.assert(destroy.payloadSchema, {
+      ...destroyPayload,
+      runtime_object_id: -1
+    }, "negative runtime object ID")
+  );
+  assert.throws(
+    () => schemas.assert(restore.payloadSchema, {
+      ...restorePayload,
+      interior_id: 1
+    }, "unsupported restore context")
   );
 });
 
