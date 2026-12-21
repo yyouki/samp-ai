@@ -43,6 +43,7 @@ const DEFAULT_MAX_BODY_BYTES = 16 * 1024;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_CONFIGURED_BODY_BYTES = 1024 * 1024;
 const OIDC_START_PATH = "/auth/oidc/start";
+const OIDC_SESSION_PATH = "/auth/session";
 const OIDC_LOGOUT_PATH = "/auth/logout";
 const OIDC_LOGOUT_ALL_PATH = "/auth/logout-all";
 
@@ -533,6 +534,7 @@ export class HttpMappingHostAdminGateway {
         callbackUri.hash.length > 0 ||
         callbackUri.pathname === "/" ||
         callbackUri.pathname === OIDC_START_PATH ||
+        callbackUri.pathname === OIDC_SESSION_PATH ||
         callbackUri.pathname === OIDC_LOGOUT_PATH ||
         callbackUri.pathname === OIDC_LOGOUT_ALL_PATH ||
         callbackUri.pathname === "/health" ||
@@ -631,6 +633,7 @@ export class HttpMappingHostAdminGateway {
       this.oidcCallbackUri &&
       (
         url.pathname === OIDC_START_PATH ||
+        url.pathname === OIDC_SESSION_PATH ||
         url.pathname === OIDC_LOGOUT_PATH ||
         url.pathname === OIDC_LOGOUT_ALL_PATH ||
         url.pathname === this.oidcCallbackUri.pathname
@@ -857,6 +860,11 @@ export class HttpMappingHostAdminGateway {
     const callbackUri = this.oidcCallbackUri;
     if (!login || !callbackUri) return;
 
+    if (requestUrl.pathname === OIDC_SESSION_PATH) {
+      await this.handleOidcSession(request, response, requestUrl);
+      return;
+    }
+
     if (
       requestUrl.pathname === OIDC_LOGOUT_PATH ||
       requestUrl.pathname === OIDC_LOGOUT_ALL_PATH
@@ -939,6 +947,44 @@ export class HttpMappingHostAdminGateway {
         },
         [clearedOidcTransactionCookie(login.transactionCookieName)]
       );
+    }
+  }
+
+  private async handleOidcSession(
+    request: IncomingMessage,
+    response: ServerResponse,
+    requestUrl: URL
+  ): Promise<void> {
+    if (request.method !== "GET") {
+      this.sendJson(response, 405, {
+        error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." }
+      });
+      return;
+    }
+
+    try {
+      assertAllowedQuery(requestUrl, []);
+      // Return only the authenticated subject; never expose session or CSRF secrets.
+      const principal = await this.authenticator.authenticate(request, {
+        method: "GET",
+        path: OIDC_SESSION_PATH,
+        csrfRequired: false
+      });
+      if (!isSafePrincipal(principal)) {
+        this.sendJson(response, 401, {
+          error: {
+            code: "AUTHENTICATION_REQUIRED",
+            message: "An authenticated host user is required."
+          }
+        });
+        return;
+      }
+      this.sendJson(response, 200, {
+        ok: true,
+        data: { subject: principal.subject }
+      });
+    } catch (error) {
+      this.sendError(response, error);
     }
   }
 

@@ -780,3 +780,56 @@ test("OIDC logout-all does not clear cookies when durable revocation fails", asy
     assert.deepEqual(logoutAllCalls, [PRINCIPAL.subject]);
   });
 });
+
+
+test("OIDC session bootstrap returns only the authenticated subject without CSRF or secrets", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const harness = createHarness({
+    oidcLogin: createOidcLoginPort(oidcCalls)
+  });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/session", {
+      headers: { cookie: OIDC_SESSION_COOKIE_NAME + "=" + OIDC_SESSION_TOKEN }
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      data: { subject: PRINCIPAL.subject }
+    });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.equal(harness.authCalls.length, 1);
+    assert.equal(harness.authCalls[0]?.method, "GET");
+    assert.equal(harness.authCalls[0]?.path, "/auth/session");
+    assert.equal(harness.authCalls[0]?.csrfRequired, false);
+  });
+});
+
+test("OIDC session bootstrap rejects unauthenticated callers, unknown query parameters, and mutating methods", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const unauthenticated = createHarness({
+    authenticated: false,
+    oidcLogin: createOidcLoginPort(oidcCalls)
+  });
+  await withServer(unauthenticated, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/session");
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), {
+      error: {
+        code: "AUTHENTICATION_REQUIRED",
+        message: "An authenticated host user is required."
+      }
+    });
+  });
+
+  const authenticated = createHarness({
+    oidcLogin: createOidcLoginPort(oidcCalls)
+  });
+  await withServer(authenticated, async (baseUrl) => {
+    const query = await fetch(baseUrl + "/auth/session?subject=forged");
+    const method = await fetch(baseUrl + "/auth/session", { method: "POST" });
+    assert.equal(query.status, 400);
+    assert.equal(method.status, 405);
+    assert.equal(authenticated.authCalls.length, 0);
+  });
+});

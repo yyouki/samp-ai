@@ -103,6 +103,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Mount OIDC login-start and registered callback routes into the existing host-admin HTTP gateway; enforce configured callback origin/path, transaction-cookie uniqueness, separate Set-Cookie headers, and a same-origin post-login redirect.
 - [x] Add CSRF-protected local host-admin logout that revokes the caller's token digest, enforces subject ownership, audits atomically, and clears session/CSRF cookies.
 - [x] Add CSRF-protected sign-out-everywhere for the authenticated subject using transactional session revocation and per-session audit events.
+- [x] Add a no-store host-admin session bootstrap endpoint that returns only the authenticated subject and exposes no browser credentials.
 - [ ] Add provider-specific deployment examples, identity-provider account lifecycle/SSO logout integration, and a production reviewer dashboard; keep MFA and account policy in the identity provider/host.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
