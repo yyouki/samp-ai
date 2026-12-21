@@ -1,0 +1,100 @@
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const RGBA_PATTERN = /^#[0-9a-f]{8}$/i;
+const REFERENCE_WIDTH = 640, REFERENCE_HEIGHT = 480;
+function isRecord(value) { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function onlyKeys(value, allowed) { return isRecord(value) && Object.keys(value).every((key)=>allowed.includes(key)); }
+function isPositive(value) { return typeof value === "number" && Number.isFinite(value) && value > 0; }
+function contains(a,b) { return a.x<=b.x&&a.y<=b.y&&a.x+a.width>=b.x+b.width&&a.y+a.height>=b.y+b.height; }
+function partialOverlap(a,b) {
+  const width=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
+  const height=Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y);
+  return width>0&&height>0&&!contains(a,b)&&!contains(b,a);
+}
+function fail(message) { throw new Error(message); }
+
+/** Browser-side guard matching the public TextDraw layout contract's bounded design subset. */
+export function validateTextDrawPreviewLayout(value) {
+  if (!onlyKeys(value,["layoutId","projectId","scope","elements"])) fail("Layout must be a JSON object containing only the supported layout fields.");
+  if (typeof value.layoutId!=="string"||!IDENTIFIER_PATTERN.test(value.layoutId)) fail("Layout ID must be a safe identifier (1–128 characters).");
+  if (typeof value.projectId!=="string"||!IDENTIFIER_PATTERN.test(value.projectId)) fail("Project ID must be a safe identifier (1–128 characters).");
+  if (value.scope!=="global"&&value.scope!=="player") fail("TextDraw scope must be global or player.");
+  if (!Array.isArray(value.elements)||value.elements.length<1||value.elements.length>256) fail("Layout must contain between 1 and 256 elements.");
+  const ids=new Set(), elements=[], warnings=[];
+  for (let index=0;index<value.elements.length;index+=1) {
+    const element=value.elements[index], label="Element "+(index+1);
+    if (!onlyKeys(element,["elementId","role","rect","text","style"])) fail(label+" has unsupported fields.");
+    if (typeof element.elementId!=="string"||!IDENTIFIER_PATTERN.test(element.elementId)) fail(label+" has an invalid ID.");
+    if (ids.has(element.elementId)) fail("Element IDs must be unique: "+element.elementId+".");
+    ids.add(element.elementId);
+    if (element.role!=="text"&&element.role!=="panel") fail(label+" role must be text or panel.");
+    if (typeof element.text!=="string"||element.text.length>2048||/[\u0000-\u001f\u007f-\u009f]/.test(element.text)) fail(label+" text must be a string of at most 2048 characters without control characters.");
+    if (element.role==="text"&&!element.text.trim()) fail(label+" must contain visible text.");
+    if (element.role==="panel"&&element.text.length) fail(label+" panel text must be empty.");
+    if (!onlyKeys(element.rect,["x","y","width","height"])) fail(label+" requires a valid visual rectangle.");
+    const rect=element.rect;
+    if (![rect.x,rect.y].every((n)=>typeof n==="number"&&Number.isFinite(n))||!isPositive(rect.width)||!isPositive(rect.height)||
+      rect.x<0||rect.y<0||rect.x+rect.width>REFERENCE_WIDTH||rect.y+rect.height>REFERENCE_HEIGHT) fail(label+" visual bounds must stay inside the 640 × 480 reference canvas.");
+    if (![rect.x,rect.y,rect.width,rect.height].every(Number.isInteger)) warnings.push({code:"FRACTIONAL_BOUNDS",message:element.elementId+" uses fractional visual coordinates."});
+    const style=element.style;
+    if (!onlyKeys(style,["font","alignment","letterSize","textColor","backgroundColor","boxColor","useBox","proportional","outline","shadow"])) fail(label+" style contains unsupported or missing fields.");
+    if (!Number.isInteger(style.font)||style.font<0||style.font>3) fail(label+" font must be one of 0, 1, 2, or 3.");
+    if (!["left","center","right"].includes(style.alignment)) fail(label+" alignment must be left, center, or right.");
+    if (!onlyKeys(style.letterSize,["width","height"])||!isPositive(style.letterSize.width)||!isPositive(style.letterSize.height)||style.letterSize.width>20||style.letterSize.height>20) fail(label+" letter size must be positive and no larger than 20.");
+    for (const key of ["textColor","backgroundColor","boxColor"]) if (typeof style[key]!=="string"||!RGBA_PATTERN.test(style[key])) fail(label+" "+key+" must use #RRGGBBAA notation.");
+    if (typeof style.useBox!=="boolean"||typeof style.proportional!=="boolean") fail(label+" useBox and proportional must be boolean.");
+    if (!Number.isInteger(style.outline)||style.outline<0||style.outline>5) fail(label+" outline must be from 0 to 5.");
+    if (!Number.isInteger(style.shadow)||style.shadow<0||style.shadow>5) fail(label+" shadow must be from 0 to 5.");
+    if (element.role==="panel"&&style.useBox!==true) fail(label+" panels must enable useBox.");
+    elements.push({
+      elementId:element.elementId,role:element.role,
+      rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},text:element.text,
+      style:{font:style.font,alignment:style.alignment,letterSize:{width:style.letterSize.width,height:style.letterSize.height},
+        textColor:style.textColor.toLowerCase(),backgroundColor:style.backgroundColor.toLowerCase(),boxColor:style.boxColor.toLowerCase(),
+        useBox:style.useBox,proportional:style.proportional,outline:style.outline,shadow:style.shadow}
+    });
+  }
+  for (let left=0;left<elements.length;left+=1) for (let right=left+1;right<elements.length;right+=1) {
+    if (partialOverlap(elements[left].rect,elements[right].rect)) warnings.push({code:"PARTIAL_OVERLAP",message:elements[left].elementId+" and "+elements[right].elementId+" partially overlap; inspect visual layering."});
+  }
+  return {layout:{layoutId:value.layoutId,projectId:value.projectId,scope:value.scope,elements},warnings};
+}
+
+/** Estimates target viewport risk without claiming to emulate the game renderer. */
+export function assessTextDrawViewport(viewport) {
+  if (!isRecord(viewport)||!Number.isInteger(viewport.width)||!Number.isInteger(viewport.height)||
+    viewport.width<320||viewport.width>16384||viewport.height<240||viewport.height>16384) fail("Viewport dimensions must be integers within the supported 320–16384 range.");
+  const delta=Math.abs((viewport.width/viewport.height)/(REFERENCE_WIDTH/REFERENCE_HEIGHT)-1)*100;
+  return {viewport:{width:viewport.width,height:viewport.height},aspectRatioDeltaPercent:delta,risk:delta<=1?"low":delta<=8?"moderate":"high"};
+}
+function rgba(value) {
+  const red=Number.parseInt(value.slice(1,3),16),green=Number.parseInt(value.slice(3,5),16),blue=Number.parseInt(value.slice(5,7),16),alpha=Number.parseInt(value.slice(7,9),16)/255;
+  return "rgba("+red+","+green+","+blue+","+alpha+")";
+}
+/** Draws an approximate browser representation; not a native TextDraw emulator. */
+export function drawTextDrawLayout(canvas,layout,selectedElementId=null) {
+  const ctx=canvas?.getContext?.("2d");
+  if (!ctx) fail("A 2D canvas context is required for the TextDraw preview.");
+  canvas.width=REFERENCE_WIDTH; canvas.height=REFERENCE_HEIGHT;
+  ctx.clearRect(0,0,REFERENCE_WIDTH,REFERENCE_HEIGHT);ctx.fillStyle="#091321";ctx.fillRect(0,0,REFERENCE_WIDTH,REFERENCE_HEIGHT);
+  ctx.save();ctx.strokeStyle="#1b2b42";ctx.lineWidth=1;
+  for (let x=80;x<REFERENCE_WIDTH;x+=80) {ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,REFERENCE_HEIGHT);ctx.stroke();}
+  for (let y=80;y<REFERENCE_HEIGHT;y+=80) {ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(REFERENCE_WIDTH,y);ctx.stroke();}
+  ctx.restore();
+  for (const element of layout.elements) {
+    const rect=element.rect,style=element.style;ctx.save();
+    if (element.role==="panel"||style.useBox) {ctx.fillStyle=rgba(style.boxColor);ctx.fillRect(rect.x,rect.y,rect.width,rect.height);}
+    if (element.role==="text") {
+      const fontSize=Math.max(8,Math.min(40,style.letterSize.height*10)),family=style.font===2?"monospace":"Arial, sans-serif";
+      const weight=style.font===0?"700":style.font===3?"600":"500";
+      ctx.font=weight+" "+fontSize+"px "+family;ctx.textAlign=style.alignment;ctx.textBaseline="middle";
+      const anchorX=style.alignment==="left"?rect.x:style.alignment==="center"?rect.x+rect.width/2:rect.x+rect.width;
+      if (style.shadow>0) {ctx.shadowColor="rgba(0,0,0,.8)";ctx.shadowBlur=style.shadow*1.4;ctx.shadowOffsetX=style.shadow;ctx.shadowOffsetY=style.shadow;}
+      if (style.outline>0) {ctx.lineJoin="round";ctx.strokeStyle="rgba(0,0,0,.9)";ctx.lineWidth=Math.max(1,style.outline*1.25);ctx.strokeText(element.text,anchorX,rect.y+rect.height/2,rect.width);}
+      ctx.fillStyle=rgba(style.textColor);ctx.fillText(element.text,anchorX,rect.y+rect.height/2,rect.width);
+    }
+    ctx.restore();
+  }
+  const selected=layout.elements.find((item)=>item.elementId===selectedElementId);
+  if (selected) {ctx.save();ctx.strokeStyle="#f5d28b";ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.strokeRect(selected.rect.x,selected.rect.y,selected.rect.width,selected.rect.height);ctx.restore();}
+  canvas.setAttribute("aria-label","Approximate TextDraw layout "+layout.layoutId+" on a 640 by 480 reference canvas.");
+}

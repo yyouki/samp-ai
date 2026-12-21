@@ -1,3 +1,5 @@
+import { assessTextDrawViewport, drawTextDrawLayout, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
+
 const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]')?.content || "__Host-samp-ai-csrf";
 const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -21,7 +23,10 @@ const state = {
   sceneError: null,
   selectedSceneDraftId: null,
   selectedScene: null,
-  sceneRequestId: 0
+  sceneRequestId: 0,
+  textDrawLayout: null,
+  textDrawWarnings: [],
+  selectedTextDrawElementId: null
 };
 
 class ApiError extends Error {
@@ -802,13 +807,95 @@ async function signOut() {
   } catch (error) { setStatus(error.message, "error"); }
 }
 
+
+function renderTextDrawElementInspector(element) {
+  const inspector=byId("textdraw-element-inspector"), details=byId("textdraw-element-details");
+  details.replaceChildren();
+  if (!element) { inspector.hidden=true; return; }
+  inspector.hidden=false;
+  details.append(
+    field("Element ID",element.elementId,true), field("Role",element.role), field("Text",element.text||"—"),
+    field("Position",[element.rect.x,element.rect.y].join(", ")),
+    field("Estimated bounds",element.rect.width+" × "+element.rect.height),
+    field("Font",element.style.font), field("Alignment",element.style.alignment),
+    field("Letter size",element.style.letterSize.width+" × "+element.style.letterSize.height),
+    field("Text color",element.style.textColor,true), field("Background color",element.style.backgroundColor,true),
+    field("Box color",element.style.boxColor,true),
+    field("Box / proportional",String(element.style.useBox)+" / "+String(element.style.proportional)),
+    field("Outline / shadow",element.style.outline+" / "+element.style.shadow)
+  );
+}
+function renderTextDrawPreview() {
+  const layout=state.textDrawLayout, list=byId("textdraw-element-list");
+  list.replaceChildren();
+  if (!layout) { list.append(empty("No valid layout loaded.")); renderTextDrawElementInspector(null); return; }
+  for (const element of layout.elements) {
+    const selected=state.selectedTextDrawElementId===element.elementId;
+    const button=node("button","textdraw-element-card"+(selected?" is-selected":""));
+    button.type="button";
+    button.setAttribute("aria-pressed",String(selected));
+    button.append(node("strong","",""+element.elementId),
+      node("span","muted",element.role+" · "+element.rect.width+" × "+element.rect.height),
+      node("small","muted",element.text||"Panel"));
+    button.addEventListener("click",()=>{ state.selectedTextDrawElementId=element.elementId; renderTextDrawPreview(); });
+    list.append(button);
+  }
+  const selected=layout.elements.find((item)=>item.elementId===state.selectedTextDrawElementId)||null;
+  renderTextDrawElementInspector(selected);
+  drawTextDrawLayout(byId("textdraw-preview-canvas"),layout,state.selectedTextDrawElementId);
+}
+function updateTextDrawViewport() {
+  const match=/^(\d{3,5})x(\d{3,5})$/.exec(byId("textdraw-viewport-select").value);
+  if (!match) return;
+  const width=Number(match[1]), height=Number(match[2]);
+  try {
+    const result=assessTextDrawViewport({width,height});
+    byId("textdraw-viewport-shell").style.aspectRatio=width+" / "+height;
+    byId("textdraw-viewport-assessment").className="textdraw-viewport-assessment textdraw-risk--"+result.risk;
+    byId("textdraw-viewport-assessment").textContent="Target "+width+" × "+height+
+      " · aspect-ratio difference "+result.aspectRatioDeltaPercent.toFixed(1)+"% · estimated risk: "+result.risk+
+      " · design remains on the 640 × 480 reference canvas";
+  } catch(error) { byId("textdraw-viewport-assessment").textContent=error.message; }
+}
+function previewTextDrawJson() {
+  try {
+    const source=byId("textdraw-json-input").value;
+    if (!source.trim()) throw new Error("Paste a TextDraw layout JSON document first.");
+    const result=validateTextDrawPreviewLayout(JSON.parse(source));
+    state.textDrawLayout=result.layout;
+    state.textDrawWarnings=result.warnings;
+    state.selectedTextDrawElementId=result.layout.elements[0]?.elementId||null;
+    const warningText=result.warnings.length
+      ? " Validated with "+result.warnings.length+" warning(s): "+result.warnings.map((item)=>item.message).join(" ")
+      : " Validation passed with no layout warnings.";
+    byId("textdraw-import-status").className=result.warnings.length?"textdraw-import-status textdraw-import-status--warning":"textdraw-import-status textdraw-import-status--success";
+    byId("textdraw-import-status").textContent="Layout "+result.layout.layoutId+" · "+result.layout.elements.length+" elements."+warningText;
+    renderTextDrawPreview();
+  } catch(error) {
+    byId("textdraw-import-status").className="textdraw-import-status textdraw-import-status--error";
+    byId("textdraw-import-status").textContent=error.message||"Unable to validate this TextDraw layout.";
+  }
+}
+async function readTextDrawFile(file) {
+  if (!file) return;
+  if (file.size>262144) {
+    byId("textdraw-import-status").className="textdraw-import-status textdraw-import-status--error";
+    byId("textdraw-import-status").textContent="Layout JSON file must be no larger than 256 KiB.";
+    return;
+  }
+  try { byId("textdraw-json-input").value=await file.text(); previewTextDrawJson(); }
+  catch {
+    byId("textdraw-import-status").className="textdraw-import-status textdraw-import-status--error";
+    byId("textdraw-import-status").textContent="Unable to read the selected file.";
+  }
+}
 function activateTab(name) {
   for (const tab of document.querySelectorAll("[data-tab]")) {
     const active = tab.dataset.tab === name;
     tab.classList.toggle("is-active", active);
     tab.setAttribute("aria-selected", String(active));
   }
-  for (const panel of ["approvals", "objects", "decisions", "conversations", "revisions", "scenes"]) {
+  for (const panel of ["approvals", "objects", "decisions", "conversations", "revisions", "scenes", "textdraw"]) {
     byId("panel-" + panel).hidden = panel !== name;
   }
 }
@@ -848,5 +935,9 @@ window.addEventListener("resize", () => {
   if (state.selectedRevision) drawMappingPreview(byId("revision-preview-canvas"),state.selectedRevision.revision,state.selectedRevision.parentRevision);
   if (state.selectedScene) drawMappingScenePreview(byId("scene-preview-canvas"),state.selectedScene);
 });
+byId("textdraw-preview-button").addEventListener("click",previewTextDrawJson);
+byId("textdraw-file-input").addEventListener("change",(event)=>void readTextDrawFile(event.target.files?.[0]));
+byId("textdraw-viewport-select").addEventListener("change",updateTextDrawViewport);
+updateTextDrawViewport();
 for (const tab of document.querySelectorAll("[data-tab]")) tab.addEventListener("click", () => activateTab(tab.dataset.tab));
 void bootstrap();
