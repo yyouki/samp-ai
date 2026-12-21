@@ -224,7 +224,9 @@ async function loadAccessibleProjects() {
 }
 
 function selectAccessibleProject() {
-  const index = Number(byId("project-scope-select").value);
+  const selectedValue = byId("project-scope-select").value;
+  if (selectedValue === "") return; // Keep manual IDs unchanged when the placeholder is selected.
+  const index = Number(selectedValue);
   if (!Number.isInteger(index)) return;
   const scope = state.scopes[index];
   if (!scope) return;
