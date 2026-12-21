@@ -90,6 +90,7 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - `src/adapters/postgres-bearer-adapter-authenticator.ts` — database-backed bearer authentication, revocation, and rotation.
 - `src/mapping/postgres-mapping-persistence.ts` — PostgreSQL revision store, approval request/receipt store, decision audit reader/writer, and tool audit sink.
 - `src/mapping/draft-validator.ts` — host-supplied catalog membership/provenance, geometry, scope, and duplicate-placement validator; wired into preview and approved-apply checks.
+- `src/mapping/object-group-templates.ts` — declarative, versioned object-group catalog and anchor-relative expansion through the host model validator.
 - `src/agent/postgres-conversation-store.ts` — durable PostgreSQL conversation history by server/actor/project/session.
 - `ConversationStore.acquireTurn()` — exclusive full-turn lock; PostgreSQL uses session advisory locks across workers, while the in-memory store uses a process-local FIFO mutex.
 - `src/agent/provider-usage-budget.ts` — provider usage limits, reservations, and PostgreSQL accounting.
