@@ -12,7 +12,7 @@ Workspace reviewer pertama adalah aplikasi browser tanpa dependency frontend di 
 - riwayat keputusan approval;
 - inventory object server dan inspeksi object/lifecycle secara read-only.
 
-Ini merupakan workspace reviewer awal, belum dashboard SAMP.AI lengkap. Discovery project, percakapan, preview mapping interaktif, editor TextDraw, dan penjelajah audit terpadu masih menjadi pekerjaan berikutnya. API host-admin saat ini belum menyediakan endpoint discovery server/project, sehingga reviewer memasukkan ID persis yang diberikan kepadanya.
+Ini merupakan workspace reviewer awal, belum dashboard SAMP.AI lengkap. Discovery percakapan, preview mapping interaktif, editor TextDraw, dan penjelajah audit terpadu masih menjadi pekerjaan berikutnya. Dashboard menemukan scope project persis melalui `GET /v1/host-admin/scopes?limit=200`. Scope hanya muncul jika actor terautentikasi memiliki kedua permission `mapping.approve` dan `mapping.objects.manage` pada project tersebut. Grant server-wide tidak diperluas karena service saat ini belum memiliki direktori project otoritatif; input manual server/project tetap tersedia.
 
 ## Deployment same-origin
 
@@ -34,6 +34,7 @@ Dashboard mengharapkan endpoint berikut pada origin yang sama:
 
 - `GET /auth/session` — hanya subject terautentikasi;
 - `POST /auth/logout` — pencabutan session lokal;
+- `GET /v1/host-admin/scopes?limit=200` — scope project persis yang dapat diakses actor;
 - `/v1/host-admin/servers/{server}/projects/{project}/...` — API reviewer dengan scope.
 
 Reverse proxy wajib mempertahankan `Origin` request yang diperiksa session authenticator dan tidak menghapus header CSRF. Metadata dashboard menggunakan cookie `__Host-samp-ai-csrf` dan header `x-samp-ai-csrf` secara default. Bila host mengonfigurasi nama berbeda, ubah nilai meta `samp-ai-csrf-cookie` dan `samp-ai-csrf-header` pada `dashboard/index.html` agar cocok dengan konfigurasi OIDC/session host. Session cookie tetap HttpOnly; JavaScript hanya membaca cookie CSRF terpisah dan menyalinnya ke header request yang dikonfigurasi.

@@ -7,6 +7,7 @@
 Modul ini menghubungkan principal actor yang sudah diautentikasi host dengan permission untuk server tertentu dan, secara opsional, satu project:
 
 - `PostgresActorPermissionResolver` mengimplementasikan `ActorPermissionResolver` dan hanya mengambil grant aktif untuk actor/server tersebut.
+- `listProjectScopes(actorId, requiredPermissions, limit)` hanya mengembalikan scope project persis yang memiliki seluruh permission aktif yang diminta; grant server-wide tidak diperluas menjadi project yang ditebak.
 - Grant tingkat server (`project_id IS NULL`) berlaku untuk project pada server itu. Grant khusus project hanya berlaku untuk project yang sama persis.
 - `PostgresApprovalReviewerResolver` mengadaptasi kontrak principal tepercaya yang dipakai authority Ed25519 dan service reviewer.
 - `PostgresActorPermissionGrantStore` menyimpan grant/revocation dan menulis audit event yang sesuai dalam transaksi yang sama.
@@ -49,6 +50,23 @@ const actor = await actors.resolve(principal.subject, serverInstanceId, projectI
 
 Host authorizer sengaja diinjeksi. Jangan membuat permission management sebagai route publik sebelum autentikasi host, perlindungan session, CSRF untuk cookie session, rate limiting, dan alur administrator yang diaudit tersedia.
 
+## Wiring discovery project host-admin
+
+Teruskan `PostgresMappingHostAdminScopeDiscovery` ke `TrustedMappingHostAdminService` untuk mengaktifkan pemilih project dashboard:
+
+~~~ts
+const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
+const hostAdmin = new TrustedMappingHostAdminService({
+  approvalReview,
+  approvalAuthority,
+  approvalDecisions,
+  inventory,
+  scopeDiscovery
+});
+~~~
+
+Adapter hanya memakai grant project aktif milik principal terautentikasi dan mensyaratkan kedua permission `mapping.approve` serta `mapping.objects.manage`. Grant server-level tetap dapat digunakan lewat input manual server/project karena permission store ini bukan direktori project.
+
 ## Bootstrap dan privilege database
 
 Administrator permission pertama harus dibuat melalui deployment process tepercaya atau operator dengan akses terbatas. Jangan menyediakan endpoint self-service yang memberikan `mapping.permissions.manage`.
@@ -59,5 +77,5 @@ Untuk ketahanan perubahan, runtime role aplikasi sebaiknya memiliki SELECT pada 
 
 - Modul ini bukan identity provider, implementasi OIDC, session manager, atau direktori pengguna.
 - Modul tidak mempercayai actor ID, daftar role, atau permission array dari output AI, payload adapter, atau request body browser.
-- Resolver mengembalikan permission kosong ketika tidak ada grant aktif.
+- Resolver mengembalikan permission kosong ketika tidak ada grant aktif. Discovery project memvalidasi daftar permission wajib yang dibatasi dan mengembalikan maksimal 200 scope project persis.
 - Fitur ini tidak mengubah jaminan terpisah dari approval receipt, audit keputusan, atau operation ledger game-side.

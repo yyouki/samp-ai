@@ -50,6 +50,7 @@ const OIDC_LOGOUT_ALL_PATH = "/auth/logout-all";
 export type MappingHostAdminHttpService = Pick<
   TrustedMappingHostAdminService,
   | "getProjectOverview"
+  | "listAccessibleProjects"
   | "listApprovalRequests"
   | "listApprovalDecisions"
   | "approveRequest"
@@ -126,6 +127,7 @@ class HttpRequestError extends Error {
 
 type HostAdminRoute =
   | { readonly kind: "health" }
+  | { readonly kind: "scopes" }
   | { readonly kind: "overview"; readonly scope: MappingTemplateScope }
   | { readonly kind: "approvals"; readonly scope: MappingTemplateScope }
   | { readonly kind: "decisions"; readonly scope: MappingTemplateScope }
@@ -151,6 +153,7 @@ function decodeIdentifier(value: string): string | undefined {
 
 function parseRoute(pathname: string): HostAdminRoute | undefined {
   if (pathname === "/health") return { kind: "health" };
+  if (pathname === "/v1/host-admin/scopes") return { kind: "scopes" };
 
   const segments = pathname.split("/");
   if (
@@ -689,6 +692,16 @@ export class HttpMappingHostAdminGateway {
 
     try {
       const scope = "scope" in route ? route.scope : undefined;
+
+      if (route.kind === "scopes") {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.listAccessibleProjects(
+          principal,
+          getLimit(url, "limit", 200, 200)
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
 
       if (route.kind === "overview" && scope) {
         assertAllowedQuery(url, ["approvalStatus", "approvalLimit", "objectStatus", "objectLimit"]);

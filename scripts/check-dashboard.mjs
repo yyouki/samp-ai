@@ -19,6 +19,10 @@ assert.doesNotMatch(script, /\b(?:eval|Function)\s*\(/);
 assert.match(script, /credentials:\s*"same-origin"/);
 assert.match(script, /cache:\s*"no-store"/);
 assert.match(script, /\/auth\/session/);
+assert.match(script, /\/v1\/host-admin\/scopes\?limit=200/);
+assert.match(script, /project-scope-select/);
+assert.match(script, /selectedValue === ""/);
+assert.match(script, /discover-projects-button/);
 assert.match(script, /csrfHeaderName/);
 assert.ok(css.length > 1000);
 

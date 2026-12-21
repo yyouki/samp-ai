@@ -17,6 +17,7 @@ The login-start and registered OIDC callback routes are enabled only when the `o
 | GET | `/auth/oidc/start` | Start OIDC Authorization Code + PKCE login; set transaction cookie and redirect to the provider |
 | GET | The exact path configured in the OIDC `redirectUri` (for example, `/auth/oidc/callback`) | Validate the OIDC callback, set host-admin session/CSRF cookies, and redirect to the configured post-login path |
 | GET | `/auth/session` | Return the authenticated subject for browser session bootstrap; never return session or CSRF secrets |
+| GET | `/v1/host-admin/scopes?limit=200` | List exact project scopes where the authenticated actor has both `mapping.approve` and `mapping.objects.manage` |
 | POST | `/auth/logout` | Revoke the caller's active browser session and clear session/CSRF cookies (requires session authentication, exact Origin, and CSRF) |
 | POST | `/auth/logout-all` | Revoke every active browser session for the authenticated subject, then clear session/CSRF cookies (requires session authentication, exact Origin, and CSRF) |
 | GET | `/v1/host-admin/servers/{server}/projects/{project}/overview` | Bounded approval and object overview |
@@ -29,7 +30,7 @@ The login-start and registered OIDC callback routes are enabled only when the `o
 | GET | `.../objects/{objectId}/events?limit=100` | Lifecycle event history |
 | POST | `.../objects/{objectId}/reconcile` | Explicit operator reconciliation |
 
-Approval query limits are bounded to 1–500. Object and event inventory query limits are bounded to 1–200 to match the PostgreSQL inventory store. Request bodies are JSON objects, default maximum size is 16 KiB, and compressed bodies are not accepted. Mutating bodies accept only their documented fields. Actor identity and resource scope always come from the authenticated principal and route path.
+Project-scope discovery returns only project-specific grants that satisfy every required permission; the initial dashboard requires both `mapping.approve` and `mapping.objects.manage`. It does not expand server-wide grants because no authoritative project directory exists in this service. Reviewers with server-wide access can still enter exact server/project IDs manually. The discovery limit is bounded to 1–200. Approval query limits are bounded to 1–500. Object and event inventory query limits are bounded to 1–200 to match the PostgreSQL inventory store. Request bodies are JSON objects, default maximum size is 16 KiB, and compressed bodies are not accepted. Mutating bodies accept only their documented fields. Actor identity and resource scope always come from the authenticated principal and route path.
 
 ## Wiring
 

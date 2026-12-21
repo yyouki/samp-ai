@@ -7,6 +7,7 @@
 This module connects a host-authenticated actor principal to permissions granted for an exact server and optionally one project:
 
 - `PostgresActorPermissionResolver` implements `ActorPermissionResolver` and resolves only active grants for the actor/server.
+- `listProjectScopes(actorId, requiredPermissions, limit)` returns only exact project scopes containing every requested active permission; it never expands server-wide grants into guessed project IDs.
 - Server-level grants (`project_id IS NULL`) apply to projects on that server. Project-specific grants apply only to that exact project.
 - `PostgresApprovalReviewerResolver` adapts the trusted principal contract used by the Ed25519 authority and reviewer services.
 - `PostgresActorPermissionGrantStore` persists grants/revocations and writes matching audit events in the same transaction.
@@ -49,6 +50,23 @@ const actor = await actors.resolve(principal.subject, serverInstanceId, projectI
 
 The host authorizer is intentionally injected. Do not implement permission management as a public route until host authentication, session protection, CSRF controls for cookie sessions, rate limiting, and an audited administrator workflow exist.
 
+## Host-admin project discovery wiring
+
+Pass `PostgresMappingHostAdminScopeDiscovery` into `TrustedMappingHostAdminService` to enable the dashboard project picker:
+
+~~~ts
+const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
+const hostAdmin = new TrustedMappingHostAdminService({
+  approvalReview,
+  approvalAuthority,
+  approvalDecisions,
+  inventory,
+  scopeDiscovery
+});
+~~~
+
+The adapter uses only the authenticated principal's active project grants and requires both `mapping.approve` and `mapping.objects.manage`. Server-wide grants remain supported by manual server/project entry because this permission store is not a project directory.
+
 ## Bootstrap and database privileges
 
 The first permission administrator must be bootstrapped through a separate trusted deployment process or a restricted operator. Do not provide a self-service endpoint that grants `mapping.permissions.manage`.
@@ -59,5 +77,5 @@ For tamper resistance, the application runtime role should have SELECT on the gr
 
 - This is not an identity provider, OIDC implementation, session manager, or user directory.
 - It does not trust actor IDs, role lists, or permission arrays from AI output, adapter payloads, or browser request bodies.
-- The resolver returns an empty permission list when no active grant exists.
+- The resolver returns an empty permission list when no active grant exists. Project discovery validates a bounded list of required permission IDs and returns at most 200 exact project scopes.
 - This does not change the separate approval receipt, audit decision, or game-side operation-ledger guarantees.

@@ -18,6 +18,7 @@ import {
   PostgresMappingDraftRevisionStore,
   PostgresMappingApprovalStore,
   PostgresActorPermissionResolver,
+  PostgresMappingHostAdminScopeDiscovery,
   PostgresActorPermissionGrantStore,
   PostgresApprovalReviewerResolver,
   PostgresAutonomyPolicyResolver,
@@ -1166,6 +1167,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     const grants = new PostgresActorPermissionGrantStore(context.pool);
     const actors = new PostgresActorPermissionResolver(context.pool);
     const reviewers = new PostgresApprovalReviewerResolver(actors);
+    const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
     const serverInstanceId = identity.serverInstanceId;
     const actorId = "live-mapping-reviewer";
     const operator = "live-permission-operator";
@@ -1186,12 +1188,27 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
       reason: "Hospital reviewer assignment."
     } as const;
     const hospitalGrant = await grants.grantPermission(hospitalInput);
+    const hospitalInventoryGrant = await grants.grantPermission({
+      ...hospitalInput,
+      permission: "mapping.objects.manage",
+      reason: "Hospital object inventory review access."
+    });
     const [replayOne, replayTwo] = await Promise.all([
       grants.grantPermission(hospitalInput),
       grants.grantPermission(hospitalInput)
     ]);
     assert.equal(replayOne.grantId, hospitalGrant.grantId);
     assert.equal(replayTwo.grantId, hospitalGrant.grantId);
+    const discoveredScopes = await scopeDiscovery.listAccessibleProjects(
+      { subject: actorId },
+      200
+    );
+    assert.deepEqual(discoveredScopes, [{
+      serverInstanceId,
+      projectId: "hospital"
+    }]);
+    assert.ok(hospitalInventoryGrant.grantId);
+
     const airportGrant = await grants.grantPermission({
       actorId,
       serverInstanceId,
@@ -1202,7 +1219,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     });
 
     const hospitalActor = await actors.resolve(actorId, serverInstanceId, "hospital");
-    assert.deepEqual(hospitalActor.permissions, ["mapping.approve", "mapping.edit"]);
+    assert.deepEqual(hospitalActor.permissions, ["mapping.approve", "mapping.edit", "mapping.objects.manage"]);
     const airportActor = await actors.resolve(actorId, serverInstanceId, "airport");
     assert.deepEqual(airportActor.permissions, ["mapping.delete", "mapping.edit"]);
     const unrelatedServerActor = await actors.resolve(actorId, "another-live-server", "hospital");
@@ -1213,7 +1230,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
       serverInstanceId,
       "hospital"
     );
-    assert.deepEqual(reviewer.permissions, ["mapping.approve", "mapping.edit"]);
+    assert.deepEqual(reviewer.permissions, ["mapping.approve", "mapping.edit", "mapping.objects.manage"]);
 
     await assert.rejects(
       () => grants.revokePermission({
@@ -1227,7 +1244,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     );
     assert.deepEqual(
       (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
-      ["mapping.approve", "mapping.edit"]
+      ["mapping.approve", "mapping.edit", "mapping.objects.manage"]
     );
 
     const revoked = await grants.revokePermission({
@@ -1248,7 +1265,11 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     assert.deepEqual(revokedReplay, revoked);
     assert.deepEqual(
       (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
-      ["mapping.edit"]
+      ["mapping.edit", "mapping.objects.manage"]
+    );
+    assert.deepEqual(
+      await scopeDiscovery.listAccessibleProjects({ subject: actorId }, 200),
+      []
     );
     assert.deepEqual(
       (await actors.resolve(actorId, serverInstanceId, "airport")).permissions,
@@ -1262,7 +1283,20 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     assert.notEqual(renewedGrant.grantId, hospitalGrant.grantId);
     assert.deepEqual(
       (await actors.resolve(actorId, serverInstanceId, "hospital")).permissions,
-      ["mapping.approve", "mapping.edit"]
+      ["mapping.approve", "mapping.edit", "mapping.objects.manage"]
+    );
+    assert.deepEqual(
+      await scopeDiscovery.listAccessibleProjects({ subject: actorId }, 200),
+      [{ serverInstanceId, projectId: "hospital" }]
+    );
+
+    await assert.rejects(
+      () => actors.listProjectScopes(actorId, ["mapping.approve", "mapping.approve"]),
+      { code: "ACTOR_PERMISSION_QUERY_INVALID" }
+    );
+    await assert.rejects(
+      () => actors.listProjectScopes(actorId, ["mapping.approve"], 201),
+      { code: "ACTOR_PERMISSION_QUERY_INVALID" }
     );
 
     const eventRows = await context.pool.query(
@@ -1271,7 +1305,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
       [actorId]
     );
     assert.deepEqual(eventRows.rows, [
-      { event_type: "granted", count: 4 },
+      { event_type: "granted", count: 5 },
       { event_type: "revoked", count: 1 }
     ]);
     assert.ok(serverGrant.grantId);

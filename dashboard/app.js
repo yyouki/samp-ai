@@ -2,7 +2,7 @@ const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]'
 const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const byId = (id) => document.getElementById(id);
-const state = { scope: null, overview: null, loading: false };
+const state = { scope: null, overview: null, loading: false, scopes: [] };
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -175,6 +175,65 @@ async function inspectObject(objectId) {
   } catch (error) { detail.replaceChildren(node("p", "error-text", error.message)); }
 }
 
+async function loadAccessibleProjects() {
+  const select = byId("project-scope-select");
+  const refresh = byId("discover-projects-button");
+  const message = byId("scope-discovery-message");
+  refresh.disabled = true;
+  select.replaceChildren(node("option", "", "Loading authorized project scopes…"));
+
+  try {
+    const result = await api("/v1/host-admin/scopes?limit=200");
+    if (!Array.isArray(result)) throw new Error("The host returned an invalid project-scope list.");
+    state.scopes = result.filter((scope) =>
+      scope &&
+      typeof scope.serverInstanceId === "string" &&
+      identifierPattern.test(scope.serverInstanceId) &&
+      typeof scope.projectId === "string" &&
+      identifierPattern.test(scope.projectId)
+    );
+
+    const placeholder = node("option", "", "Choose an authorized project…");
+    placeholder.value = "";
+    select.replaceChildren(placeholder);
+    state.scopes.forEach((scope, index) => {
+      const option = node("option", "", scope.serverInstanceId + " / " + scope.projectId);
+      option.value = String(index);
+      select.append(option);
+    });
+
+    const server = byId("server-input").value.trim();
+    const project = byId("project-input").value.trim();
+    const selectedIndex = state.scopes.findIndex((scope) =>
+      scope.serverInstanceId === server && scope.projectId === project
+    );
+    if (selectedIndex >= 0) select.value = String(selectedIndex);
+
+    message.textContent = state.scopes.length
+      ? state.scopes.length + " exact project scope(s) are available. Server-wide grants are not expanded; enter their project IDs manually."
+      : "No exact project scopes found. Server-wide grants are not expanded; enter the server and project IDs manually.";
+  } catch (error) {
+    state.scopes = [];
+    const placeholder = node("option", "", "Project discovery unavailable");
+    placeholder.value = "";
+    select.replaceChildren(placeholder);
+    message.textContent = error.message + " Manual server/project entry remains available.";
+  } finally {
+    refresh.disabled = false;
+  }
+}
+
+function selectAccessibleProject() {
+  const selectedValue = byId("project-scope-select").value;
+  if (selectedValue === "") return; // Keep manual IDs unchanged when the placeholder is selected.
+  const index = Number(selectedValue);
+  if (!Number.isInteger(index)) return;
+  const scope = state.scopes[index];
+  if (!scope) return;
+  byId("server-input").value = scope.serverInstanceId;
+  byId("project-input").value = scope.projectId;
+}
+
 async function loadProject(showLoading = true) {
   const server = byId("server-input").value.trim();
   const project = byId("project-input").value.trim();
@@ -231,6 +290,7 @@ async function bootstrap() {
     const params = new URLSearchParams(window.location.search);
     byId("server-input").value = params.get("server") || "";
     byId("project-input").value = params.get("project") || "";
+    await loadAccessibleProjects();
     if (byId("server-input").value && byId("project-input").value) await loadProject();
   } catch (error) {
     byId("app-shell").hidden = true;
@@ -245,6 +305,8 @@ async function bootstrap() {
 }
 
 byId("scope-form").addEventListener("submit", (event) => { event.preventDefault(); void loadProject(); });
+byId("project-scope-select").addEventListener("change", selectAccessibleProject);
+byId("discover-projects-button").addEventListener("click", () => void loadAccessibleProjects());
 byId("refresh-button").addEventListener("click", () => void loadProject());
 byId("logout-button").addEventListener("click", () => void signOut());
 byId("object-filter").addEventListener("change", renderObjects);
