@@ -191,8 +191,9 @@ function parseRoute(pathname: string): HostAdminRoute | undefined {
   if (tail.length === 1 && tail[0] === "revisions") {
     return { kind: "revisions", scope };
   }
-  if (tail.length === 2 && tail[0] === "revisions" && UUID_PATTERN.test(tail[1] ?? "")) {
-    return { kind: "revision", scope, revisionId: tail[1] };
+  const revisionId = tail[1];
+  if (tail.length === 2 && tail[0] === "revisions" && revisionId && UUID_PATTERN.test(revisionId)) {
+    return { kind: "revision", scope, revisionId };
   }
   if (tail.length === 1 && tail[0] === "approvals") {
     return { kind: "approvals", scope };
