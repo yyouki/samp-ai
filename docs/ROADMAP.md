@@ -98,7 +98,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a two-person, Ed25519-verified recreation workflow for `missing_after_restart` objects, with reviewer evidence stored in PostgreSQL and ambiguous restore outcomes fenced as `outcome_unknown`.
 - [x] Add a framework-independent trusted host control-plane service that composes approval review/decisions and server-object inventory operations.
 - [x] Add a Node.js host-admin HTTP gateway with an injected human-authentication principal, strict route/body allowlists, and an explicit CSRF enforcement contract; production identity provider, session middleware, CSRF implementation, rate limiting, and reviewer UI remain host responsibilities.
-- [ ] Build a production reviewer dashboard and integrate a host-managed identity provider/session system.
+- [x] Add a PostgreSQL host-admin session store with hashed opaque credentials, expiry/idle timeout, revocation/rotation audit, cookie authenticator, and Origin/CSRF checks.
+- [ ] Integrate a real OIDC/SAML identity provider and build a production reviewer dashboard; the host must issue sessions only after external authentication.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.
