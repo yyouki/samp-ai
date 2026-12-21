@@ -33,3 +33,25 @@ Apply memerlukan izin mapping.apply dan ApprovalReceipt yang cocok dengan tool I
 InMemoryMappingDraftRevisionStore tersedia untuk tes dan eksperimen lokal. Implementasi PostgreSQL opsional tersedia: PostgresMappingDraftRevisionStore menyimpan revision immutable dalam scope server/project dan PostgresMappingApprovalStore menyimpan approval request, keputusan, serta receipt dari layanan eksternal. Keduanya menegakkan idempotency key di database. Revision membawa serverInstanceId; apply dari server berbeda akan ditolak.
 
 Approval store tidak mengautentikasi reviewer manusia, menandatangani receipt, atau memverifikasi signature. Host harus menghubungkannya ke UI/layanan approval tepercaya dan mengonfigurasi ApprovalVerifier untuk memeriksa permission reviewer serta target receipt secara tepat. Lihat [Penyimpanan Mapping, Approval, dan Audit PostgreSQL](POSTGRESQL_MAPPING_STORAGE.md).
+
+
+## Preview dashboard hanya-baca
+
+Dashboard host-admin dapat menelusuri revision mapping immutable ketika host memasang PostgreSQL revision store pada service reviewer:
+
+~~~ts
+const hostAdmin = new TrustedMappingHostAdminService({
+  // Port approval, decision, dan inventory yang sudah ada tetap dipasang.
+  scopeDiscovery: new PostgresMappingHostAdminScopeDiscovery(pool, actorResolver),
+  revisionHistory: new PostgresMappingDraftRevisionStore(pool)
+});
+~~~
+
+Dashboard memakai endpoint terautentikasi berikut:
+
+- `GET /v1/host-admin/servers/{server}/projects/{project}/revisions?limit=100` untuk riwayat terbatas;
+- `GET /v1/host-admin/servers/{server}/projects/{project}/revisions/{revisionId}` untuk satu revision beserta parent-nya jika tersedia.
+
+Setiap request memeriksa ulang permission project dari principal terautentikasi sebelum membaca storage. ID revision berupa UUID, riwayat dibatasi maksimal 100 entri, dan revision milik server/project lain diperlakukan sebagai tidak ditemukan. Perbandingan parent hanya berlaku dalam project dan object yang sama.
+
+Browser menggambar skema isometrik dari posisi dan rotasi tersimpan. Model ID hanya ditampilkan sebagai label; mesh model GTA tidak dimuat karena katalog host menyimpan metadata/provenance, bukan geometri game. Preview bersifat hanya-baca: tidak mengantrekan task adapter, menerapkan draft, atau membaca world yang sedang berjalan. Approval dan penerapan tetap merupakan alur terpisah.

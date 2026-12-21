@@ -89,3 +89,24 @@ const task = await orchestrator.enqueueApprovedApply({
 ```
 
 `enqueueApprovedApply` only adds a task to the queue. The game adapter executes it later and returns a schema-validated result. Unknown outcomes for the non-idempotent Pawn global create action must be inspected manually before retrying.
+
+## Read-only dashboard preview
+
+The host-admin dashboard can browse immutable mapping revisions when the host wires the PostgreSQL revision store into the reviewer service:
+
+~~~ts
+const hostAdmin = new TrustedMappingHostAdminService({
+  // Keep the existing approval, decision, and inventory ports.
+  scopeDiscovery: new PostgresMappingHostAdminScopeDiscovery(pool, actorResolver),
+  revisionHistory: new PostgresMappingDraftRevisionStore(pool)
+});
+~~~
+
+The authenticated dashboard uses:
+
+- `GET /v1/host-admin/servers/{server}/projects/{project}/revisions?limit=100` for bounded history;
+- `GET /v1/host-admin/servers/{server}/projects/{project}/revisions/{revisionId}` for one revision and its parent revision, when present.
+
+Each request rechecks the authenticated principal's project permissions before reading storage. Revision IDs are UUIDs, history is capped at 100 entries, and a revision belonging to another server/project is reported as not found. Parent comparison is limited to the same project and object.
+
+The browser draws an isometric schematic from the stored position and rotation. It labels the model ID but does not load GTA model meshes: the host-curated catalog stores model metadata/provenance, not game geometry. The preview is read-only and never enqueues adapter tasks, applies drafts, or inspects live world state. Approval and application remain separate workflows.

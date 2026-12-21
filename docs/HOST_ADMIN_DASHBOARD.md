@@ -11,9 +11,10 @@ The first reviewer workspace is a dependency-free browser application in `dashbo
 - pending approval queue with approve/reject actions;
 - approval decision history;
 - server-object inventory and read-only object/lifecycle inspection;
-- read-only conversation list and transcript for the authenticated actor in the selected project.
+- read-only conversation list and transcript for the authenticated actor in the selected project;
+- immutable mapping revision history with an isometric schematic and parent-revision comparison.
 
-This is an initial reviewer workspace, not the complete SAMP.AI dashboard. Read-only conversation history is available when the host wires the PostgreSQL conversation store; interactive mapping previews, TextDraw editing, and a unified audit explorer remain future work. The dashboard discovers exact project scopes through `GET /v1/host-admin/scopes?limit=200`. A scope appears only when the authenticated actor has both `mapping.approve` and `mapping.objects.manage` for that project. Server-wide grants are not expanded because the current service has no authoritative project directory; manual server/project entry remains available for those deployments.
+This is an initial reviewer workspace, not the complete SAMP.AI dashboard. Conversation history and mapping revision previews are available when the host wires their PostgreSQL stores; TextDraw editing and a unified audit explorer remain future work. The dashboard discovers exact project scopes through `GET /v1/host-admin/scopes?limit=200`. A scope appears only when the authenticated actor has both `mapping.approve` and `mapping.objects.manage` for that project. Server-wide grants are not expanded because the current service has no authoritative project directory; manual server/project entry remains available for those deployments.
 
 ## Same-origin deployment
 
@@ -38,6 +39,8 @@ The dashboard expects these browser endpoints on the same origin:
 - `GET /v1/host-admin/scopes?limit=200` — exact project scopes allowed to the authenticated actor;
 - `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?limit=50` — list the authenticated actor's conversations;
 - `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?sessionId={id}&limit=100` — read one transcript;
+- `GET /v1/host-admin/servers/{server}/projects/{project}/revisions?limit=100` — list immutable mapping revisions;
+- `GET /v1/host-admin/servers/{server}/projects/{project}/revisions/{revisionId}` — read a revision and its same-object parent;
 - `/v1/host-admin/servers/{server}/projects/{project}/...` — scoped reviewer API.
 
 A reverse proxy must preserve the request `Origin` seen by the session authenticator and must not remove the CSRF header. The default dashboard metadata uses cookie `__Host-samp-ai-csrf` and header `x-samp-ai-csrf`. If the host configures different names, change the `samp-ai-csrf-cookie` and `samp-ai-csrf-header` meta values in `dashboard/index.html` to match the host's OIDC/session configuration. The session cookie remains HttpOnly; JavaScript reads only the separate CSRF cookie and copies it into the configured request header.
@@ -48,7 +51,7 @@ Use HTTPS in production. Keep the dashboard assets and API behind the same trust
 
 The browser does not submit a reviewer subject or permission claim. It bootstraps the current subject from `/auth/session`; every mapping API request is independently authenticated and authorized by the host. Approve and reject requests include the CSRF header, and the host authenticator must continue checking the exact `Origin` and the authenticated reviewer's scoped permissions.
 
-Approving a request issues and records a signed approval receipt for that exact request/revision. It does **not** automatically apply the draft to the game server. Applying remains a separate trusted operation that must validate the receipt, revision hash, server/project scope, and `mapping.apply` permission. Rejection requires a reason. Object inspection and conversation history are read-only. Conversation queries require both `mapping.approve` and `mapping.objects.manage` for the effective project scope, and always filter by the authenticated actor subject; another user's transcript is never returned. Reconciliation and other object mutations are intentionally not exposed by this initial dashboard.
+Approving a request issues and records a signed approval receipt for that exact request/revision. It does **not** automatically apply the draft to the game server. Applying remains a separate trusted operation that must validate the receipt, revision hash, server/project scope, and `mapping.apply` permission. Rejection requires a reason. Object inspection, conversation history, and mapping revision previews are read-only. Conversation queries require both `mapping.approve` and `mapping.objects.manage` for the effective project scope, and always filter by the authenticated actor subject; another user's transcript is never returned. Revision history performs the same project permission check before each read, verifies the stored server/project scope, and caps history at 100 revisions. The isometric preview is schematic only: model IDs are labels and no GTA mesh or live-world state is loaded. Reconciliation and other object mutations are intentionally not exposed by this initial dashboard.
 
 All untrusted API values are rendered as text, not HTML. API requests use same-origin credentials and `no-store`. The dashboard never receives the session token or the ID token.
 
