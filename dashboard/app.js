@@ -16,7 +16,12 @@ const state = {
   revisionError: null,
   selectedRevisionId: null,
   selectedRevision: null,
-  revisionRequestId: 0
+  revisionRequestId: 0,
+  scenes: [],
+  sceneError: null,
+  selectedSceneDraftId: null,
+  selectedScene: null,
+  sceneRequestId: 0
 };
 
 class ApiError extends Error {
@@ -515,6 +520,200 @@ async function openMappingRevision(revisionId) {
   }
 }
 
+
+function drawMappingScenePreview(canvas, scene) {
+  const bounds = canvas.getBoundingClientRect();
+  const width = Math.max(320, Math.floor(bounds.width || 720));
+  const height = Math.max(320, Math.floor(bounds.height || 520));
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const placements = scene.objects.flatMap((item) => [
+    ...(item.parentRevision ? [{ value: item.parentRevision, previous: true, objectId: item.revision.objectId }] : []),
+    { value: item.revision, previous: false, objectId: item.revision.objectId }
+  ]);
+  const xs = placements.map((item) => item.value.position.x);
+  const ys = placements.map((item) => item.value.position.y);
+  const zs = placements.map((item) => item.value.position.z);
+  const center = {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+    z: (Math.min(...zs) + Math.max(...zs)) / 2
+  };
+  const span = Math.max(
+    12,
+    Math.max(...xs) - Math.min(...xs),
+    Math.max(...ys) - Math.min(...ys),
+    Math.max(...zs) - Math.min(...zs)
+  );
+  const scale = Math.max(0.035, Math.min(24, width * 0.42 / span, height * 0.31 / span));
+  const project = (x, y, z) => ({
+    x: width / 2 + ((x - center.x) - (y - center.y)) * scale * 0.72,
+    y: height / 2 + ((x - center.x) + (y - center.y)) * scale * 0.36 - (z - center.z) * scale * 0.82
+  });
+
+  // Draw a bounded isometric grid around the selected scene extent.
+  ctx.save();
+  ctx.strokeStyle = "rgba(145, 163, 190, 0.17)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 5]);
+  for (let offset = -5; offset <= 5; offset += 1) {
+    const a = project(center.x + offset * span / 10, center.y - span / 2, center.z);
+    const b = project(center.x + offset * span / 10, center.y + span / 2, center.z);
+    const c = project(center.x - span / 2, center.y + offset * span / 10, center.z);
+    const d = project(center.x + span / 2, center.y + offset * span / 10, center.z);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Each object is a schematic cuboid. Parent transforms are drawn as ghosts.
+  const corners = [
+    [-0.65,-0.4,0],[0.65,-0.4,0],[0.65,0.4,0],[-0.65,0.4,0],
+    [-0.65,-0.4,1],[0.65,-0.4,1],[0.65,0.4,1],[-0.65,0.4,1]
+  ];
+  const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  function drawObject(item, objectId, previous) {
+    const angle = item.rotation.z * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const points = corners.map(([lx,ly,lz]) => project(
+      item.position.x + lx*cos - ly*sin,
+      item.position.y + lx*sin + ly*cos,
+      item.position.z + lz
+    ));
+    ctx.save();
+    ctx.strokeStyle = previous ? "#8d9aaf" : "#75baff";
+    ctx.fillStyle = previous ? "rgba(141,154,175,.035)" : "rgba(117,186,255,.11)";
+    ctx.lineWidth = previous ? 1.1 : 1.8;
+    ctx.setLineDash(previous ? [4,4] : []);
+    ctx.beginPath();
+    for (const [from,to] of edges) {
+      ctx.moveTo(points[from].x,points[from].y);
+      ctx.lineTo(points[to].x,points[to].y);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(points[0].x,points[0].y);
+    ctx.lineTo(points[1].x,points[1].y);
+    ctx.lineTo(points[2].x,points[2].y);
+    ctx.lineTo(points[3].x,points[3].y);
+    ctx.closePath(); ctx.fill();
+    ctx.setLineDash([]);
+
+    const origin = project(item.position.x,item.position.y,item.position.z+1.1);
+    const heading = project(item.position.x+Math.cos(angle)*1.55,item.position.y+Math.sin(angle)*1.55,item.position.z+1.1);
+    ctx.strokeStyle = previous ? "#8d9aaf" : "#f0c36a";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(origin.x,origin.y); ctx.lineTo(heading.x,heading.y); ctx.stroke();
+    if (!previous) {
+      ctx.fillStyle = "#d8eaff";
+      ctx.font = "600 10px system-ui, sans-serif";
+      ctx.fillText(objectId,points[4].x+6,points[4].y-5);
+    }
+    ctx.restore();
+  }
+
+  for (const object of scene.objects) {
+    if (object.parentRevision) drawObject(object.parentRevision,object.revision.objectId,true);
+    drawObject(object.revision,object.revision.objectId,false);
+  }
+  ctx.fillStyle = "#91a0b5";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("Dashed: per-object parent transform · Solid: latest revision",14,height-14);
+  canvas.setAttribute("aria-label",
+    "Multi-object isometric schematic for draft " + scene.draftId +
+    ", showing " + scene.objects.length + " object revisions."
+  );
+}
+
+function renderScenes() {
+  const list = byId("scene-list");
+  const placeholder = byId("scene-placeholder");
+  const inspector = byId("scene-inspector");
+  list.replaceChildren();
+  byId("scene-count").textContent = String(state.scenes.length);
+
+  if (state.sceneError) {
+    list.append(node("p","empty-state","Mapping scenes are unavailable: "+state.sceneError));
+  } else if (!state.scenes.length) {
+    list.append(empty("No multi-object mapping draft groups were found in this project."));
+  } else {
+    for (const scene of state.scenes) {
+      const button=node("button","scene-card"+(state.selectedSceneDraftId===scene.draftId?" is-selected":""));
+      button.type="button";
+      button.setAttribute("aria-pressed",String(state.selectedSceneDraftId===scene.draftId));
+      button.append(
+        node("strong","","Draft "+scene.draftId),
+        node("span","muted",scene.objectCount+" objects"),
+        node("small","muted","Updated "+date(scene.updatedAt))
+      );
+      button.addEventListener("click",()=>void openMappingScene(scene.draftId));
+      list.append(button);
+    }
+  }
+
+  const selected=state.selectedScene;
+  placeholder.hidden=Boolean(selected);
+  inspector.hidden=!selected;
+  if (!selected) {
+    placeholder.textContent=state.selectedSceneDraftId
+      ? "Loading mapping scene…"
+      : "Select a draft group to inspect its objects together.";
+    return;
+  }
+
+  const scene=selected;
+  byId("scene-summary").textContent =
+    scene.objects.length+" of "+scene.objectCount+" objects · draft "+scene.draftId+
+    (scene.truncated?" · showing the first bounded set":"");
+  const entries=byId("scene-object-list");
+  entries.replaceChildren();
+  for (const item of scene.objects) {
+    const revision=item.revision;
+    const row=node("article","scene-object");
+    row.append(
+      node("strong",""," "+revision.objectId+" · model "+revision.modelId),
+      node("span","muted","Position "+formatVector(revision.position)),
+      node("span","muted","Rotation "+formatVector(revision.rotation)),
+      node("small","muted","Interior "+revision.interiorId+" · virtual world "+revision.virtualWorldId)
+    );
+    if (item.parentRevision) {
+      row.append(node("small","muted","Compared with parent "+item.parentRevision.revisionId));
+    } else {
+      row.append(node("small","muted","No parent revision recorded"));
+    }
+    entries.append(row);
+  }
+  drawMappingScenePreview(byId("scene-preview-canvas"),scene);
+}
+
+async function openMappingScene(draftId) {
+  const requestId=++state.sceneRequestId;
+  state.selectedSceneDraftId=draftId;
+  state.selectedScene=null;
+  renderScenes();
+  try {
+    const result=await api(basePath()+"/scenes/"+encodeURIComponent(draftId)+"?limit=200");
+    if (requestId!==state.sceneRequestId) return;
+    if (!result || result.draftId!==draftId || !Array.isArray(result.objects)) {
+      throw new Error("The host returned an invalid mapping scene response.");
+    }
+    state.selectedScene=result;
+    renderScenes();
+  } catch(error) {
+    if (requestId!==state.sceneRequestId) return;
+    state.selectedScene=null;
+    byId("scene-placeholder").hidden=false;
+    byId("scene-inspector").hidden=true;
+    byId("scene-placeholder").textContent=error.message||"Unable to load mapping scene.";
+  }
+}
+
 async function loadProject(showLoading = true) {
   const server = byId("server-input").value.trim();
   const project = byId("project-input").value.trim();
@@ -538,6 +737,11 @@ async function loadProject(showLoading = true) {
     state.selectedRevision = null;
     state.revisions = [];
     state.revisionError = null;
+    state.sceneRequestId += 1;
+    state.scenes = [];
+    state.sceneError = null;
+    state.selectedSceneDraftId = null;
+    state.selectedScene = null;
     try {
       const conversations = await api(basePath() + "/conversations?limit=50");
       if (!Array.isArray(conversations)) throw new Error("The host returned an invalid conversation list.");
@@ -552,12 +756,19 @@ async function loadProject(showLoading = true) {
     } catch (revisionError) {
       state.revisionError = revisionError.message || "Mapping revision history could not be loaded.";
     }
+    try {
+      const scenes = await api(basePath() + "/scenes?limit=50");
+      if (!Array.isArray(scenes)) throw new Error("The host returned an invalid mapping scene list.");
+      state.scenes = scenes;
+    } catch (sceneError) {
+      state.sceneError = sceneError.message || "Mapping scenes could not be loaded.";
+    }
     const url = new URL(window.location.href);
     url.searchParams.set("server", server);
     url.searchParams.set("project", project);
     window.history.replaceState({}, "", url);
-    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions();
-    setStatus("Project overview loaded. Conversation and mapping revision views are read-only.", "success");
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions(); renderScenes();
+    setStatus("Project overview loaded. Conversation, revision, and scene previews are read-only.", "success");
   } catch (error) {
     state.overview = null;
     state.conversationRequestId += 1;
@@ -570,7 +781,12 @@ async function loadProject(showLoading = true) {
     state.revisionError = error.message;
     state.selectedRevisionId = null;
     state.selectedRevision = null;
-    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions();
+    state.sceneRequestId += 1;
+    state.scenes = [];
+    state.sceneError = error.message;
+    state.selectedSceneDraftId = null;
+    state.selectedScene = null;
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions(); renderScenes();
     setStatus(error.message, "error");
   } finally { state.loading = false; byId("refresh-button").disabled = false; }
 }
@@ -592,7 +808,7 @@ function activateTab(name) {
     tab.classList.toggle("is-active", active);
     tab.setAttribute("aria-selected", String(active));
   }
-  for (const panel of ["approvals", "objects", "decisions", "conversations", "revisions"]) {
+  for (const panel of ["approvals", "objects", "decisions", "conversations", "revisions", "scenes"]) {
     byId("panel-" + panel).hidden = panel !== name;
   }
 }
@@ -630,6 +846,7 @@ byId("object-filter").addEventListener("change", renderObjects);
 byId("close-inspector").addEventListener("click", () => { byId("object-inspector").hidden = true; });
 window.addEventListener("resize", () => {
   if (state.selectedRevision) drawMappingPreview(byId("revision-preview-canvas"),state.selectedRevision.revision,state.selectedRevision.parentRevision);
+  if (state.selectedScene) drawMappingScenePreview(byId("scene-preview-canvas"),state.selectedScene);
 });
 for (const tab of document.querySelectorAll("[data-tab]")) tab.addEventListener("click", () => activateTab(tab.dataset.tab));
 void bootstrap();
