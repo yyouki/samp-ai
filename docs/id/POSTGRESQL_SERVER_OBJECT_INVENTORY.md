@@ -109,6 +109,21 @@ Scope inventory dikunci saat rekonsiliasi restart sehingga transisi lifecycle be
 
 Migration: `0013_mapping_server_restart_reconciliation.sql`.
 
+## Recreation dengan approval setelah full server restart
+
+Object berstatus `missing_after_restart` hanya dapat dibuat ulang melalui alur persetujuan dua orang yang terpisah dan eksplisit. Status ini tidak dapat menggunakan jalur `requestRestore` biasa; metode tersebut tetap khusus untuk object yang sebelumnya berstatus `destroyed`.
+
+1. Caller tepercaya memanggil `MappingPreviewEditOrchestrator.requestRecreationApproval` untuk satu object inventory. Coordinator memuat ulang revision immutable, memeriksa scope server/project dan identitas snapshot, mewajibkan `mapping.apply` serta `mapping.objects.manage`, lalu membuat approval request dengan tool ID `mapping.recreate_after_restart`, revision ID, content hash, scope, dan identitas requester.
+2. Reviewer yang berbeda menyetujui melalui `Ed25519ApprovalAuthority` tepercaya. Signed receipt terikat pada approval request, revision, content hash, server, project, dan tool recreation. Sebelum transisi inventory atau pembuatan task adapter, `PermissionEngine` dan approval authority memverifikasi keputusan approved yang tersimpan, pemisahan reviewer, signature, status trust/revocation key, dan masa berlaku receipt.
+3. `enqueueApprovedRecreationAndTrack` menyimpan event inventory `recreation_approved` dan mengubah `missing_after_restart` menjadi `restore_pending` sebelum dispatch. Event menyimpan approval request ID, receipt ID, dan identitas reviewer. Pawn reference adapter hanya membuat ulang global object (interior 0 / virtual world 0).
+4. Record menjadi `active` hanya setelah terminal adapter receipt yang sukses dan cocok mengonfirmasi object ID, project, model, transform, global scope, serta runtime object ID yang baru.
+
+Transisi PostgreSQL bersifat idempotent dan hanya menerima status `missing_after_restart`; transisi tidak dapat dipakai untuk membuat ulang object active, destroyed, atau uncertain. Replay dengan approval evidence yang berbeda ditolak. Jika dispatch atau terminal receipt ambigu, record menjadi `outcome_unknown`; coordinator tidak pernah otomatis mengulang native restore yang mungkin sudah berhasil. Operator harus memeriksa server aktif dan melakukan rekonsiliasi eksplisit sebelum tindakan berikutnya.
+
+Migration: `0014_mapping_server_object_recreation_approvals.sql`.
+
+Alur ini menyimpan bukti approval dan mewajibkan reviewer berbeda, tetapi tidak mengklaim exactly-once antara PostgreSQL dan game server. Belum ada reviewer UI produksi atau endpoint administrasi publik.
+
 ## Batasan saat ini
 
 - Pawn reference adapter menyediakan `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, dan `mapping.restore_object`. Create/destroy/restore bersifat non-idempotent dengan manual compensation; adoption adalah operasi registry idempotent setelah pemeriksaan runtime ID/model/transform terhadap snapshot durable. Destroy/restore tetap membutuhkan orkestrasi host untuk transisi lifecycle inventory.

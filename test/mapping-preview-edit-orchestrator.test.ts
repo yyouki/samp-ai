@@ -7,6 +7,7 @@ import {
   InMemoryMappingDraftRevisionStore,
   JsonSchemaValidator,
   MAPPING_APPLY_APPROVAL_TOOL_ID,
+  MAPPING_RECREATE_APPROVAL_TOOL_ID,
   MappingPreviewEditOrchestrator,
   MockGameAdapter,
   MOCK_GAME_ADAPTER_CAPABILITIES,
@@ -21,6 +22,7 @@ import {
 import type {
   AdapterTaskWaiter,
   MappingDraftContent,
+  MappingDraftRevision,
   MappingDraftValidatorPort,
   MappingServerObjectInventoryPort,
   MappingServerObjectInventoryRecord
@@ -36,7 +38,8 @@ function createHarness(
   editOutcome: "completed" | "cancelled" | "editing" | "not_found" = "completed",
   draftValidator?: MappingDraftValidatorPort,
   serverObjectInventory?: MappingServerObjectInventoryPort,
-  loseCreateReceipt = false
+  loseCreateReceipt = false,
+  loseRestoreReceipt = false
 ) {
   const adapters = new AdapterRegistry(
     new ProtocolValidator(createDefaultSchemaValidator())
@@ -85,6 +88,9 @@ function createHarness(
       if (processed.actionId === "mapping.create_object" && loseCreateReceipt) {
         throw new Error("simulated terminal receipt loss after the create side effect");
       }
+      if (processed.actionId === "mapping.restore_object" && loseRestoreReceipt) {
+        throw new Error("simulated terminal receipt loss after the restore side effect");
+      }
       if (processed.actionId === "mapping.begin_player_preview_edit") {
         if (editOutcome === "completed" || editOutcome === "cancelled") {
           const accepted = adapter.finishPlayerPreviewEdit(
@@ -129,10 +135,13 @@ function createHarness(
   const permissionEngine = new PermissionEngine({
     async verify(receipt, target) {
       verifiedApprovals.push(receipt);
-      return receipt.toolId === MAPPING_APPLY_APPROVAL_TOOL_ID &&
+      return (receipt.toolId === MAPPING_APPLY_APPROVAL_TOOL_ID ||
+          receipt.toolId === MAPPING_RECREATE_APPROVAL_TOOL_ID) &&
+        receipt.toolId === target.toolId &&
         receipt.draftHash === target.draftHash &&
         receipt.serverInstanceId === target.serverInstanceId &&
-        receipt.projectId === target.projectId;
+        receipt.projectId === target.projectId &&
+        (receipt.revisionId === undefined || receipt.revisionId === target.revisionId);
     }
   });
 
@@ -156,7 +165,7 @@ function createHarness(
   const context: ExecutionContext = {
     actor: {
       id: "admin-reviewer-01",
-      permissions: ["mapping.edit", "mapping.apply"]
+      permissions: ["mapping.edit", "mapping.apply", "mapping.objects.manage"]
     },
     serverInstanceId: SERVER_ID,
     projectId: "hospital",
@@ -192,6 +201,7 @@ function createHarness(
 function createTestInventory() {
   let current: MappingServerObjectInventoryRecord | undefined;
   const events: string[] = [];
+  const approvalEvidence: Array<{ approvalRequestId: string; approvalId: string; approvedBy: string }> = [];
   const port = {
     async getObject(scope: { serverInstanceId: string; projectId: string }, objectId: string) {
       if (
@@ -221,6 +231,43 @@ function createTestInventory() {
       };
       return structuredClone(current);
     },
+    async requestRecreateAfterRestart(
+      input: Parameters<MappingServerObjectInventoryPort["requestRecreateAfterRestart"]>[0]
+    ) {
+      events.push("requestRecreateAfterRestart");
+      if (!current || current.status !== "missing_after_restart") {
+        throw new Error("requestRecreateAfterRestart requires missing_after_restart");
+      }
+      current = {
+        ...current,
+        status: "restore_pending",
+        updatedBy: input.actorId,
+        updatedAt: new Date().toISOString(),
+        lastOperationId: input.operationId
+      };
+      approvalEvidence.push({
+        approvalRequestId: input.approvalRequestId,
+        approvalId: input.approvalId,
+        approvedBy: input.approvedBy
+      });
+      return structuredClone(current);
+    },
+    async recordRestored(input: Parameters<MappingServerObjectInventoryPort["recordRestored"]>[0]) {
+      events.push("recordRestored");
+      if (!current || current.status !== "restore_pending") {
+        throw new Error("recordRestored requires restore_pending");
+      }
+      current = {
+        ...current,
+        status: "active",
+        runtimeObjectId: input.runtimeObjectId,
+        generation: current.generation + 1,
+        updatedBy: input.actorId,
+        updatedAt: new Date().toISOString(),
+        lastOperationId: input.operationId
+      };
+      return structuredClone(current);
+    },
     async recordCreated(input: Parameters<MappingServerObjectInventoryPort["recordCreated"]>[0]) {
       events.push("recordCreated");
       if (!current || current.status !== "create_pending") {
@@ -238,13 +285,14 @@ function createTestInventory() {
     },
     async markOutcomeUnknown(input: Parameters<MappingServerObjectInventoryPort["markOutcomeUnknown"]>[0]) {
       events.push("markOutcomeUnknown");
-      if (!current || current.status !== "create_pending") {
-        throw new Error("markOutcomeUnknown requires create_pending");
+      if (!current || (current.status !== "create_pending" && current.status !== "restore_pending")) {
+        throw new Error("markOutcomeUnknown requires a pending create or restore");
       }
+      const unknownFromStatus = current.status;
       current = {
         ...current,
         status: "outcome_unknown",
-        unknownFromStatus: "create_pending",
+        unknownFromStatus,
         updatedBy: input.actorId,
         updatedAt: new Date().toISOString(),
         lastOperationId: input.operationId
@@ -255,6 +303,8 @@ function createTestInventory() {
   return {
     port: port as unknown as MappingServerObjectInventoryPort,
     events,
+    approvalEvidence,
+    setRecord(record: MappingServerObjectInventoryRecord) { current = structuredClone(record); },
     get record() { return current ? structuredClone(current) : undefined; }
   };
 }
@@ -272,6 +322,56 @@ function createApproval(
     ...(context.projectId ? { projectId: context.projectId } : {}),
     issuedAt: new Date().toISOString(),
     signature: "test-signature-from-approval-service"
+  };
+}
+
+function createRecreationApproval(
+  context: ExecutionContext,
+  draftHash: string,
+  revisionId: string,
+  approvalRequestId: string
+): ApprovalReceipt {
+  return {
+    approvalId: "d9999999-9999-4999-8999-999999999999",
+    approvalRequestId,
+    revisionId,
+    keyId: "mapping-approval-key-01",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    approvedBy: "second-admin-02",
+    toolId: MAPPING_RECREATE_APPROVAL_TOOL_ID,
+    draftHash,
+    serverInstanceId: context.serverInstanceId,
+    ...(context.projectId ? { projectId: context.projectId } : {}),
+    issuedAt: new Date().toISOString(),
+    signature: "test-ed25519-recreation-receipt"
+  };
+}
+
+function asMissingAfterRestartRecord(
+  context: ExecutionContext,
+  revision: MappingDraftRevision
+): MappingServerObjectInventoryRecord {
+  const now = new Date().toISOString();
+  return {
+    serverInstanceId: context.serverInstanceId,
+    projectId: revision.projectId,
+    objectId: revision.objectId,
+    revisionId: revision.revisionId,
+    snapshot: {
+      objectId: revision.objectId,
+      modelId: revision.modelId,
+      position: structuredClone(revision.position),
+      rotation: structuredClone(revision.rotation),
+      interiorId: revision.interiorId,
+      virtualWorldId: revision.virtualWorldId
+    },
+    status: "missing_after_restart",
+    generation: 1,
+    createdBy: "initial-mapper",
+    createdAt: now,
+    updatedBy: "restart-host",
+    updatedAt: now,
+    lastOperationId: "server-restart-event-0001"
   };
 }
 
@@ -373,6 +473,145 @@ test("lost terminal receipt marks the create outcome unknown and replay never di
   assert.equal(replay.status, "outcome_unknown");
   assert.equal(harness.adapter.getObjects("hospital").length, 1);
   assert.deepEqual(inventory.events, ["requestCreate", "markOutcomeUnknown"]);
+});
+
+test("approved recreation requests approval for the exact missing revision and restores only after a bound receipt", async () => {
+  const inventory = createTestInventory();
+  const harness = createHarness("completed", undefined, inventory.port);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: harness.context.serverInstanceId,
+    sourceRequestId: "recreation-approved-revision-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+  inventory.setRecord(asMissingAfterRestartRecord(harness.context, revision));
+
+  const request = await harness.orchestrator.requestRecreationApproval({
+    context: harness.context,
+    objectId: revision.objectId,
+    requestId: "recreation-approval-request-0001"
+  });
+  assert.equal(request.status, "awaiting_approval");
+  assert.equal(request.revision.revisionId, revision.revisionId);
+  assert.equal(request.approvalRequestId, "approval-request-0001");
+  assert.equal(harness.approvalRequests.length, 1);
+  assert.equal(harness.approvalRequests[0]?.toolId, MAPPING_RECREATE_APPROVAL_TOOL_ID);
+  assert.equal(harness.approvalRequests[0]?.revisionId, revision.revisionId);
+  assert.equal(harness.approvalRequests[0]?.draftHash, revision.contentHash);
+  assert.equal(harness.approvalRequests[0]?.serverInstanceId, harness.context.serverInstanceId);
+  assert.equal(harness.approvalRequests[0]?.projectId, revision.projectId);
+  assert.equal(harness.approvalRequests[0]?.requestedBy, harness.context.actor.id);
+
+  const restored = await harness.orchestrator.enqueueApprovedRecreationAndTrack({
+    context: harness.context,
+    adapterId: ADAPTER_ID,
+    revisionId: revision.revisionId,
+    approval: createRecreationApproval(
+      harness.context, revision.contentHash, revision.revisionId, request.approvalRequestId
+    ),
+    operationId: "recreation-approved-operation-0001",
+    idempotencyKey: "recreation-approved-task-key-0001"
+  });
+  assert.equal(restored.status, "active");
+  assert.equal(restored.generation, 2);
+  assert.equal(restored.runtimeObjectId, 1);
+  assert.deepEqual(inventory.events, ["requestRecreateAfterRestart", "recordRestored"]);
+  assert.deepEqual(inventory.approvalEvidence, [{
+    approvalRequestId: request.approvalRequestId,
+    approvalId: "d9999999-9999-4999-8999-999999999999",
+    approvedBy: "second-admin-02"
+  }]);
+  assert.equal(harness.adapter.getObjects("hospital").length, 1);
+  assert.equal(harness.verifiedApprovals.length, 1);
+});
+
+test("ordinary apply receipts cannot authorize restart recreation", async () => {
+  const inventory = createTestInventory();
+  const harness = createHarness("completed", undefined, inventory.port);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: harness.context.serverInstanceId,
+    sourceRequestId: "recreation-wrong-tool-revision-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+  inventory.setRecord(asMissingAfterRestartRecord(harness.context, revision));
+  await assert.rejects(
+    harness.orchestrator.enqueueApprovedRecreationAndTrack({
+      context: harness.context,
+      adapterId: ADAPTER_ID,
+      revisionId: revision.revisionId,
+      approval: createApproval(harness.context, revision.contentHash),
+      operationId: "recreation-wrong-tool-operation-0001",
+      idempotencyKey: "recreation-wrong-tool-key-0001"
+    }),
+    (error: unknown) => error instanceof Error && "code" in error && error.code === "APPROVAL_INVALID"
+  );
+  assert.deepEqual(inventory.events, []);
+  assert.equal(harness.adapter.getObjects("hospital").length, 0);
+});
+
+test("recreation approval is unavailable for active or destroyed inventory entries", async () => {
+  const inventory = createTestInventory();
+  const harness = createHarness("completed", undefined, inventory.port);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: harness.context.serverInstanceId,
+    sourceRequestId: "recreation-active-revision-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+  const missing = asMissingAfterRestartRecord(harness.context, revision);
+  inventory.setRecord({ ...missing, status: "active", runtimeObjectId: 33 });
+  await assert.rejects(
+    harness.orchestrator.requestRecreationApproval({
+      context: harness.context, objectId: revision.objectId, requestId: "recreation-active-request-0001"
+    }),
+    (error: unknown) => error instanceof Error && "code" in error && error.code === "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+  );
+  inventory.setRecord({ ...missing, status: "destroyed" });
+  await assert.rejects(
+    harness.orchestrator.requestRecreationApproval({
+      context: harness.context, objectId: revision.objectId, requestId: "recreation-destroyed-request-0001"
+    }),
+    (error: unknown) => error instanceof Error && "code" in error && error.code === "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+  );
+  assert.equal(harness.approvalRequests.length, 0);
+});
+
+test("lost restore terminal receipt fences the object as unknown and replay never dispatches a second restore", async () => {
+  const inventory = createTestInventory();
+  const harness = createHarness("completed", undefined, inventory.port, false, true);
+  const revision = await harness.revisionStore.createRevision({
+    serverInstanceId: harness.context.serverInstanceId,
+    sourceRequestId: "recreation-lost-receipt-revision-0001",
+    createdBy: harness.context.actor.id,
+    content: harness.draft
+  });
+  inventory.setRecord(asMissingAfterRestartRecord(harness.context, revision));
+  const request = await harness.orchestrator.requestRecreationApproval({
+    context: harness.context,
+    objectId: revision.objectId,
+    requestId: "recreation-lost-receipt-approval-0001"
+  });
+  const input = {
+    context: harness.context,
+    adapterId: ADAPTER_ID,
+    revisionId: revision.revisionId,
+    approval: createRecreationApproval(
+      harness.context, revision.contentHash, revision.revisionId, request.approvalRequestId
+    ),
+    operationId: "recreation-lost-receipt-operation-0001",
+    idempotencyKey: "recreation-lost-receipt-task-key-0001"
+  };
+  const first = await harness.orchestrator.enqueueApprovedRecreationAndTrack(input);
+  assert.equal(first.status, "outcome_unknown");
+  assert.equal(first.unknownFromStatus, "restore_pending");
+  assert.equal(harness.adapter.getObjects("hospital").length, 1);
+
+  const replay = await harness.orchestrator.enqueueApprovedRecreationAndTrack(input);
+  assert.equal(replay.status, "outcome_unknown");
+  assert.equal(harness.adapter.getObjects("hospital").length, 1);
+  assert.deepEqual(inventory.events, ["requestRecreateAfterRestart", "markOutcomeUnknown"]);
+  assert.equal(harness.verifiedApprovals.length, 2);
 });
 
 test("cancelled preview edits never create a draft revision or approval request", async () => {

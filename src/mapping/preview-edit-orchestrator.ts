@@ -164,6 +164,28 @@ export type EditPlayerPreviewResult =
       readonly polls: number;
     };
 
+export interface RequestMappingObjectRecreationApprovalInput {
+  readonly context: ExecutionContext;
+  readonly objectId: string;
+  readonly requestId: string;
+}
+
+export interface RequestMappingObjectRecreationApprovalResult {
+  readonly status: "awaiting_approval";
+  readonly approvalRequestId: string;
+  readonly revision: MappingDraftRevision;
+  readonly inventory: MappingServerObjectInventoryRecord;
+}
+
+export interface EnqueueApprovedMappingObjectRecreationInput {
+  readonly context: ExecutionContext;
+  readonly adapterId: string;
+  readonly revisionId: string;
+  readonly approval: ApprovalReceipt;
+  readonly operationId: string;
+  readonly idempotencyKey: string;
+}
+
 export interface EnqueueApprovedMappingApplyInput {
   readonly context: ExecutionContext;
   readonly adapterId: string;
@@ -213,7 +235,9 @@ const draftContentSchema = {
 const PREVIEW_BEGIN_ACTION = "mapping.begin_player_preview_edit";
 const PREVIEW_RESULT_ACTION = "mapping.get_player_preview_edit_result";
 const CREATE_OBJECT_ACTION = "mapping.create_object";
+const RESTORE_OBJECT_ACTION = "mapping.restore_object";
 export const MAPPING_APPLY_APPROVAL_TOOL_ID = "mapping.apply_draft";
+export const MAPPING_RECREATE_APPROVAL_TOOL_ID = "mapping.recreate_after_restart";
 
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) {
@@ -243,6 +267,49 @@ function assertProjectContext(
     throw new SampAiError(
       "Trusted execution context does not match the requested server and project scope.",
       "ORCHESTRATION_SCOPE_MISMATCH"
+    );
+  }
+}
+
+function assertRecreationPermissions(context: ExecutionContext): void {
+  for (const permission of ["mapping.apply", "mapping.objects.manage"]) {
+    if (!context.actor.permissions.includes(permission)) {
+      throw new SampAiError(
+        "The trusted actor requires " + permission + " for server-object recreation.",
+        "PERMISSION_DENIED"
+      );
+    }
+  }
+  if (context.autonomy !== "apply_with_approval" && context.autonomy !== "restricted_automation") {
+    throw new SampAiError(
+      "Server-object recreation requires an approval-based autonomy mode.",
+      "AUTONOMY_MODE_DENIED"
+    );
+  }
+}
+
+function assertSignedRecreationReceipt(
+  approval: ApprovalReceipt,
+  revision: MappingDraftRevision,
+  requesterId: string
+): asserts approval is ApprovalReceipt & {
+  approvalRequestId: string;
+  revisionId: string;
+  keyId: string;
+  expiresAt: string;
+} {
+  if (
+    approval.toolId !== MAPPING_RECREATE_APPROVAL_TOOL_ID ||
+    !approval.approvalId ||
+    !approval.approvalRequestId ||
+    approval.revisionId !== revision.revisionId ||
+    !approval.keyId ||
+    !approval.expiresAt ||
+    approval.approvedBy === requesterId
+  ) {
+    throw new SampAiError(
+      "Recreation requires a distinct reviewer's signed receipt bound to this request, tool, and immutable revision.",
+      "APPROVAL_INVALID"
     );
   }
 }
@@ -446,6 +513,7 @@ export class MappingPreviewEditOrchestrator {
   private readonly draftValidator: MappingDraftValidatorPort | undefined;
   private readonly serverObjectInventory: MappingServerObjectInventoryPort | undefined;
   private readonly trackedApplyRequests = new Map<string, { fingerprint: string; promise: Promise<MappingServerObjectInventoryRecord> }>();
+  private readonly trackedRecreationRequests = new Map<string, { fingerprint: string; promise: Promise<MappingServerObjectInventoryRecord> }>();
   private readonly requests = new Map<string, { fingerprint: string; promise: Promise<EditPlayerPreviewResult> }>();
 
   constructor(
@@ -675,6 +743,177 @@ export class MappingPreviewEditOrchestrator {
   }
 
   /**
+   * Request a second-person approval to recreate one object invalidated by a full server restart.
+   * The request is bound to the object's immutable revision and exact server/project scope.
+   */
+  async requestRecreationApproval(
+    input: RequestMappingObjectRecreationApprovalInput
+  ): Promise<RequestMappingObjectRecreationApprovalResult> {
+    assertSafeToken(input.requestId, "requestId", 8, 80);
+    assertSafeToken(input.objectId, "objectId", 1, 100);
+    assertRecreationPermissions(input.context);
+    const inventory = this.serverObjectInventory;
+    if (!inventory) {
+      throw new SampAiError(
+        "A server-object inventory store is required for approved recreation.",
+        "MAPPING_OBJECT_INVENTORY_NOT_CONFIGURED"
+      );
+    }
+    if (!input.context.projectId) {
+      throw new SampAiError("A trusted project context is required.", "ORCHESTRATION_SCOPE_MISMATCH");
+    }
+    const scope = {
+      serverInstanceId: input.context.serverInstanceId,
+      projectId: input.context.projectId
+    };
+    const record = await inventory.getObject(scope, input.objectId);
+    if (!record) {
+      throw new SampAiError("The server object inventory entry was not found.", "MAPPING_OBJECT_INVENTORY_NOT_FOUND");
+    }
+    if (record.status !== "missing_after_restart") {
+      throw new SampAiError(
+        "Only an object marked missing_after_restart can enter the approved recreation workflow.",
+        "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+      );
+    }
+    const revision = await this.revisions.getRevision(record.revisionId);
+    if (!revision) {
+      throw new SampAiError("The immutable mapping revision was not found.", "DRAFT_REVISION_NOT_FOUND");
+    }
+    assertProjectContext(input.context, revision.serverInstanceId, revision.projectId);
+    assertInventoryMatchesRevision(record, revision);
+    if (revision.interiorId !== 0 || revision.virtualWorldId !== 0) {
+      throw new SampAiError(
+        "The Pawn reference restore action currently supports only global objects in interior 0 / virtual world 0.",
+        "MAPPING_SCOPE_UNSUPPORTED"
+      );
+    }
+    if (this.draftValidator) {
+      await this.draftValidator.validate([revision], {
+        serverInstanceId: revision.serverInstanceId,
+        projectId: revision.projectId
+      });
+    }
+
+    const request = await this.approvals.requestApproval({
+      requestId: input.requestId,
+      toolId: MAPPING_RECREATE_APPROVAL_TOOL_ID,
+      revisionId: revision.revisionId,
+      draftHash: revision.contentHash,
+      serverInstanceId: revision.serverInstanceId,
+      projectId: revision.projectId,
+      requestedBy: input.context.actor.id
+    });
+    return {
+      status: "awaiting_approval",
+      approvalRequestId: request.approvalRequestId,
+      revision,
+      inventory: record
+    };
+  }
+
+  /**
+   * Verify the signed recreation approval before persisting restore intent or dispatching
+   * the non-idempotent native restore action. Ambiguous results become outcome_unknown.
+   */
+  async enqueueApprovedRecreationAndTrack(
+    input: EnqueueApprovedMappingObjectRecreationInput
+  ): Promise<MappingServerObjectInventoryRecord> {
+    assertSafeToken(input.operationId, "operationId", 8, 128);
+    assertSafeToken(input.idempotencyKey, "idempotencyKey", 8, 128);
+    const inventory = this.serverObjectInventory;
+    if (!inventory) {
+      throw new SampAiError(
+        "A server-object inventory store is required for approved recreation.",
+        "MAPPING_OBJECT_INVENTORY_NOT_CONFIGURED"
+      );
+    }
+    const revision = await this.revisions.getRevision(input.revisionId);
+    if (!revision) {
+      throw new SampAiError("Mapping draft revision was not found.", "DRAFT_REVISION_NOT_FOUND");
+    }
+    assertProjectContext(input.context, revision.serverInstanceId, revision.projectId);
+    assertRecreationPermissions(input.context);
+    assertSignedRecreationReceipt(input.approval, revision, input.context.actor.id);
+    if (revision.interiorId !== 0 || revision.virtualWorldId !== 0) {
+      throw new SampAiError(
+        "The Pawn reference restore action currently supports only global objects in interior 0 / virtual world 0.",
+        "MAPPING_SCOPE_UNSUPPORTED"
+      );
+    }
+    if (this.draftValidator) {
+      await this.draftValidator.validate([revision], {
+        serverInstanceId: revision.serverInstanceId,
+        projectId: revision.projectId
+      });
+    }
+
+    const restoreAction = this.actions.get(RESTORE_OBJECT_ACTION);
+    const recreateTool = createPolicyTool(
+      MAPPING_RECREATE_APPROVAL_TOOL_ID,
+      restoreAction,
+      "mutate",
+      "high",
+      ["mapping.apply", "mapping.objects.manage"]
+    );
+    const authorizedContext: ExecutionContext = {
+      ...input.context,
+      draftHash: revision.contentHash,
+      revisionId: revision.revisionId,
+      approval: input.approval
+    };
+    // Ed25519ApprovalAuthority verifies request status, key trust/revocation, signature and exact scope.
+    await this.permissions.assertAuthorized(recreateTool, authorizedContext);
+
+    const payload = {
+      operation_id: input.operationId,
+      object_id: revision.objectId,
+      project_id: revision.projectId,
+      model_id: revision.modelId,
+      position: structuredClone(revision.position),
+      rotation: structuredClone(revision.rotation),
+      interior_id: 0,
+      virtual_world_id: 0
+    };
+    this.schemas.assert(restoreAction.payloadSchema, payload, "approved mapping recreation payload");
+
+    const requestKey = [
+      revision.serverInstanceId,
+      revision.projectId,
+      revision.objectId,
+      input.operationId
+    ].join("::");
+    const fingerprint = createHash("sha256").update(canonicalJson({
+      adapterId: input.adapterId,
+      revisionId: revision.revisionId,
+      approvalRequestId: input.approval.approvalRequestId,
+      approvalId: input.approval.approvalId,
+      draftHash: input.approval.draftHash,
+      idempotencyKey: input.idempotencyKey
+    }), "utf8").digest("hex");
+    const prior = this.trackedRecreationRequests.get(requestKey);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) {
+        throw new SampAiError(
+          "The tracked recreation operation ID was reused with different input.",
+          "ORCHESTRATION_IDEMPOTENCY_CONFLICT"
+        );
+      }
+      return prior.promise;
+    }
+    const promise = this.runTrackedApprovedRecreation(
+      inventory, input, revision, restoreAction, payload
+    );
+    this.trackedRecreationRequests.set(requestKey, { fingerprint, promise });
+    try {
+      return await promise;
+    } finally {
+      const current = this.trackedRecreationRequests.get(requestKey);
+      if (current?.promise === promise) this.trackedRecreationRequests.delete(requestKey);
+    }
+  }
+
+  /**
    * Enqueue a global CreateObject only after verifying an approval receipt
    * bound to the exact stored revision, server, project, and apply tool.
    */
@@ -843,6 +1082,179 @@ export class MappingPreviewEditOrchestrator {
     } finally {
       const current = this.trackedApplyRequests.get(requestKey);
       if (current?.promise === promise) this.trackedApplyRequests.delete(requestKey);
+    }
+  }
+
+  private async runTrackedApprovedRecreation(
+    inventory: MappingServerObjectInventoryPort,
+    input: EnqueueApprovedMappingObjectRecreationInput,
+    revision: MappingDraftRevision,
+    restoreAction: ReturnType<AdapterActionRegistry["get"]>,
+    payload: Record<string, unknown>
+  ): Promise<MappingServerObjectInventoryRecord> {
+    const scope = {
+      serverInstanceId: revision.serverInstanceId,
+      projectId: revision.projectId
+    };
+    const existing = await inventory.getObject(scope, revision.objectId);
+    if (!existing) {
+      throw new SampAiError("The object must exist in inventory before recreation.", "MAPPING_OBJECT_INVENTORY_NOT_FOUND");
+    }
+    assertInventoryMatchesRevision(existing, revision);
+    if (existing.status === "active") return existing;
+    if (existing.status === "restore_pending" ||
+        (existing.status === "outcome_unknown" && existing.unknownFromStatus === "restore_pending")) {
+      // Never redispatch a restore whose side effect may already have happened.
+      return existing;
+    }
+    if (existing.status !== "missing_after_restart") {
+      throw new SampAiError(
+        "Only missing_after_restart objects may be recreated with a new approval.",
+        "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+      );
+    }
+
+    let pending: MappingServerObjectInventoryRecord;
+    try {
+      pending = await inventory.requestRecreateAfterRestart({
+        ...scope,
+        objectId: revision.objectId,
+        operationId: deriveInventoryOperationId(input.operationId, "recreation-approved"),
+        actorId: input.context.actor.id,
+        reason: "Persist second-person-approved recreation intent before native restore dispatch.",
+        approvalRequestId: input.approval.approvalRequestId!,
+        approvalId: input.approval.approvalId,
+        approvedBy: input.approval.approvedBy
+      });
+    } catch (error) {
+      const afterFailure = await inventory.getObject(scope, revision.objectId);
+      if (afterFailure) {
+        assertInventoryMatchesRevision(afterFailure, revision);
+        if (afterFailure.status === "active" || afterFailure.status === "restore_pending" ||
+            (afterFailure.status === "outcome_unknown" && afterFailure.unknownFromStatus === "restore_pending")) {
+          return afterFailure;
+        }
+      }
+      throw error;
+    }
+    if (pending.status !== "restore_pending") {
+      assertInventoryMatchesRevision(pending, revision);
+      if (pending.status === "active" || pending.status === "outcome_unknown") return pending;
+      throw new SampAiError(
+        "The inventory did not enter restore_pending before native restore dispatch.",
+        "MAPPING_OBJECT_INVENTORY_STATE_CONFLICT"
+      );
+    }
+
+    let terminalTask: AdapterTaskSnapshot;
+    try {
+      const queuedTask = this.queue.enqueue({
+        serverInstanceId: input.context.serverInstanceId,
+        adapterId: input.adapterId,
+        actionId: RESTORE_OBJECT_ACTION,
+        idempotencyKey: input.idempotencyKey,
+        payload
+      });
+      terminalTask = await this.waiter.waitForTerminalTask(
+        this.queue,
+        queuedTask.taskId,
+        input.context.serverInstanceId,
+        this.taskTimeoutMs,
+        input.context.signal
+      );
+      if (
+        terminalTask.taskId !== queuedTask.taskId ||
+        terminalTask.serverInstanceId !== input.context.serverInstanceId ||
+        terminalTask.actionId !== RESTORE_OBJECT_ACTION ||
+        terminalTask.idempotencyKey !== input.idempotencyKey ||
+        !isSafeTerminalState(terminalTask) ||
+        terminalTask.state !== "succeeded" ||
+        terminalTask.result?.status !== "succeeded"
+      ) {
+        throw new SampAiError(
+          "The restore task did not return a matching successful terminal receipt.",
+          "ADAPTER_TASK_RESULT_UNCONFIRMED"
+        );
+      }
+    } catch {
+      return this.markTrackedRecreationUnknown(
+        inventory, scope, revision, input.context.actor.id, input.operationId
+      );
+    }
+
+    let runtimeObjectId: number;
+    try {
+      const output = taskOutput(terminalTask);
+      this.schemas.assert(restoreAction.resultSchema, output, "approved mapping recreation result");
+      runtimeObjectId = assertTrackedCreateResult(output, revision);
+    } catch {
+      return this.markTrackedRecreationUnknown(
+        inventory, scope, revision, input.context.actor.id, input.operationId
+      );
+    }
+
+    try {
+      const active = await inventory.recordRestored({
+        ...scope,
+        objectId: revision.objectId,
+        operationId: deriveInventoryOperationId(input.operationId, "recreated"),
+        actorId: input.context.actor.id,
+        reason: "Adapter confirmed the approved recreation.",
+        runtimeObjectId
+      });
+      if (active.status === "active" && active.runtimeObjectId === runtimeObjectId) return active;
+    } catch {
+      const afterFailure = await inventory.getObject(scope, revision.objectId);
+      if (afterFailure) {
+        assertInventoryMatchesRevision(afterFailure, revision);
+        if (afterFailure.status === "active") return afterFailure;
+      }
+    }
+    return this.markTrackedRecreationUnknown(
+      inventory, scope, revision, input.context.actor.id, input.operationId
+    );
+  }
+
+  private async markTrackedRecreationUnknown(
+    inventory: MappingServerObjectInventoryPort,
+    scope: { readonly serverInstanceId: string; readonly projectId: string },
+    revision: MappingDraftRevision,
+    actorId: string,
+    operationId: string
+  ): Promise<MappingServerObjectInventoryRecord> {
+    const current = await inventory.getObject(scope, revision.objectId);
+    if (!current) {
+      throw new SampAiError(
+        "The recreation outcome is uncertain, but no inventory record is available.",
+        "MAPPING_OBJECT_INVENTORY_TRANSITION_FAILED"
+      );
+    }
+    assertInventoryMatchesRevision(current, revision);
+    if (current.status === "active" || current.status === "outcome_unknown") return current;
+    if (current.status !== "restore_pending") {
+      throw new SampAiError(
+        "The recreation outcome is uncertain and inventory is not restore_pending.",
+        "MAPPING_OBJECT_INVENTORY_TRANSITION_FAILED"
+      );
+    }
+    try {
+      return await inventory.markOutcomeUnknown({
+        ...scope,
+        objectId: revision.objectId,
+        operationId: deriveInventoryOperationId(operationId, "recreation-unknown"),
+        actorId,
+        reason: "Approved native restore dispatch or confirmation was ambiguous; inspect runtime and reconcile manually."
+      });
+    } catch {
+      const afterFailure = await inventory.getObject(scope, revision.objectId);
+      if (afterFailure) {
+        assertInventoryMatchesRevision(afterFailure, revision);
+        if (afterFailure.status === "active" || afterFailure.status === "outcome_unknown") return afterFailure;
+      }
+      throw new SampAiError(
+        "The recreation outcome is uncertain and inventory could not persist that uncertainty.",
+        "MAPPING_OBJECT_INVENTORY_TRANSITION_FAILED"
+      );
     }
   }
 

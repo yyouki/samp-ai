@@ -244,6 +244,7 @@ const resultSchemas: Record<string, JsonSchema> = {
     truncated: { type: "boolean" }
   }),
   "mapping.create_object": objectResultSchema,
+  "mapping.restore_object": objectResultSchema,
   "mapping.update_object": objectResultSchema,
   "mapping.delete_object": objectSchema({
     object_id: entityIdSchema,
@@ -308,6 +309,27 @@ const getPlayerPreviewEditResultAction = action(
   }),
   getPlayerPreviewEditResultSchema
 );
+
+const restoreObjectMockAction: AdapterActionDefinition = {
+  id: "mapping.restore_object",
+  description: "Recreate one server-created global mapping object from its approved immutable snapshot.",
+  requiredCapabilities: ["mapping.restore_object"],
+  effect: "mutate",
+  risk: "high",
+  idempotent: false,
+  compensation: "manual",
+  payloadSchema: objectSchema({
+    operation_id: operationIdSchema,
+    object_id: entityIdSchema,
+    project_id: projectIdSchema,
+    model_id: { type: "integer", minimum: 1, maximum: 65535 },
+    position: vectorSchema,
+    rotation: vectorSchema,
+    interior_id: { const: 0 },
+    virtual_world_id: { const: 0 }
+  }),
+  resultSchema: objectResultSchema
+};
 
 const definitions: AdapterActionDefinition[] = [
   action(
@@ -421,6 +443,7 @@ const definitions: AdapterActionDefinition[] = [
     }),
     resultSchemas["mapping.create_object"]!
   ),
+  restoreObjectMockAction,
   action(
     "mapping.update_object",
     "Update the transform or model of a server-created mapping object.",
@@ -483,6 +506,7 @@ export const MOCK_GAME_ADAPTER_CAPABILITIES = Object.freeze([
   "marker.remove",
   "mapping.inspect",
   "mapping.create_object",
+  "mapping.restore_object",
   "mapping.update_object",
   "mapping.delete_object",
   "world.default_objects.remove_per_player"
@@ -966,6 +990,26 @@ export class MockGameAdapter {
           rotation: asVector(input.rotation),
           interior_id: input.interior_id as number,
           virtual_world_id: input.virtual_world_id as number
+        });
+        const key = this.entityKey(object.project_id, object.object_id);
+        if (this.objects.has(key)) {
+          throw new SampAiError("Mapping object already exists: " + object.object_id, "MOCK_OBJECT_CONFLICT");
+        }
+        this.objects.set(key, object);
+        return {
+          ...structuredClone(object),
+          runtime_object_id: this.nextObjectRuntimeId++
+        };
+      },
+      "mapping.restore_object": (input) => {
+        const object: MockGameObject = Object.freeze({
+          object_id: input.object_id as string,
+          project_id: input.project_id as string,
+          model_id: input.model_id as number,
+          position: asVector(input.position),
+          rotation: asVector(input.rotation),
+          interior_id: 0,
+          virtual_world_id: 0
         });
         const key = this.entityKey(object.project_id, object.object_id);
         if (this.objects.has(key)) {

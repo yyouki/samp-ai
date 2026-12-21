@@ -109,6 +109,21 @@ The inventory scope is locked while restart reconciliation runs, preventing conc
 
 Migration: `0013_mapping_server_restart_reconciliation.sql`.
 
+## Approved recreation after a full server restart
+
+An object marked `missing_after_restart` can be recreated only through a separate, explicit two-person approval flow. It is not eligible for the ordinary `requestRestore` path, which remains restricted to objects previously marked `destroyed`.
+
+1. The trusted caller invokes `MappingPreviewEditOrchestrator.requestRecreationApproval` for one inventory object. The coordinator reloads the immutable revision, verifies exact server/project scope and snapshot identity, requires `mapping.apply` and `mapping.objects.manage`, and creates an approval request with tool ID `mapping.recreate_after_restart`, revision ID, content hash, scope, and requester identity.
+2. A distinct reviewer approves through the trusted `Ed25519ApprovalAuthority`. The signed receipt is tied to that approval request, revision, content hash, server, project, and recreation tool. `PermissionEngine` and the approval authority verify the stored approved decision, reviewer separation, signature, key trust/revocation state, and receipt expiry before any inventory transition or adapter task is created.
+3. `enqueueApprovedRecreationAndTrack` persists a `recreation_approved` inventory event and changes `missing_after_restart` to `restore_pending` before dispatch. The event stores the approval request ID, receipt ID, and reviewer identity. The Pawn reference adapter recreates only global objects (interior 0 / virtual world 0).
+4. The record becomes `active` only after a matching successful terminal adapter receipt confirms the object ID, project, model, transform, global scope, and new runtime object ID.
+
+The PostgreSQL transition is idempotent and only accepts `missing_after_restart`; it cannot be used to recreate an active, destroyed, or uncertain object. A replay with conflicting approval evidence is rejected. If dispatch or its terminal receipt is ambiguous, the record moves to `outcome_unknown`; the coordinator never automatically retries a potentially completed native restore. An operator must inspect the live server and explicitly reconcile the result before another action.
+
+Migration: `0014_mapping_server_object_recreation_approvals.sql`.
+
+This flow records approval evidence and enforces reviewer separation, but it does not claim exactly-once execution across PostgreSQL and the game server. No production reviewer UI or public administration endpoint is included.
+
 ## Current limitations
 
 - The Pawn reference adapter exposes `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, and `mapping.restore_object`. Create/destroy/restore are non-idempotent with manual compensation; adoption is an explicit idempotent registry operation after runtime ID/model/transform checks against the durable snapshot. Destroy/restore still require host orchestration around inventory lifecycle transitions.

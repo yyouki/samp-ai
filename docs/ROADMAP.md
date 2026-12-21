@@ -95,7 +95,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Wire inventory lifecycle to approved adapter execution through tracked approved apply; ambiguous outcomes remain `outcome_unknown` and are not retried automatically.
 - [x] Add explicit host-driven re-adoption of existing global objects after a filterscript reload, guarded by runtime ID, model, position, and rotation checks.
 - [x] Add host-authorized full-server restart observation: invalidate old runtime handles, preserve per-object audit events, and fence pending operations as outcome_unknown.
-- [ ] Add the separate host-reviewed and approved recreation workflow for objects marked missing_after_restart.
+- [x] Add a two-person, Ed25519-verified recreation workflow for `missing_after_restart` objects, with reviewer evidence stored in PostgreSQL and ambiguous restore outcomes fenced as `outcome_unknown`.
+- [ ] Add a production reviewer UI and trusted host administration API for inventory and approval operations.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.
