@@ -49,7 +49,7 @@ assert.match(html, /textdraw-add-text/);
 assert.match(html, /textdraw-add-panel/);
 assert.match(html, /textdraw-remove-element/);
 assert.match(html, /textdraw-export-json/);
-assert.match(html, /textdraw-element-editor/);
+assert.match(script, /textdraw-element-editor/);
 assert.match(html, /id="scene-preview-canvas"/);
 assert.match(html, /Multi-object mapping scenes/);
 assert.match(html, /Schematic geometry only/);
