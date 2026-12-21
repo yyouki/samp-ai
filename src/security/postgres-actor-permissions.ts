@@ -305,6 +305,32 @@ export class PostgresActorPermissionResolver implements ActorPermissionResolver 
   }
 }
 
+/**
+ * Provides exact-project discovery for the reviewer dashboard from the same actor
+ * grant resolver used by approval and object-inventory authorization.
+ */
+export class PostgresMappingHostAdminScopeDiscovery {
+  constructor(private readonly actors: PostgresActorPermissionResolver) {}
+
+  async listAccessibleProjects(
+    principal: TrustedRequestPrincipal,
+    limit: number
+  ): Promise<readonly ActorProjectPermissionScope[]> {
+    if (
+      !principal ||
+      typeof principal.subject !== "string" ||
+      principal.subject.trim().length === 0
+    ) {
+      fail("An authenticated host principal is required for project discovery.", "TRUSTED_IDENTITY_REQUIRED");
+    }
+    return this.actors.listProjectScopes(
+      principal.subject,
+      ["mapping.approve", "mapping.objects.manage"],
+      limit
+    );
+  }
+}
+
 /** Adapts the host-established principal contract to the shared actor permission resolver. */
 export class PostgresApprovalReviewerResolver implements ApprovalReviewerResolver {
   constructor(private readonly actors: PostgresActorPermissionResolver) {}

@@ -50,6 +50,23 @@ const actor = await actors.resolve(principal.subject, serverInstanceId, projectI
 
 The host authorizer is intentionally injected. Do not implement permission management as a public route until host authentication, session protection, CSRF controls for cookie sessions, rate limiting, and an audited administrator workflow exist.
 
+## Host-admin project discovery wiring
+
+Pass `PostgresMappingHostAdminScopeDiscovery` into `TrustedMappingHostAdminService` to enable the dashboard project picker:
+
+~~~ts
+const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
+const hostAdmin = new TrustedMappingHostAdminService({
+  approvalReview,
+  approvalAuthority,
+  approvalDecisions,
+  inventory,
+  scopeDiscovery
+});
+~~~
+
+The adapter uses only the authenticated principal's active project grants and requires both `mapping.approve` and `mapping.objects.manage`. Server-wide grants remain supported by manual server/project entry because this permission store is not a project directory.
+
 ## Bootstrap and database privileges
 
 The first permission administrator must be bootstrapped through a separate trusted deployment process or a restricted operator. Do not provide a self-service endpoint that grants `mapping.permissions.manage`.

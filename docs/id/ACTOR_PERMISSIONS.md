@@ -50,6 +50,23 @@ const actor = await actors.resolve(principal.subject, serverInstanceId, projectI
 
 Host authorizer sengaja diinjeksi. Jangan membuat permission management sebagai route publik sebelum autentikasi host, perlindungan session, CSRF untuk cookie session, rate limiting, dan alur administrator yang diaudit tersedia.
 
+## Wiring discovery project host-admin
+
+Teruskan `PostgresMappingHostAdminScopeDiscovery` ke `TrustedMappingHostAdminService` untuk mengaktifkan pemilih project dashboard:
+
+~~~ts
+const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
+const hostAdmin = new TrustedMappingHostAdminService({
+  approvalReview,
+  approvalAuthority,
+  approvalDecisions,
+  inventory,
+  scopeDiscovery
+});
+~~~
+
+Adapter hanya memakai grant project aktif milik principal terautentikasi dan mensyaratkan kedua permission `mapping.approve` serta `mapping.objects.manage`. Grant server-level tetap dapat digunakan lewat input manual server/project karena permission store ini bukan direktori project.
+
 ## Bootstrap dan privilege database
 
 Administrator permission pertama harus dibuat melalui deployment process tepercaya atau operator dengan akses terbatas. Jangan menyediakan endpoint self-service yang memberikan `mapping.permissions.manage`.

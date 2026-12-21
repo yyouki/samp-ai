@@ -18,6 +18,7 @@ import {
   PostgresMappingDraftRevisionStore,
   PostgresMappingApprovalStore,
   PostgresActorPermissionResolver,
+  PostgresMappingHostAdminScopeDiscovery,
   PostgresActorPermissionGrantStore,
   PostgresApprovalReviewerResolver,
   PostgresAutonomyPolicyResolver,
@@ -1166,6 +1167,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     const grants = new PostgresActorPermissionGrantStore(context.pool);
     const actors = new PostgresActorPermissionResolver(context.pool);
     const reviewers = new PostgresApprovalReviewerResolver(actors);
+    const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
     const serverInstanceId = identity.serverInstanceId;
     const actorId = "live-mapping-reviewer";
     const operator = "live-permission-operator";
@@ -1197,9 +1199,9 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
     ]);
     assert.equal(replayOne.grantId, hospitalGrant.grantId);
     assert.equal(replayTwo.grantId, hospitalGrant.grantId);
-    const discoveredScopes = await actors.listProjectScopes(
-      actorId,
-      ["mapping.approve", "mapping.objects.manage"]
+    const discoveredScopes = await scopeDiscovery.listAccessibleProjects(
+      { subject: actorId },
+      200
     );
     assert.deepEqual(discoveredScopes, [{
       serverInstanceId,
@@ -1266,7 +1268,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
       ["mapping.edit", "mapping.objects.manage"]
     );
     assert.deepEqual(
-      await actors.listProjectScopes(actorId, ["mapping.approve", "mapping.objects.manage"]),
+      await scopeDiscovery.listAccessibleProjects({ subject: actorId }, 200),
       []
     );
     assert.deepEqual(
@@ -1284,7 +1286,7 @@ test("live PostgreSQL actor permissions are scoped, idempotent, and revocable", 
       ["mapping.approve", "mapping.edit", "mapping.objects.manage"]
     );
     assert.deepEqual(
-      await actors.listProjectScopes(actorId, ["mapping.approve", "mapping.objects.manage"]),
+      await scopeDiscovery.listAccessibleProjects({ subject: actorId }, 200),
       [{ serverInstanceId, projectId: "hospital" }]
     );
 
