@@ -110,11 +110,12 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.
 
 ## Phase 5 — TextDraw MVP
-- [ ] Define screen-space UI specification separately from world coordinates.
+- [x] Define a provider-neutral TextDraw screen-space contract on the documented 640x480 reference canvas, separately from world coordinates.
 - [ ] Support global and player TextDraw capabilities exposed by the adapter.
 - [ ] Generate HUD/menu layouts.
 - [ ] Preview at a selected reference resolution and report scaling risks.
-- [ ] Validate element bounds, overlap, counts, and adapter-specific limits.
+- [x] Validate design-layer element bounds, overlap warnings, and bounded element counts in the provider-neutral core.
+- [ ] Validate native conversion rules and adapter-specific TextDraw limits.
 - [ ] Add revisions and rollback.
 
 **Exit condition:** a TextDraw draft can be previewed privately, approved, applied, and restored.

@@ -1,0 +1,85 @@
+{
+  "layoutId": "hospital-hud",
+  "projectId": "hospital",
+  "scope": "player",
+  "elements": [
+    {
+      "elementId": "header-panel",
+      "role": "panel",
+      "rect": {
+        "x": 150,
+        "y": 20,
+        "width": 340,
+        "height": 64
+      },
+      "text": "",
+      "style": {
+        "font": 1,
+        "alignment": "left",
+        "letterSize": {
+          "width": 0.2,
+          "height": 1.1
+        },
+        "textColor": "#ffffffff",
+        "backgroundColor": "#000000ff",
+        "boxColor": "#182840ee",
+        "useBox": true,
+        "proportional": true,
+        "outline": 1,
+        "shadow": 0
+      }
+    },
+    {
+      "elementId": "header-title",
+      "role": "text",
+      "rect": {
+        "x": 170,
+        "y": 32,
+        "width": 300,
+        "height": 34
+      },
+      "text": "Hospital Status",
+      "style": {
+        "font": 1,
+        "alignment": "left",
+        "letterSize": {
+          "width": 0.25,
+          "height": 1.4
+        },
+        "textColor": "#ffffffff",
+        "backgroundColor": "#000000ff",
+        "boxColor": "#00000000",
+        "useBox": false,
+        "proportional": true,
+        "outline": 1,
+        "shadow": 0
+      }
+    },
+    {
+      "elementId": "power-status",
+      "role": "text",
+      "rect": {
+        "x": 18,
+        "y": 430,
+        "width": 220,
+        "height": 28
+      },
+      "text": "Power systems online",
+      "style": {
+        "font": 2,
+        "alignment": "left",
+        "letterSize": {
+          "width": 0.18,
+          "height": 0.9
+        },
+        "textColor": "#b6f1d0ff",
+        "backgroundColor": "#000000ff",
+        "boxColor": "#00000000",
+        "useBox": false,
+        "proportional": true,
+        "outline": 0,
+        "shadow": 1
+      }
+    }
+  ]
+}
