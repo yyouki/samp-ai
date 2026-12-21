@@ -392,7 +392,7 @@ function mapEventRow(row: EventRow): MappingServerObjectInventoryEvent {
     actorId: assertIdentifier(row.actor_id, "actorId"),
     reason: assertReason(row.reason),
     occurredAt: parseTimestamp(row.occurred_at),
-    ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId, approvedBy })
+    ...(approvalRequestId === undefined ? {} : { approvalRequestId, approvalId: approvalId!, approvedBy: approvedBy! })
   });
 }
 
