@@ -10,10 +10,12 @@ Gateway menerima `HostAdminAuthenticator` yang disediakan host aplikasi. Authent
 
 ## Endpoint
 
-Semua route selain `GET /health` memerlukan autentikator host yang diinjeksi.
+Route awal login dan callback OIDC hanya aktif ketika opsi `oidcLogin` diberikan. Keduanya berjalan sebelum session admin tersedia. Semua route administrasi mapping selain `GET /health` tetap memerlukan autentikator host yang diinjeksi.
 
 | Method | Path | Tujuan |
 |---|---|---|
+| GET | `/auth/oidc/start` | Memulai login OIDC Authorization Code + PKCE; memasang transaction cookie dan redirect ke provider |
+| GET | Path persis dari `redirectUri` OIDC (contoh: `/auth/oidc/callback`) | Memvalidasi callback OIDC, memasang cookie session/CSRF host-admin, lalu redirect ke path pasca-login |
 | GET | `/v1/host-admin/servers/{server}/projects/{project}/overview` | Overview approval dan object dengan batas jumlah |
 | GET | `.../approvals?status=pending&limit=100` | Antrean approval |
 | GET | `.../approvals/decisions?limit=100` | Riwayat keputusan |
@@ -43,7 +45,8 @@ const hostAdmin = new TrustedMappingHostAdminService({
 
 const gateway = new HttpMappingHostAdminGateway(
   hostAdmin,
-  hostAdminAuthenticator
+  hostAdminSessionAuthenticator,
+  { oidcLogin } // Opsional: memasang route awal login dan callback yang dikonfigurasi.
 );
 
 // Default bind ke loopback. Host harus menyediakan authenticator tepercaya.
@@ -51,6 +54,10 @@ await gateway.listen(8788);
 ~~~
 
 Host authenticator menerima request masuk dan authentication context. Untuk request yang mengubah state, `csrfRequired` bernilai true. Bila menggunakan cookie browser, authenticator atau middleware upstream tepercaya wajib memeriksa CSRF token dan origin sebelum mengembalikan principal. Gateway menolak akses saat autentikasi melempar error, tidak mengembalikan principal, atau mengembalikan subject tidak valid.
+
+Ketika `oidcLogin` dikonfigurasi, `GET /auth/oidc/start` membuat transaction cookie terenkripsi berumur pendek dan mengarahkan browser ke provider. Path callback diambil dari `redirectUri` persis yang dikonfigurasi pada login service. Gateway membangun URL callback dari konfigurasi tepercaya tersebut, bukan dari header `Host` atau forwarded-host yang dikirim request. Callback hanya menerima parameter OIDC terbatas, menolak parameter/cookie duplikat, memasang setiap header `Set-Cookie` secara terpisah, lalu redirect hanya ke path pasca-login same-origin yang sudah dikonfigurasi. Callback yang gagal memberikan error generik dan menghapus transaction cookie. Route awal login tidak menerima query parameter, sehingga pemanggil tidak dapat memasok tujuan `returnTo` sembarang.
+
+Route OIDC tidak otomatis mengautentikasi request ke API administrasi mapping. Setelah callback sukses, `HostAdminAuthenticator` yang diinjeksi tetap harus memvalidasi session cookie yang diterbitkan (misalnya menggunakan `PostgresHostAdminSessionAuthenticator`) dan terus menegakkan Origin/CSRF untuk mutasi.
 
 ## Persyaratan keamanan
 
@@ -71,7 +78,7 @@ Ini adalah transport adapter, bukan identity provider atau reviewer UI. Metadata
 
 ## Batasan
 
-- Belum ada registrasi user, pengelolaan password, integrasi OAuth/OIDC, atau session persistence bawaan.
+- Belum ada registrasi user, pengelolaan password, provisioning akun, kebijakan MFA provider, integrasi logout, atau dashboard reviewer bawaan.
 - Belum ada dashboard reviewer, browser UI, CORS policy, rate limiter, atau TLS termination.
-- Authenticator yang diinjeksi bertanggung jawab atas integrasi identity provider dan validasi CSRF/origin.
+- Session authenticator yang diinjeksi bertanggung jawab atas validasi session dan penegakan CSRF/origin. OIDC login service opsional menangani login provider dan penerbitan session, tetapi siklus hidup akun dan logout tetap menjadi tanggung jawab host.
 - Overview project gabungan bukan snapshot lintas-store yang atomik.

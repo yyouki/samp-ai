@@ -6,6 +6,7 @@ import {
   HttpMappingHostAdminGateway,
   type HostAdminAuthenticationContext,
   type HostAdminAuthenticator,
+  type HostAdminOidcLoginPort,
   type MappingHostAdminHttpService
 } from "../src/protocol/http-mapping-host-admin-gateway.js";
 import type { TrustedRequestPrincipal } from "../src/security/execution-context-factory.js";
@@ -25,6 +26,7 @@ function createHarness(options: {
   readonly objectFound?: boolean;
   readonly maxBodyBytes?: number;
   readonly principalSubject?: string;
+  readonly oidcLogin?: HostAdminOidcLoginPort;
 } = {}) {
   const calls: Array<{ readonly method: string; readonly args: unknown[] }> = [];
   const authCalls: HostAdminAuthenticationContext[] = [];
@@ -116,7 +118,8 @@ function createHarness(options: {
   };
 
   const gateway = new HttpMappingHostAdminGateway(service, authenticator, {
-    maxBodyBytes: options.maxBodyBytes ?? 16 * 1024
+    maxBodyBytes: options.maxBodyBytes ?? 16 * 1024,
+    ...(options.oidcLogin === undefined ? {} : { oidcLogin: options.oidcLogin })
   });
   return { gateway, calls, authCalls, principal };
 }
@@ -388,5 +391,150 @@ test("unsupported routes and methods return 404 and 405", async () => {
     assert.equal(missing.status, 404);
     assert.equal(method.status, 405);
     assert.equal(harness.authCalls.length, 0);
+  });
+});
+
+const OIDC_TRANSACTION_NAME = "__Host-samp-ai-oidc-transaction";
+const OIDC_TRANSACTION_VALUE = "v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.A";
+const OIDC_CALLBACK_URI = "https://admin.example.com/auth/oidc/callback";
+const OIDC_SESSION_COOKIES = [
+  "__Host-samp-ai-session=session-token; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800",
+  "__Host-samp-ai-csrf=csrf-token; Path=/; Secure; SameSite=Strict; Max-Age=28800",
+  OIDC_TRANSACTION_NAME + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+] as const;
+
+function createOidcLoginPort(calls: Array<{ readonly callbackUrl: URL; readonly cookie: string }>, options: {
+  readonly failCompletion?: boolean;
+} = {}): HostAdminOidcLoginPort {
+  return {
+    callbackUri: OIDC_CALLBACK_URI,
+    transactionCookieName: OIDC_TRANSACTION_NAME,
+    async startLogin() {
+      return {
+        authorizationUrl: "https://identity.example.com/authorize?client_id=samp-ai&response_type=code",
+        transactionCookie: OIDC_TRANSACTION_NAME + "=" + OIDC_TRANSACTION_VALUE +
+          "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600"
+      };
+    },
+    async completeLogin(callbackUrl, cookie) {
+      calls.push({ callbackUrl, cookie });
+      if (options.failCompletion) throw new Error("Sensitive OIDC validation failure.");
+      return { redirectPath: "/mapping/review", setCookieHeaders: OIDC_SESSION_COOKIES };
+    }
+  };
+}
+
+test("OIDC start route redirects to the provider and sets the encrypted transaction cookie", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const port = createOidcLoginPort(oidcCalls);
+  const harness = createHarness({ authenticated: false, oidcLogin: port });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/auth/oidc/start", { redirect: "manual" });
+    assert.equal(response.status, 302);
+    assert.equal(
+      response.headers.get("location"),
+      "https://identity.example.com/authorize?client_id=samp-ai&response_type=code"
+    );
+    assert.match(response.headers.get("set-cookie") ?? "", new RegExp(OIDC_TRANSACTION_NAME));
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(harness.authCalls.length, 0);
+  });
+});
+
+test("OIDC callback uses the configured callback URI, issues three cookies, and redirects same-origin", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const port = createOidcLoginPort(oidcCalls);
+  const harness = createHarness({ authenticated: false, oidcLogin: port });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(
+      baseUrl + "/auth/oidc/callback?code=authorization-code&state=expected-state",
+      {
+        headers: {
+          cookie: "other=value; " + OIDC_TRANSACTION_NAME + "=" + OIDC_TRANSACTION_VALUE,
+          "x-forwarded-host": "attacker.example"
+        },
+        redirect: "manual"
+      }
+    );
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "https://admin.example.com/mapping/review");
+    assert.equal(response.headers.getSetCookie().length, 3);
+    assert.equal(oidcCalls.length, 1);
+    assert.equal(oidcCalls[0]?.callbackUrl.href, OIDC_CALLBACK_URI + "?code=authorization-code&state=expected-state");
+    assert.equal(oidcCalls[0]?.cookie, OIDC_TRANSACTION_VALUE);
+    assert.equal(harness.authCalls.length, 0);
+  });
+});
+
+test("OIDC callback rejects repeated state and duplicate transaction cookies and clears the transaction", async () => {
+  for (const request of [
+    {
+      path: "/auth/oidc/callback?code=code&state=one&state=two",
+      cookie: OIDC_TRANSACTION_NAME + "=" + OIDC_TRANSACTION_VALUE
+    },
+    {
+      path: "/auth/oidc/callback?code=code&state=one",
+      cookie: OIDC_TRANSACTION_NAME + "=" + OIDC_TRANSACTION_VALUE +
+        "; " + OIDC_TRANSACTION_NAME + "=" + OIDC_TRANSACTION_VALUE
+    }
+  ]) {
+    const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+    const harness = createHarness({
+      authenticated: false,
+      oidcLogin: createOidcLoginPort(oidcCalls)
+    });
+    await withServer(harness, async (baseUrl) => {
+      const response = await fetch(baseUrl + request.path, {
+        headers: { cookie: request.cookie },
+        redirect: "manual"
+      });
+      assert.equal(response.status, 401);
+      assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
+      assert.equal(oidcCalls.length, 0);
+    });
+  }
+});
+
+test("OIDC callback hides login-service failures and clears the transaction cookie", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const harness = createHarness({
+    authenticated: false,
+    oidcLogin: createOidcLoginPort(oidcCalls, { failCompletion: true })
+  });
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(
+      baseUrl + "/auth/oidc/callback?code=code&state=state",
+      {
+        headers: { cookie: OIDC_TRANSACTION_NAME + "=" + OIDC_TRANSACTION_VALUE },
+        redirect: "manual"
+      }
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), {
+      error: {
+        code: "OIDC_LOGIN_FAILED",
+        message: "Sign-in could not be completed. Start a new sign-in attempt."
+      }
+    });
+    assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
+  });
+});
+
+test("OIDC login routes reject unsupported methods and start query parameters", async () => {
+  const oidcCalls: Array<{ readonly callbackUrl: URL; readonly cookie: string }> = [];
+  const harness = createHarness({
+    oidcLogin: createOidcLoginPort(oidcCalls)
+  });
+  await withServer(harness, async (baseUrl) => {
+    const method = await fetch(baseUrl + "/auth/oidc/start", {
+      method: "POST",
+      redirect: "manual"
+    });
+    const query = await fetch(baseUrl + "/auth/oidc/start?returnTo=https://attacker.example", {
+      redirect: "manual"
+    });
+    assert.equal(method.status, 405);
+    assert.equal(query.status, 400);
+    assert.equal(oidcCalls.length, 0);
   });
 });

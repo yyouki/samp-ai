@@ -100,6 +100,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a Node.js host-admin HTTP gateway with an injected human-authentication principal, strict route/body allowlists, and an explicit CSRF enforcement contract; production identity provider, session middleware, CSRF implementation, rate limiting, and reviewer UI remain host responsibilities.
 - [x] Add a PostgreSQL host-admin session store with hashed opaque credentials, expiry/idle timeout, revocation/rotation audit, cookie authenticator, and Origin/CSRF checks.
 - [x] Add a provider-neutral OIDC Authorization Code + PKCE login service with encrypted one-time transaction cookies, validated ID-token claims, and a mandatory host account policy.
+- [x] Mount OIDC login-start and registered callback routes into the existing host-admin HTTP gateway; enforce configured callback origin/path, transaction-cookie uniqueness, separate Set-Cookie headers, and a same-origin post-login redirect.
 - [ ] Add provider-specific deployment examples, account lifecycle/logout integration, and a production reviewer dashboard; keep MFA and account policy in the identity provider/host.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
