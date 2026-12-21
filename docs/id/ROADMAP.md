@@ -63,7 +63,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Integrasikan inventory ke approved apply dan buat explicit re-adoption setelah filterscript reload.
 - [x] Catat full game-server restart melalui operasi host-authenticated; invalidasi runtime handle lama dan fence operasi pending sebagai outcome_unknown.
 - [x] Tambahkan workflow recreation dua orang dengan verifikasi Ed25519 untuk object `missing_after_restart`; simpan bukti reviewer di PostgreSQL dan cegah retry saat hasil restore `outcome_unknown`.
-- [ ] Bangun reviewer UI produksi dan host administration API tepercaya untuk operasi inventory serta approval.
+- [x] Tambahkan control-plane service host tepercaya yang netral terhadap framework untuk menggabungkan query/keputusan approval dan operasi inventory server object.
+- [ ] Bangun middleware autentikasi host produksi, route HTTP yang terlindungi, dan reviewer UI; pisahkan credential mesin adapter dari identitas manusia.
 
 ## Fase 5–8
 
