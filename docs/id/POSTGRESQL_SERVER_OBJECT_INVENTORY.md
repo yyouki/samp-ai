@@ -8,7 +8,7 @@
 
 Migration: `0012_mapping_server_object_inventory.sql`.
 
-Ini adalah fondasi penyimpanan dan rekonsiliasi. Store ini **tidak** menjalankan `CreateObject`, `DestroyObject`, streamer API, atau aksi restore dengan sendirinya.
+Store ini tetap independen dari adapter. Jika diberikan melalui `MappingPreviewEditOrchestratorOptions.serverObjectInventory`, `enqueueApprovedApplyAndTrack` menghubungkan eksekusi `mapping.create_object` yang sudah disetujui ke lifecycle inventaris: menyimpan `create_pending` sebelum enqueue, mencatat `active` hanya setelah hasil terminal sukses yang cocok, dan mencatat `outcome_unknown` ketika dispatch atau konfirmasi tidak pasti. API lama `enqueueApprovedApply` tetap hanya mengantrekan task.
 
 ## Lifecycle
 
@@ -90,10 +90,14 @@ await inventory.recordCreated(principal, {
 
 Principal wajib berasal dari autentikasi host tepercaya. Jangan menerima `actorId`, scope server, klaim permission, atau hasil runtime dari output model.
 
+## Integrasi approved apply
+
+`enqueueApprovedApplyAndTrack` membutuhkan inventory port yang dikonfigurasi serta `ExecutionContext` tepercaya dan approval receipt seperti metode queue-only. API ini memvalidasi identitas task terminal, result schema, identitas object/project/model, global scope, runtime object ID, dan transform terhadap revision immutable yang disetujui. Entri `active` yang sudah ada dikembalikan tanpa dispatch ulang; entri `outcome_unknown` juga dikembalikan tanpa retry otomatis. Operator harus memeriksa runtime dan melakukan rekonsiliasi eksplisit. Coordinator ini tidak menjamin exactly-once untuk efek samping game server lintas PostgreSQL; gunakan adapter queue durable bersama untuk deployment multi-worker.
+
 ## Batasan saat ini
 
-- Pawn reference adapter saat ini mendaftarkan `mapping.create_object` sebagai non-idempotent dengan manual compensation. Adapter belum memiliki aksi destroy/restore server object yang diperlukan untuk menjalankan undo.
-- PR ini belum menghubungkan inventaris secara otomatis ke `enqueueApprovedApply` atau worker adapter. Host harus memanggil inventory service di sekitar eksekusi adapter dan mengklasifikasikan hasil confirmed, failed, atau unknown secara benar.
-- Runtime object ID bergantung pada adapter dan dapat tidak valid setelah server/script restart. Snapshot dan riwayat lifecycle tetap tersimpan, tetapi integrasi adapter berikutnya harus merekonsiliasi runtime identity setelah restart.
+- Pawn reference adapter menyediakan `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, dan `mapping.restore_object`. Create/destroy/restore bersifat non-idempotent dengan manual compensation; adoption adalah operasi registry idempotent setelah pemeriksaan runtime ID/model/transform terhadap snapshot durable. Destroy/restore tetap membutuhkan orkestrasi host untuk transisi lifecycle inventory.
+- Tracked approved apply bersifat opsional dan memerlukan inventory store yang dikonfigurasi. Fitur ini tidak menjamin eksekusi native exactly-once; hasil ambigu membutuhkan pemeriksaan runtime dan rekonsiliasi manual.
+- Runtime object ID bergantung pada adapter dan dapat tidak valid setelah filterscript reload atau game-server restart. Setelah filterscript reload, Pawn reference adapter mendukung request `mapping.adopt_object` eksplisit dari host tepercaya dengan snapshot durable; adapter memverifikasi runtime ID, model, posisi, dan rotasi sebelum membangun ulang registry lokal. Ini hanya pemeriksaan konsistensi terjaga, bukan bukti kepemilikan jika script lain membuat object identik dengan handle yang digunakan ulang. Full game-server restart menghapus native object dan membutuhkan workflow recreation terpisah yang ditinjau host; numeric ID lama tidak boleh otomatis digunakan ulang.
 - Inventaris ini untuk server-created object. Penghapusan native GTA melalui `RemoveBuildingForPlayer` tetap berscope player/session dan tidak dapat dipulihkan secara exact; lihat [Native GTA World Objects](NATIVE_WORLD_OBJECTS.md).
 - Belum ada HTTP API publik, dashboard, identity provider produksi, atau executor compensation otomatis.

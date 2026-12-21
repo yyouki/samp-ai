@@ -557,6 +557,7 @@ export class MockGameAdapter {
   private readonly playerPreviews = new Map<number, MockPlayerPreview>();
   private readonly playerPreviewEditSessions = new Map<number, MockPlayerPreviewEditSession>();
   private nextPreviewRuntimeId = 1;
+  private nextObjectRuntimeId = 1;
   private readonly objects = new Map<string, MockGameObject>();
   private readonly anchors = new Map<string, MockAnchor>();
   private readonly markers = new Map<string, MockMarker>();
@@ -971,7 +972,10 @@ export class MockGameAdapter {
           throw new SampAiError("Mapping object already exists: " + object.object_id, "MOCK_OBJECT_CONFLICT");
         }
         this.objects.set(key, object);
-        return structuredClone(object);
+        return {
+          ...structuredClone(object),
+          runtime_object_id: this.nextObjectRuntimeId++
+        };
       },
       "mapping.update_object": (input) => {
         const key = this.entityKey(input.project_id as string, input.object_id as string);

@@ -2,12 +2,13 @@
 
 **Status:** reference filterscript; the TypeScript action contracts are covered by CI, but the Pawn file has not yet been compiled against a real server/plugin combination or live-tested. Treat it as an integration starter, not a production-ready adapter.
 
-The sample is in `adapters/pawn/samp_ai_adapter.pwn`. It uses the same authenticated task routes as the TypeScript gateway and executes eight allowlisted actions:
+The sample is in `adapters/pawn/samp_ai_adapter.pwn`. It uses the same authenticated task routes as the TypeScript gateway and executes nine allowlisted actions:
 
 | Action | Result |
 |---|---|
 | `context.get_player_state` | Reads position, facing angle, interior, virtual world, and the current connection-session ID for an online player. |
 | `mapping.create_object` | Creates a server-wide global `CreateObject` object. The native does not scope it to one interior or virtual world. |
+| `mapping.adopt_object` | Re-adopts an existing global object into the current filterscript registry after an explicit host request and model/transform verification against a durable inventory snapshot. It does not create or modify the native object. |
 | `mapping.destroy_object` | Destroys a server-created object only when its logical ID, project, runtime ID, model, and current transform match the active filterscript registry. |
 | `mapping.restore_object` | Recreates a destroyed object from its saved model/transform snapshot and records the new runtime ID in the active registry. |
 | `mapping.preview_player_object` | Creates or replaces one temporary `CreatePlayerObject` preview visible only to the target player session. |
@@ -175,7 +176,7 @@ taskQueue.enqueue({
 });
 ```
 
-The action contracts are exported from `src/adapters/pawn/register-pawn-actions.ts`. The adapter handshake advertises exactly `context.player_state`, `mapping.create_object`, `mapping.destroy_object`, `mapping.restore_object`, `mapping.preview_player_object`, `mapping.clear_player_preview`, `mapping.begin_player_preview_edit`, and `mapping.get_player_preview_edit_result`; the queue checks those capabilities before dispatch.
+The action contracts are exported from `src/adapters/pawn/register-pawn-actions.ts`. The adapter handshake advertises exactly `context.player_state`, `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, `mapping.restore_object`, `mapping.preview_player_object`, `mapping.clear_player_preview`, `mapping.begin_player_preview_edit`, and `mapping.get_player_preview_edit_result`; the queue checks those capabilities before dispatch.
 
 ## Runtime behavior and limitations
 
@@ -192,11 +193,12 @@ The action contracts are exported from `src/adapters/pawn/register-pawn-actions.
 - Before a task action, the filterscript calls the durable operations/begin endpoint with the task UUID and a worker-session ID created when the filterscript starts. It executes only when the ledger returns execute/bypass; a replay uses the stored result and an unknown/in-progress operation is not executed again.
 - After a native action returns, the filterscript calls operations/complete and waits for HTTP 200 before submitting the same result to the task queue. The queue result callback must also confirm HTTP 200 before the adapter polls another task. If either operation completion or task result submission is uncertain, the adapter pauses instead of processing another task.
 - `mapping.create_object`, `mapping.destroy_object`, and `mapping.restore_object` are non-idempotent with manual compensation. The operation ledger stops automatic repeat attempts after an unfinished operation is taken over by another worker session; it cannot prove the game-side outcome when the worker loses its result.
+- `mapping.adopt_object` is an explicit host-driven re-adoption path after filterscript reload. The host must load the object identity and immutable snapshot from trusted inventory; the adapter verifies that the runtime ID is valid and the native model/position/rotation match before adding a process-local registry entry. Repeating the same adoption is safe only while the same object still matches; conflicting logical/runtime identities are rejected.
 - `mapping.destroy_object` requires the exact logical ID/project/runtime ID tuple in the current filterscript registry. Before calling `DestroyObject`, it verifies `IsValidObject`, `GetObjectModel`, and the current position/rotation against the recorded snapshot. If any check fails, it refuses the destructive call and reports ownership/identity uncertainty.
 - `DestroyObject` has no documented result value. The adapter reports success only after `IsValidObject` confirms that the runtime ID no longer exists. Otherwise it reports an uncertain failure for operator reconciliation.
 - `mapping.restore_object` is limited to global objects in interior 0 / virtual world 0, and only when the logical object is not already tracked by the active filterscript.
-- The object registry is process-local and capped at 400 tracked objects. It is lost when the filterscript reloads even though global objects may remain in the game. After a reload the adapter refuses to destroy an old numeric ID because it may have been reused; inspect/reconcile the durable inventory before taking another action.
-- The native identity guard checks model and transform as well as the numeric handle, but cannot provide a cryptographic ownership proof if another script destroys/reuses the same handle for an indistinguishable object. Hosts should avoid other scripts mutating these objects and retain the manual-reconciliation path.
+- The object registry is process-local and capped at 400 tracked objects. It is lost when the filterscript reloads even though global objects may remain in the game. After a reload, a trusted host may explicitly re-adopt a still-existing object with `mapping.adopt_object` after checking its durable inventory snapshot. A full game-server restart removes the native objects; this action cannot recreate them, and saved runtime IDs must not be assumed durable.
+- The native identity guard checks model and transform as well as the numeric handle, using a 0.5 tolerance for each floating-point coordinate/rotation component. It cannot provide a cryptographic ownership proof if another script destroys/reuses the same handle for an indistinguishable object. Adoption is a guarded consistency check, not proof of historical creation or exclusive ownership. Hosts should avoid other scripts mutating these objects and retain the manual-reconciliation path.
 - The task UUID is used as the durable operation ID. With `PostgresAdapterOperationLedger` configured, non-idempotent operations persist intent and result in PostgreSQL. The Pawn filterscript uses a process-specific worker-session ID; if it restarts while an operation is still started, the next begin returns outcome_unknown and the native action is not repeated.
 - The sample accepts only requests with `interior_id: 0` and `virtual_world_id: 0` as a conservative precondition. **This does not scope the created object to those values.** `CreateObject` creates a global server object; it has no player/interior/virtual-world selector. The result therefore reports `scope: "global"` and echoes the requested context under `requested_interior_id` / `requested_virtual_world_id`. Do not use this action when the object must be isolated to a particular interior or virtual world. A future adapter action must use player-specific objects or a runtime/streamer integration with tested context scoping.
 - It caps its own concurrently tracked server-created objects at 400. Confirmed destroys free a registry slot; the game runtime's native object pool can impose its own separate limit.

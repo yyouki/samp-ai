@@ -8,7 +8,7 @@
 
 Migration: `0012_mapping_server_object_inventory.sql`.
 
-This is persistence and reconciliation groundwork. It does **not** invoke `CreateObject`, `DestroyObject`, streamer APIs, or a restore action by itself.
+The store remains adapter-agnostic. When supplied through `MappingPreviewEditOrchestratorOptions.serverObjectInventory`, `enqueueApprovedApplyAndTrack` connects approved `mapping.create_object` execution to this lifecycle: it persists `create_pending` before enqueueing, records `active` only after a matching successful terminal result, and records `outcome_unknown` when dispatch or confirmation is ambiguous. The legacy `enqueueApprovedApply` remains queue-only.
 
 ## Lifecycle
 
@@ -90,10 +90,14 @@ await inventory.recordCreated(principal, {
 
 The principal must come from trusted host authentication. Do not accept `actorId`, server scope, permission claims, or runtime results from model output.
 
+## Approved apply integration
+
+`enqueueApprovedApplyAndTrack` requires a configured inventory port and the same trusted `ExecutionContext` and approval receipt as the queue-only method. It validates terminal task identity, result schema, object/project/model identity, global scope, runtime object ID, and transform against the immutable approved revision. An existing `active` entry is returned without redispatch; an existing `outcome_unknown` entry is also returned without automatic retry. Operators must inspect the runtime and explicitly reconcile uncertain results. This coordinator does not create an exactly-once guarantee across PostgreSQL and a game-server side effect; use a shared durable adapter queue for multi-worker deployments.
+
 ## Current limitations
 
-- The current Pawn reference adapter registers `mapping.create_object` as non-idempotent with manual compensation. It does not yet provide the server-object destroy/restore actions needed to execute undo.
-- This PR does not wire the inventory into `enqueueApprovedApply` or the adapter worker automatically. A host must call the inventory service around adapter execution and classify confirmed, failed, or unknown outcomes correctly.
-- A runtime object ID is adapter-specific and can become invalid after a server/script restart. The snapshot and lifecycle history remain durable, but a future adapter integration must reconcile runtime identity after restart.
+- The Pawn reference adapter exposes `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, and `mapping.restore_object`. Create/destroy/restore are non-idempotent with manual compensation; adoption is an explicit idempotent registry operation after runtime ID/model/transform checks against the durable snapshot. Destroy/restore still require host orchestration around inventory lifecycle transitions.
+- Tracked approved apply is optional and requires a configured inventory store. It does not provide exactly-once native execution; ambiguous results require manual runtime inspection and reconciliation.
+- A runtime object ID is adapter-specific and can become invalid after a filterscript reload or game-server restart. After a filterscript reload, the Pawn reference adapter now supports explicit `mapping.adopt_object` requests from a trusted host using the durable snapshot; it verifies runtime ID, model, position, and rotation before rebuilding its process-local registry. This is a guarded consistency check, not proof of ownership if another script creates an indistinguishable object with a reused handle. A full game-server restart removes native objects and requires a separate host-reviewed recreation workflow; old numeric IDs must not be reused automatically.
 - This inventory is for server-created objects. Native GTA world removals via `RemoveBuildingForPlayer` remain player/session scoped and are not exactly restorable; see [Native GTA World Objects](NATIVE_WORLD_OBJECTS.md).
 - No public HTTP API, dashboard, production identity provider, or automatic compensation executor is included.
