@@ -11,7 +11,12 @@ const state = {
   conversationError: null,
   selectedConversationId: null,
   selectedConversation: null,
-  conversationRequestId: 0
+  conversationRequestId: 0,
+  revisions: [],
+  revisionError: null,
+  selectedRevisionId: null,
+  selectedRevision: null,
+  revisionRequestId: 0
 };
 
 class ApiError extends Error {
@@ -341,6 +346,175 @@ async function openConversation(sessionId) {
   }
 }
 
+
+function formatVector(value) {
+  return [value.x, value.y, value.z].map((part) => Number(part).toFixed(3)).join(", ");
+}
+
+function drawMappingPreview(canvas, revision, parentRevision) {
+  const bounds = canvas.getBoundingClientRect();
+  const width = Math.max(320, Math.floor(bounds.width || 640));
+  const height = Math.max(260, Math.floor(bounds.height || 360));
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const entries = [
+    ...(parentRevision ? [{ value: parentRevision, label: "Previous", previous: true }] : []),
+    { value: revision, label: "Selected", previous: false }
+  ];
+  const center = {
+    x: entries.reduce((sum, item) => sum + item.value.position.x, 0) / entries.length,
+    y: entries.reduce((sum, item) => sum + item.value.position.y, 0) / entries.length,
+    z: entries.reduce((sum, item) => sum + item.value.position.z, 0) / entries.length
+  };
+  const span = Math.max(4, ...entries.flatMap((item) => [
+    Math.abs(item.value.position.x - center.x),
+    Math.abs(item.value.position.y - center.y),
+    Math.abs(item.value.position.z - center.z)
+  ]));
+  const scale = Math.max(0.08, Math.min(30, width * 0.27 / span, height * 0.25 / span));
+  const project = (x, y, z) => ({
+    x: width / 2 + ((x - center.x) - (y - center.y)) * scale * 0.72,
+    y: height / 2 + ((x - center.x) + (y - center.y)) * scale * 0.36 - (z - center.z) * scale * 0.82
+  });
+
+  // Ground grid is relative to the selected revision pair.
+  ctx.save();
+  ctx.strokeStyle = "rgba(145, 163, 190, 0.18)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 5]);
+  for (let offset = -5; offset <= 5; offset += 1) {
+    const a = project(center.x + offset, center.y - 5, center.z);
+    const b = project(center.x + offset, center.y + 5, center.z);
+    const c = project(center.x - 5, center.y + offset, center.z);
+    const d = project(center.x + 5, center.y + offset, center.z);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Wireframe boxes are schematic placeholders, not GTA model geometry.
+  const edges = [[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  for (const entry of entries) {
+    const item = entry.value, angle = item.rotation.z * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const local = [
+      [-0.65,-0.4,0],[0.65,-0.4,0],[0.65,0.4,0],[-0.65,0.4,0],
+      [-0.65,-0.4,1],[0.65,-0.4,1],[0.65,0.4,1],[-0.65,0.4,1]
+    ];
+    const points = local.map(([lx,ly,lz]) => project(
+      item.position.x + lx*cos - ly*sin,
+      item.position.y + lx*sin + ly*cos,
+      item.position.z + lz
+    ));
+    ctx.save();
+    ctx.strokeStyle = entry.previous ? "#8d9aaf" : "#75baff";
+    ctx.fillStyle = entry.previous ? "rgba(141,154,175,.07)" : "rgba(117,186,255,.13)";
+    ctx.lineWidth = entry.previous ? 1.5 : 2.2;
+    ctx.setLineDash(entry.previous ? [5,4] : []);
+    ctx.beginPath();
+    ctx.moveTo(points[0].x,points[0].y); ctx.lineTo(points[1].x,points[1].y);
+    ctx.lineTo(points[2].x,points[2].y); ctx.lineTo(points[3].x,points[3].y);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    for (const [from,to] of edges) {
+      ctx.beginPath(); ctx.moveTo(points[from].x,points[from].y);
+      ctx.lineTo(points[to].x,points[to].y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const origin = project(item.position.x,item.position.y,item.position.z+1.15);
+    const heading = project(item.position.x+Math.cos(angle)*1.65,item.position.y+Math.sin(angle)*1.65,item.position.z+1.15);
+    ctx.strokeStyle = entry.previous ? "#8d9aaf" : "#f0c36a";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(origin.x,origin.y); ctx.lineTo(heading.x,heading.y); ctx.stroke();
+    ctx.fillStyle = entry.previous ? "#aab5c5" : "#d8eaff";
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.fillText(entry.label + " · model " + item.modelId,points[4].x+8,points[4].y-8);
+    ctx.restore();
+  }
+  ctx.fillStyle = "#91a0b5";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("X / Y ground plane · Z elevation",14,height-14);
+  canvas.setAttribute("aria-label","Isometric schematic for model "+revision.modelId+" at "+formatVector(revision.position));
+}
+
+function renderRevisions() {
+  const list = byId("revision-list");
+  const placeholder = byId("revision-placeholder");
+  const inspector = byId("revision-inspector");
+  list.replaceChildren();
+  byId("revision-count").textContent = String(state.revisions.length);
+  if (state.revisionError) {
+    list.append(node("p","empty-state","Mapping revision history is unavailable: "+state.revisionError));
+  } else if (!state.revisions.length) {
+    list.append(empty("No mapping revisions were found in this project."));
+  } else {
+    for (const revision of state.revisions) {
+      const button = node("button","revision-card"+(state.selectedRevisionId===revision.revisionId?" is-selected":""));
+      button.type = "button";
+      button.setAttribute("aria-pressed",String(state.selectedRevisionId===revision.revisionId));
+      button.append(
+        node("strong","","Model "+revision.modelId+" · "+revision.objectId),
+        node("span","muted",date(revision.createdAt)),
+        node("small","muted","Revision "+revision.revisionId)
+      );
+      button.addEventListener("click",()=>void openMappingRevision(revision.revisionId));
+      list.append(button);
+    }
+  }
+  const selected = state.selectedRevision;
+  placeholder.hidden = Boolean(selected);
+  inspector.hidden = !selected;
+  if (!selected) {
+    placeholder.textContent = state.selectedRevisionId
+      ? "Loading mapping revision…"
+      : "Select an immutable revision to preview its position and rotation.";
+    return;
+  }
+  const revision = selected.revision, meta = byId("revision-meta");
+  meta.replaceChildren();
+  const fields = [
+    ["Object ID",revision.objectId],["Model ID",revision.modelId],
+    ["Position (X, Y, Z)",formatVector(revision.position)],
+    ["Rotation (X, Y, Z)",formatVector(revision.rotation)],
+    ["Interior ID",revision.interiorId],["Virtual world ID",revision.virtualWorldId],
+    ["Created by",revision.createdBy],["Created at",date(revision.createdAt)],
+    ["Content SHA-256",revision.contentHash],["Parent revision",revision.parentRevisionId||"None"]
+  ];
+  for (const [label,value] of fields) {
+    const item=node("div","revision-meta__item");
+    item.append(node("dt","muted",label),node("dd","",value));
+    meta.append(item);
+  }
+  byId("revision-preview-caption").textContent = selected.parentRevision
+    ? "Dashed outline: parent revision. Solid outline: selected revision."
+    : "No parent revision is recorded. Only the selected immutable revision is shown.";
+  drawMappingPreview(byId("revision-preview-canvas"),revision,selected.parentRevision);
+}
+
+async function openMappingRevision(revisionId) {
+  const requestId=++state.revisionRequestId;
+  state.selectedRevisionId=revisionId;
+  state.selectedRevision=null;
+  renderRevisions();
+  try {
+    const result=await api(basePath()+"/revisions/"+encodeURIComponent(revisionId));
+    if (requestId!==state.revisionRequestId) return;
+    if (!result || result.revision?.revisionId!==revisionId) throw new Error("The host returned an invalid mapping revision response.");
+    state.selectedRevision=result;
+    renderRevisions();
+  } catch(error) {
+    if (requestId!==state.revisionRequestId) return;
+    state.selectedRevision=null;
+    byId("revision-placeholder").hidden=false;
+    byId("revision-inspector").hidden=true;
+    byId("revision-placeholder").textContent=error.message||"Unable to load mapping revision.";
+  }
+}
+
 async function loadProject(showLoading = true) {
   const server = byId("server-input").value.trim();
   const project = byId("project-input").value.trim();
@@ -359,6 +533,11 @@ async function loadProject(showLoading = true) {
     state.selectedConversation = null;
     state.conversations = [];
     state.conversationError = null;
+    state.revisionRequestId += 1;
+    state.selectedRevisionId = null;
+    state.selectedRevision = null;
+    state.revisions = [];
+    state.revisionError = null;
     try {
       const conversations = await api(basePath() + "/conversations?limit=50");
       if (!Array.isArray(conversations)) throw new Error("The host returned an invalid conversation list.");
@@ -366,12 +545,19 @@ async function loadProject(showLoading = true) {
     } catch (conversationError) {
       state.conversationError = conversationError.message || "Conversation history could not be loaded.";
     }
+    try {
+      const revisions = await api(basePath() + "/revisions?limit=100");
+      if (!Array.isArray(revisions)) throw new Error("The host returned an invalid mapping revision list.");
+      state.revisions = revisions;
+    } catch (revisionError) {
+      state.revisionError = revisionError.message || "Mapping revision history could not be loaded.";
+    }
     const url = new URL(window.location.href);
     url.searchParams.set("server", server);
     url.searchParams.set("project", project);
     window.history.replaceState({}, "", url);
-    renderApprovals(); renderObjects(); renderDecisions(); renderConversations();
-    setStatus("Project overview loaded. Conversation history is read-only and limited to your authenticated actor.", "success");
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions();
+    setStatus("Project overview loaded. Conversation and mapping revision views are read-only.", "success");
   } catch (error) {
     state.overview = null;
     state.conversationRequestId += 1;
@@ -379,7 +565,12 @@ async function loadProject(showLoading = true) {
     state.conversationError = error.message;
     state.selectedConversationId = null;
     state.selectedConversation = null;
-    renderApprovals(); renderObjects(); renderDecisions(); renderConversations();
+    state.revisionRequestId += 1;
+    state.revisions = [];
+    state.revisionError = error.message;
+    state.selectedRevisionId = null;
+    state.selectedRevision = null;
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions();
     setStatus(error.message, "error");
   } finally { state.loading = false; byId("refresh-button").disabled = false; }
 }
@@ -401,7 +592,7 @@ function activateTab(name) {
     tab.classList.toggle("is-active", active);
     tab.setAttribute("aria-selected", String(active));
   }
-  for (const panel of ["approvals", "objects", "decisions", "conversations"]) {
+  for (const panel of ["approvals", "objects", "decisions", "conversations", "revisions"]) {
     byId("panel-" + panel).hidden = panel !== name;
   }
 }
@@ -437,5 +628,8 @@ byId("refresh-button").addEventListener("click", () => void loadProject());
 byId("logout-button").addEventListener("click", () => void signOut());
 byId("object-filter").addEventListener("change", renderObjects);
 byId("close-inspector").addEventListener("click", () => { byId("object-inspector").hidden = true; });
+window.addEventListener("resize", () => {
+  if (state.selectedRevision) drawMappingPreview(byId("revision-preview-canvas"),state.selectedRevision.revision,state.selectedRevision.parentRevision);
+});
 for (const tab of document.querySelectorAll("[data-tab]")) tab.addEventListener("click", () => activateTab(tab.dataset.tab));
 void bootstrap();
