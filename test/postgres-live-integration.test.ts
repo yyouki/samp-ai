@@ -1638,6 +1638,40 @@ test("live PostgreSQL conversations isolate scopes and serialize append batches"
         { role: "assistant", content: "Concurrent response B" }
       ])
     ]);
+    await store.append(otherProject, [{ role: "user", content: "Other project request" }]);
+    await store.append(otherActor, [{ role: "user", content: "Other actor request" }]);
+    await store.append(otherServer, [{ role: "user", content: "Other server request" }]);
+
+    const summaries = await store.listConversations(
+      identity.serverInstanceId,
+      "mapper-live-01",
+      "project-live-a",
+      10
+    );
+    assert.equal(summaries.length, 1);
+    assert.equal(summaries[0]?.sessionId, "session-live-01");
+    assert.equal(summaries[0]?.title, "Initial request");
+    assert.equal(summaries[0]?.messageCount, 6);
+    assert.ok(
+      summaries[0]?.preview === "Concurrent response A" ||
+      summaries[0]?.preview === "Concurrent response B"
+    );
+    assert.equal(
+      (await store.listConversations(identity.serverInstanceId, "mapper-live-01", "project-live-b")).length,
+      1
+    );
+    assert.equal(
+      (await store.listConversations(identity.serverInstanceId, "mapper-live-02", "project-live-a")).length,
+      1
+    );
+    assert.equal(
+      (await store.listConversations("another-live-server", "mapper-live-01", "project-live-a")).length,
+      1
+    );
+    await assert.rejects(
+      () => store.listConversations(identity.serverInstanceId, "mapper-live-01", "project-live-a", 101),
+      { code: "CONVERSATION_QUERY_INVALID" }
+    );
 
     const history = await store.load(key);
     assert.equal(history.length, 6);

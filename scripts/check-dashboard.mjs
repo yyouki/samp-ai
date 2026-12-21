@@ -23,6 +23,11 @@ assert.match(script, /\/v1\/host-admin\/scopes\?limit=200/);
 assert.match(script, /project-scope-select/);
 assert.match(script, /selectedValue === ""/);
 assert.match(script, /discover-projects-button/);
+assert.match(script, /\/conversations\?limit=50/);
+assert.match(script, /sessionId=/);
+assert.match(script, /conversation-list/);
+assert.match(html, /data-tab="conversations"/);
+assert.match(html, /id="conversation-detail"/);
 assert.match(script, /csrfHeaderName/);
 assert.ok(css.length > 1000);
 
