@@ -35,6 +35,10 @@ function createHarness(options: {
   };
 
   const service: MappingHostAdminHttpService = {
+    async listAccessibleProjects(principal, limit) {
+      calls.push({ method: "scopes", args: [principal, limit] });
+      return [{ serverInstanceId: SERVER, projectId: PROJECT }];
+    },
     async getProjectOverview(principal, scope, query) {
       calls.push({ method: "overview", args: [principal, scope, query] });
       if (options.permissionError) throw new SampAiError("Access denied.", "APPROVAL_PERMISSION_DENIED");
@@ -152,6 +156,42 @@ async function jsonRequest(
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
 }
+
+test("project scope discovery requires host authentication and applies a bounded limit", async () => {
+  const harness = createHarness();
+  await withServer(harness, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/v1/host-admin/scopes?limit=25", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      data: [{ serverInstanceId: SERVER, projectId: PROJECT }]
+    });
+    assert.deepEqual(harness.calls[0], {
+      method: "scopes",
+      args: [PRINCIPAL, 25]
+    });
+    assert.equal(harness.authCalls[0]?.csrfRequired, false);
+
+    const excessive = await fetch(baseUrl + "/v1/host-admin/scopes?limit=201", {
+      headers: { "x-host-session": "trusted" }
+    });
+    const unknown = await fetch(baseUrl + "/v1/host-admin/scopes?actor=forged", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(excessive.status, 400);
+    assert.equal(unknown.status, 400);
+    assert.equal(harness.calls.length, 1);
+  });
+
+  const unauthenticated = createHarness({ authenticated: false });
+  await withServer(unauthenticated, async (baseUrl) => {
+    const response = await fetch(baseUrl + "/v1/host-admin/scopes");
+    assert.equal(response.status, 401);
+    assert.equal(unauthenticated.calls.length, 0);
+  });
+});
 
 test("public health route does not expose host identity and does not require a session", async () => {
   const harness = createHarness({ authenticated: false });
