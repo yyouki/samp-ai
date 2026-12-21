@@ -700,7 +700,7 @@ export function buildClearedHostAdminCsrfCookie(cookieName = "__Host-samp-ai-csr
   if (!/^__Host-[A-Za-z0-9_-]{1,100}$/.test(cookieName)) {
     fail("Host admin CSRF cookie name must use the __Host- prefix.", "HOST_ADMIN_AUTH_CSRF_COOKIE_INVALID");
   }
-  return cookieName + "=; Path=/; Secure; SameSite=Strict; Max-Age=0;
+  return cookieName + "=; Path=/; Secure; SameSite=Strict; Max-Age=0";
 }
 /** Clears the matching __Host- session cookie. */
 export function buildClearedHostAdminSessionCookie(
