@@ -99,7 +99,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a framework-independent trusted host control-plane service that composes approval review/decisions and server-object inventory operations.
 - [x] Add a Node.js host-admin HTTP gateway with an injected human-authentication principal, strict route/body allowlists, and an explicit CSRF enforcement contract; production identity provider, session middleware, CSRF implementation, rate limiting, and reviewer UI remain host responsibilities.
 - [x] Add a PostgreSQL host-admin session store with hashed opaque credentials, expiry/idle timeout, revocation/rotation audit, cookie authenticator, and Origin/CSRF checks.
-- [ ] Integrate a real OIDC/SAML identity provider and build a production reviewer dashboard; the host must issue sessions only after external authentication.
+- [x] Add a provider-neutral OIDC Authorization Code + PKCE login service with encrypted one-time transaction cookies, validated ID-token claims, and a mandatory host account policy.
+- [ ] Add provider-specific deployment examples, account lifecycle/logout integration, and a production reviewer dashboard; keep MFA and account policy in the identity provider/host.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.

@@ -681,6 +681,27 @@ export function buildHostAdminSessionCookie(
     "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + maxAgeSeconds;
 }
 
+/** Builds the browser-readable double-submit CSRF cookie used to populate x-samp-ai-csrf. */
+export function buildHostAdminCsrfCookie(
+  csrfToken: string,
+  maxAgeSeconds: number,
+  cookieName = "__Host-samp-ai-csrf"
+): string {
+  assertSessionToken(csrfToken);
+  if (!/^__Host-[A-Za-z0-9_-]{1,100}$/.test(cookieName) || !Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 1 || maxAgeSeconds > 24 * 60 * 60) {
+    fail("Host admin CSRF cookie settings are invalid.", "HOST_ADMIN_AUTH_CSRF_COOKIE_INVALID");
+  }
+  // Browser JavaScript must copy this value into x-samp-ai-csrf; it is not a session credential.
+  return cookieName + "=" + csrfToken + "; Path=/; Secure; SameSite=Strict; Max-Age=" + maxAgeSeconds;
+}
+
+/** Clears the browser-readable CSRF cookie. */
+export function buildClearedHostAdminCsrfCookie(cookieName = "__Host-samp-ai-csrf"): string {
+  if (!/^__Host-[A-Za-z0-9_-]{1,100}$/.test(cookieName)) {
+    fail("Host admin CSRF cookie name must use the __Host- prefix.", "HOST_ADMIN_AUTH_CSRF_COOKIE_INVALID");
+  }
+  return cookieName + "=; Path=/; Secure; SameSite=Strict; Max-Age=0";
+}
 /** Clears the matching __Host- session cookie. */
 export function buildClearedHostAdminSessionCookie(
   cookieName = DEFAULT_COOKIE_NAME

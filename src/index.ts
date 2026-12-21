@@ -53,3 +53,4 @@ export * from "./security/mapping-server-object-inventory-service.js";
 export * from "./security/mapping-host-admin-service.js";
 export * from "./protocol/http-mapping-host-admin-gateway.js";
 export * from "./security/postgres-host-admin-sessions.js";
+export * from "./security/oidc-host-admin-login.js";

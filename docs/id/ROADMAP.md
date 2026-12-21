@@ -66,7 +66,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Tambahkan control-plane service host tepercaya yang netral terhadap framework untuk menggabungkan query/keputusan approval dan operasi inventory server object.
 - [x] Tambahkan Node.js host-admin HTTP gateway dengan principal autentikasi manusia yang diinjeksi, allowlist route/body yang ketat, dan kontrak penegakan CSRF yang eksplisit; identity provider produksi, session middleware, implementasi CSRF, rate limit, dan reviewer UI tetap menjadi tanggung jawab host.
 - [x] Tambahkan PostgreSQL host-admin session store dengan credential opaque yang di-hash, expiry/idle timeout, audit revocation/rotasi, cookie authenticator, serta pemeriksaan Origin/CSRF.
-- [ ] Integrasikan identity provider OIDC/SAML nyata dan bangun reviewer dashboard produksi; host hanya boleh menerbitkan session setelah autentikasi eksternal.
+- [x] Tambahkan OIDC Authorization Code + PKCE login service yang netral terhadap provider, memakai transaction cookie terenkripsi, claims ID token tervalidasi, dan host account policy wajib.
+- [ ] Tambahkan contoh deployment provider tertentu, integrasi siklus hidup akun/logout, dan reviewer dashboard produksi; MFA serta account policy tetap dikelola identity provider/host.
 
 ## Fase 5–8
 
