@@ -1900,3 +1900,49 @@ test("live PostgreSQL provider budget policy changes create append-only snapshot
     await context.dispose();
   }
 });
+
+
+test("live PostgreSQL conversation turn locks coordinate separate store instances and support cancellation", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const firstStore = new PostgresAgentConversationStore(context.pool);
+    const secondStore = new PostgresAgentConversationStore(context.pool);
+    const key = JSON.stringify([identity.serverInstanceId, "turn-lock-actor", "turn-lock-project", "turn-lock-session"]);
+
+    const first = await firstStore.acquireTurn(key);
+    let secondAcquired = false;
+    const secondPromise = secondStore.acquireTurn(key).then((lock) => {
+      secondAcquired = true;
+      return lock;
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(secondAcquired, false, "a second store instance must wait for the same conversation lock");
+    await first.release();
+    const second = await secondPromise;
+    assert.equal(secondAcquired, true);
+    await second.release();
+
+    const held = await firstStore.acquireTurn(key);
+    const controller = new AbortController();
+    const waiting = secondStore.acquireTurn(key, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    controller.abort();
+    await assert.rejects(
+      waiting,
+      (error: unknown) =>
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "CONVERSATION_TURN_LOCK_CANCELLED"
+    );
+    await held.release();
+
+    // The cancelled waiter must not retain the connection or poison the next lock acquisition.
+    const afterAbort = await secondStore.acquireTurn(key);
+    await afterAbort.release();
+  } finally {
+    await context.dispose();
+  }
+});

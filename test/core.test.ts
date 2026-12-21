@@ -2194,3 +2194,53 @@ test("HTTP adapter gateway delivers tasks and accepts leased task results", asyn
     await gateway.close();
   }
 });
+
+
+test("in-memory conversation turn locks serialize turns and release the next waiter in FIFO order", async () => {
+  const conversations = new InMemoryAgentConversationStore();
+  const key = JSON.stringify(["server-lock", "actor-lock", "project-lock", "session-lock"]);
+  const first = await conversations.acquireTurn(key);
+  const acquired: string[] = [];
+
+  const secondPromise = conversations.acquireTurn(key).then((lock) => {
+    acquired.push("second");
+    return lock;
+  });
+  const thirdPromise = conversations.acquireTurn(key).then((lock) => {
+    acquired.push("third");
+    return lock;
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(acquired, []);
+  await first.release();
+  const second = await secondPromise;
+  assert.deepEqual(acquired, ["second"]);
+  await second.release();
+  const third = await thirdPromise;
+  assert.deepEqual(acquired, ["second", "third"]);
+
+  await third.release();
+  await third.release(); // Releasing the same lease twice is safe.
+});
+
+test("in-memory conversation turn lock removes an aborted waiter without blocking later turns", async () => {
+  const conversations = new InMemoryAgentConversationStore();
+  const key = JSON.stringify(["server-lock-abort", "actor-lock", null, "session-lock"]);
+  const first = await conversations.acquireTurn(key);
+  const controller = new AbortController();
+  const waiting = conversations.acquireTurn(key, controller.signal);
+
+  controller.abort();
+  await assert.rejects(
+    waiting,
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "CONVERSATION_TURN_LOCK_CANCELLED"
+  );
+
+  await first.release();
+  const next = await conversations.acquireTurn(key);
+  await next.release();
+});

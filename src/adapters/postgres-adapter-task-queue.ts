@@ -19,7 +19,8 @@ export interface PostgresQueryResult {
 
 export interface PostgresClientLike {
   query(sql: string, values?: unknown[]): Promise<PostgresQueryResult>;
-  release(): void;
+  /** Passing an error discards a broken client from the pool. */
+  release(error?: Error): void;
 }
 
 export interface PostgresPoolLike {

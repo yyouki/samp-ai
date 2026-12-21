@@ -67,3 +67,5 @@ Fitur selesai bila schema/protokol, authorization, capability/fallback, failure 
 Lihat [Penyimpanan Percakapan PostgreSQL](POSTGRESQL_CONVERSATIONS.md). Host harus menserialisasi seluruh agent turn untuk scope yang sama.
 
 Lihat [Anggaran Token dan Biaya Provider](PROVIDER_USAGE_BUDGETS.md). Harga dan konfigurasi policy harus dikelola melalui otorisasi host yang tepercaya.
+
+Penyimpanan percakapan kini menserialisasi seluruh AgentRunner turn dengan mutex FIFO in-memory atau session advisory lock PostgreSQL lintas worker. Penantian lock mendukung cancellation dan memiliki batas waktu 30 detik.
