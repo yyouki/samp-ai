@@ -1,0 +1,77 @@
+# Trusted Mapping Host Administration HTTP Gateway
+
+> **Language:** [English](MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) | [Bahasa Indonesia](id/MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) · [Documentation index](INDEX.md)
+
+## Purpose
+
+`HttpMappingHostAdminGateway` exposes the trusted mapping host control-plane service over a small Node.js HTTP API. It is separate from `HttpAdapterGateway`: adapter bearer tokens authenticate machine runtimes, not human reviewers.
+
+The gateway accepts a `HostAdminAuthenticator` supplied by the application host. That authenticator must validate a real human/host session and return a `TrustedRequestPrincipal`; it must not derive identity from request JSON, AI output, a Pawn client, or an adapter bearer token.
+
+## Endpoints
+
+All routes except `GET /health` require the injected host authenticator.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/host-admin/servers/{server}/projects/{project}/overview` | Bounded approval and object overview |
+| GET | `.../approvals?status=pending&limit=100` | Approval queue |
+| GET | `.../approvals/decisions?limit=100` | Decision history |
+| POST | `.../approvals/{approvalRequestId}/approve` | Issue an approval receipt; request body must be `{}` |
+| POST | `.../approvals/{approvalRequestId}/reject` | Reject with `{ "reason": "..." }` |
+| GET | `.../objects?status=outcome_unknown&limit=100` | Object inventory |
+| GET | `.../objects/{objectId}` | One object record |
+| GET | `.../objects/{objectId}/events?limit=100` | Lifecycle event history |
+| POST | `.../objects/{objectId}/reconcile` | Explicit operator reconciliation |
+
+Approval query limits are bounded to 1–500. Object and event inventory query limits are bounded to 1–200 to match the PostgreSQL inventory store. Request bodies are JSON objects, default maximum size is 16 KiB, and compressed bodies are not accepted. Mutating bodies accept only their documented fields. Actor identity and resource scope always come from the authenticated principal and route path.
+
+## Wiring
+
+~~~ts
+import {
+  HttpMappingHostAdminGateway,
+  TrustedMappingHostAdminService
+} from "samp-ai";
+
+const hostAdmin = new TrustedMappingHostAdminService({
+  approvalReview,
+  approvalAuthority,
+  approvalDecisions,
+  inventory
+});
+
+const gateway = new HttpMappingHostAdminGateway(
+  hostAdmin,
+  hostAdminAuthenticator
+);
+
+// Binds to loopback by default. Supply an authenticated host authenticator.
+await gateway.listen(8788);
+~~~
+
+The host authenticator receives the incoming request and an authentication context. For mutating requests, `csrfRequired` is true. If browser cookies are used, the authenticator or trusted upstream middleware must enforce CSRF tokens and origin checks before returning a principal. The gateway fails closed when authentication throws, returns no principal, or returns an invalid subject.
+
+## Security requirements
+
+- Use an actual host identity provider/session middleware. The repository does not ship a production login system or session store.
+- Keep reviewer authentication separate from adapter bearer authentication. Adapter credentials prove a server-side machine identity only.
+- Never populate `TrustedRequestPrincipal` from body/query parameters or model/adapter payloads.
+- Enforce CSRF/origin checks for cookie-backed POST requests inside the injected authentication boundary.
+- Terminate TLS at a trusted reverse proxy for remote access; keep the gateway on loopback/private networks.
+- Apply rate limits, account lockout/session revocation, trusted proxy configuration, and audit monitoring at the host/proxy boundary.
+- Protect the Ed25519 signing key and all session secrets with a secret manager.
+- The gateway sends `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and restrictive frame/referrer policy headers. It does not enable CORS.
+
+## Error handling and guarantees
+
+Authentication failure returns 401; authorization failures return 403; missing records return 404; state conflicts return 409; malformed requests return 4xx responses. Unexpected exceptions return a generic 500 without stack traces.
+
+This is a transport adapter, not an identity provider or a reviewer UI. Approval receipt metadata is returned without signature bytes. Manual reconciliation is an operator assertion after checking the live game server. Unknown native effects are not automatically retried and are not exactly-once.
+
+## Limitations
+
+- No built-in user registration, password handling, OAuth/OIDC integration, or session persistence.
+- No reviewer dashboard, browser UI, CORS policy, rate limiter, or TLS termination.
+- The injected authenticator owns identity-provider integration and CSRF/origin validation.
+- The combined project overview is not an atomic cross-store snapshot.

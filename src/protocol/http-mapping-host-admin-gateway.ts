@@ -1,0 +1,673 @@
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse
+} from "node:http";
+import { SampAiError } from "../core/errors.js";
+import type { MappingTemplateScope } from "../mapping/object-group-templates.js";
+import type {
+  MappingServerObjectStatus,
+  ReconcileMappingServerObjectInput
+} from "../mapping/server-object-inventory.js";
+import type { TrustedRequestPrincipal } from "../security/execution-context-factory.js";
+import type {
+  ApprovalReviewStatusFilter
+} from "../security/approval-review-query-service.js";
+import type {
+  MappingHostAdminOverviewOptions,
+  TrustedMappingHostAdminService
+} from "../security/mapping-host-admin-service.js";
+
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const OPERATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const APPROVAL_STATUSES = new Set<ApprovalReviewStatusFilter>([
+  "pending",
+  "approved",
+  "rejected",
+  "all"
+]);
+const OBJECT_STATUSES = new Set<MappingServerObjectStatus>([
+  "create_pending",
+  "active",
+  "destroy_pending",
+  "destroyed",
+  "restore_pending",
+  "outcome_unknown",
+  "not_created",
+  "missing_after_restart"
+]);
+const RESOLVED_STATUSES = new Set(["active", "destroyed", "not_created"]);
+const DEFAULT_MAX_BODY_BYTES = 16 * 1024;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const MAX_CONFIGURED_BODY_BYTES = 1024 * 1024;
+
+export type MappingHostAdminHttpService = Pick<
+  TrustedMappingHostAdminService,
+  | "getProjectOverview"
+  | "listApprovalRequests"
+  | "listApprovalDecisions"
+  | "approveRequest"
+  | "rejectRequest"
+  | "listObjects"
+  | "getObject"
+  | "listObjectEvents"
+  | "reconcileUnknownObject"
+>;
+
+export interface HostAdminAuthenticationContext {
+  readonly method: string;
+  readonly path: string;
+  /** True for mutating routes; cookie-backed authenticators must enforce CSRF/origin checks. */
+  readonly csrfRequired: boolean;
+}
+
+/**
+ * Resolves a human/host user identity from the host's trusted authentication system.
+ * This is intentionally separate from machine-to-machine adapter bearer authentication.
+ */
+export interface HostAdminAuthenticator {
+  authenticate(
+    request: IncomingMessage,
+    context: HostAdminAuthenticationContext
+  ): Promise<TrustedRequestPrincipal | undefined>;
+}
+
+export interface HttpMappingHostAdminGatewayOptions {
+  readonly maxBodyBytes?: number;
+  readonly requestTimeoutMs?: number;
+}
+
+class HttpRequestError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly code = "INVALID_REQUEST"
+  ) {
+    super(message);
+  }
+}
+
+type HostAdminRoute =
+  | { readonly kind: "health" }
+  | { readonly kind: "overview"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "approvals"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "decisions"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "approve"; readonly scope: MappingTemplateScope; readonly approvalRequestId: string }
+  | { readonly kind: "reject"; readonly scope: MappingTemplateScope; readonly approvalRequestId: string }
+  | { readonly kind: "objects"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "object"; readonly scope: MappingTemplateScope; readonly objectId: string }
+  | { readonly kind: "events"; readonly scope: MappingTemplateScope; readonly objectId: string }
+  | { readonly kind: "reconcile"; readonly scope: MappingTemplateScope; readonly objectId: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeIdentifier(value: string): string | undefined {
+  try {
+    const decoded = decodeURIComponent(value);
+    return IDENTIFIER_PATTERN.test(decoded) ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseRoute(pathname: string): HostAdminRoute | undefined {
+  if (pathname === "/health") return { kind: "health" };
+
+  const segments = pathname.split("/");
+  if (
+    segments.length < 8 ||
+    segments[0] !== "" ||
+    segments[1] !== "v1" ||
+    segments[2] !== "host-admin" ||
+    segments[3] !== "servers" ||
+    segments[5] !== "projects"
+  ) {
+    return undefined;
+  }
+
+  const serverInstanceId = decodeIdentifier(segments[4] ?? "");
+  const projectId = decodeIdentifier(segments[6] ?? "");
+  if (!serverInstanceId || !projectId) return undefined;
+
+  const scope: MappingTemplateScope = { serverInstanceId, projectId };
+  const tail = segments.slice(7);
+  if (tail.some((segment) => segment.length === 0)) return undefined;
+
+  if (tail.length === 1 && tail[0] === "overview") {
+    return { kind: "overview", scope };
+  }
+  if (tail.length === 1 && tail[0] === "approvals") {
+    return { kind: "approvals", scope };
+  }
+  if (tail.length === 2 && tail[0] === "approvals" && tail[1] === "decisions") {
+    return { kind: "decisions", scope };
+  }
+  if (tail.length === 3 && tail[0] === "approvals") {
+    const approvalRequestId = tail[1] ?? "";
+    if (!UUID_PATTERN.test(approvalRequestId)) return undefined;
+    if (tail[2] === "approve") {
+      return { kind: "approve", scope, approvalRequestId };
+    }
+    if (tail[2] === "reject") {
+      return { kind: "reject", scope, approvalRequestId };
+    }
+    return undefined;
+  }
+  if (tail.length === 1 && tail[0] === "objects") {
+    return { kind: "objects", scope };
+  }
+  if (tail.length === 2 && tail[0] === "objects") {
+    const objectId = decodeIdentifier(tail[1] ?? "");
+    return objectId ? { kind: "object", scope, objectId } : undefined;
+  }
+  if (tail.length === 3 && tail[0] === "objects") {
+    const objectId = decodeIdentifier(tail[1] ?? "");
+    if (!objectId) return undefined;
+    if (tail[2] === "events") return { kind: "events", scope, objectId };
+    if (tail[2] === "reconcile") return { kind: "reconcile", scope, objectId };
+  }
+
+  return undefined;
+}
+
+function assertAllowedQuery(url: URL, allowed: readonly string[]): void {
+  const accepted = new Set(allowed);
+  for (const key of url.searchParams.keys()) {
+    if (!accepted.has(key)) {
+      throw new HttpRequestError("An unsupported query parameter was supplied.", 400);
+    }
+    if (url.searchParams.getAll(key).length !== 1) {
+      throw new HttpRequestError("Query parameters must not be repeated.", 400);
+    }
+  }
+}
+
+function getLimit(url: URL, name: string, fallback = 100, maximum = 500): number {
+  const value = url.searchParams.get(name);
+  if (value === null) return fallback;
+  if (!/^[1-9][0-9]{0,2}$/.test(value)) {
+    throw new HttpRequestError(name + " must be an integer between 1 and 500.", 400);
+  }
+  const limit = Number(value);
+  if (limit > maximum) {
+    throw new HttpRequestError(name + " must be an integer between 1 and " + maximum + ".", 400);
+  }
+  return limit;
+}
+
+function getApprovalStatus(url: URL, name: string): ApprovalReviewStatusFilter | undefined {
+  const value = url.searchParams.get(name);
+  if (value === null) return undefined;
+  if (!APPROVAL_STATUSES.has(value as ApprovalReviewStatusFilter)) {
+    throw new HttpRequestError("Approval status filter is invalid.", 400);
+  }
+  return value as ApprovalReviewStatusFilter;
+}
+
+function getObjectStatus(url: URL, name: string): MappingServerObjectStatus | undefined {
+  const value = url.searchParams.get(name);
+  if (value === null) return undefined;
+  if (!OBJECT_STATUSES.has(value as MappingServerObjectStatus)) {
+    throw new HttpRequestError("Object inventory status filter is invalid.", 400);
+  }
+  return value as MappingServerObjectStatus;
+}
+
+function assertOnlyBodyKeys(body: Record<string, unknown>, allowed: readonly string[]): void {
+  const accepted = new Set(allowed);
+  for (const key of Object.keys(body)) {
+    if (
+      ["actorid", "actor_id", "serverinstanceid", "server_instance_id", "projectid",
+        "project_id", "objectid", "object_id", "subject", "permissions"].includes(key.toLowerCase())
+    ) {
+      throw new HttpRequestError(
+        "Actor identity and resource scope must come from the authenticated route context.",
+        400,
+        "HOST_ADMIN_IDENTITY_FIELD_FORBIDDEN"
+      );
+    }
+    if (!accepted.has(key)) {
+      throw new HttpRequestError("Request body contains an unsupported field.", 400);
+    }
+  }
+}
+
+function parseResolvedStatus(value: unknown): "active" | "destroyed" | "not_created" {
+  if (typeof value !== "string" || !RESOLVED_STATUSES.has(value)) {
+    throw new HttpRequestError("resolvedStatus must be active, destroyed, or not_created.", 400);
+  }
+  return value as "active" | "destroyed" | "not_created";
+}
+
+function isSafePrincipal(principal: TrustedRequestPrincipal | undefined): principal is TrustedRequestPrincipal {
+  return !!principal &&
+    typeof principal.subject === "string" &&
+    IDENTIFIER_PATTERN.test(principal.subject);
+}
+
+function statusForDomainError(error: SampAiError): number {
+  const code = error.code;
+  if (
+    code.includes("PERMISSION_DENIED") ||
+    code.includes("ADMIN_DENIED") ||
+    code.includes("IDENTITY_MISMATCH") ||
+    code.includes("SELF_APPROVAL_FORBIDDEN") ||
+    code.includes("SELF_DECISION_FORBIDDEN") ||
+    code.endsWith("_FORBIDDEN")
+  ) return 403;
+
+  if (code.endsWith("_NOT_FOUND")) return 404;
+
+  if (
+    code.includes("STATE_CONFLICT") ||
+    code.includes("TRANSITION_INVALID") ||
+    code.includes("IDEMPOTENCY_CONFLICT") ||
+    code.includes("ALREADY_EXISTS")
+  ) return 409;
+
+  if ([
+    "APPROVAL_REVIEW_SCOPE_INVALID",
+    "APPROVAL_QUERY_INVALID",
+    "APPROVAL_REJECTION_INVALID",
+    "MAPPING_HOST_ADMIN_QUERY_INVALID",
+    "MAPPING_OBJECT_INVENTORY_INVALID",
+    "MAPPING_OBJECT_INVENTORY_SCOPE_INVALID",
+    "MAPPING_OBJECT_INVENTORY_INPUT_INVALID"
+  ].includes(code)) return 400;
+
+  if (code === "APPROVAL_IDENTITY_REQUIRED") return 401;
+  return 500;
+}
+
+export class HttpMappingHostAdminGateway {
+  private server: Server | undefined;
+  private readonly maxBodyBytes: number;
+  private readonly requestTimeoutMs: number;
+
+  constructor(
+    private readonly service: MappingHostAdminHttpService,
+    private readonly authenticator: HostAdminAuthenticator,
+    options: HttpMappingHostAdminGatewayOptions = {}
+  ) {
+    this.maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+
+    if (
+      !Number.isInteger(this.maxBodyBytes) ||
+      this.maxBodyBytes < 1 ||
+      this.maxBodyBytes > MAX_CONFIGURED_BODY_BYTES ||
+      !Number.isInteger(this.requestTimeoutMs) ||
+      this.requestTimeoutMs < 1_000 ||
+      this.requestTimeoutMs > 120_000
+    ) {
+      throw new Error("Host admin HTTP gateway limits are outside supported bounds.");
+    }
+  }
+
+  async listen(
+    port = 8788,
+    host = "127.0.0.1"
+  ): Promise<{ readonly host: string; readonly port: number }> {
+    if (this.server) throw new Error("Host admin HTTP gateway is already listening.");
+
+    const server = createServer((request, response) => {
+      void this.handleRequest(request, response).catch(() => {
+        this.sendJson(response, 500, {
+          error: {
+            code: "INTERNAL_ERROR",
+            message: "The host administration request could not be processed."
+          }
+        });
+      });
+    });
+    server.requestTimeout = this.requestTimeoutMs;
+    server.headersTimeout = Math.min(this.requestTimeoutMs, 10_000);
+    server.keepAliveTimeout = 5_000;
+
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, host, () => {
+        server.removeListener("error", reject);
+        resolve();
+      });
+    });
+
+    this.server = server;
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      await this.close();
+      throw new Error("Host admin HTTP gateway could not determine its bound address.");
+    }
+    return { host, port: address.port };
+  }
+
+  async close(): Promise<void> {
+    const server = this.server;
+    if (!server) return;
+    this.server = undefined;
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  private async handleRequest(
+    request: IncomingMessage,
+    response: ServerResponse
+  ): Promise<void> {
+    let url: URL;
+    try {
+      url = new URL(request.url ?? "/", "http://localhost");
+    } catch {
+      this.sendError(response, new HttpRequestError("Request URL is invalid.", 400));
+      return;
+    }
+
+    const route = parseRoute(url.pathname);
+    if (!route) {
+      this.sendJson(response, 404, {
+        error: { code: "NOT_FOUND", message: "Route not found." }
+      });
+      return;
+    }
+
+    if (route.kind === "health" && request.method === "GET") {
+      this.sendJson(response, 200, { ok: true, service: "samp-ai-host-admin" });
+      return;
+    }
+
+    const allowedMethods = route.kind === "approve" ||
+      route.kind === "reject" ||
+      route.kind === "reconcile" ? ["POST"] :
+      ["GET"];
+    if (!allowedMethods.includes(request.method ?? "")) {
+      this.sendJson(response, 405, {
+        error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." }
+      });
+      return;
+    }
+
+    let principal: TrustedRequestPrincipal | undefined;
+    try {
+      principal = await this.authenticator.authenticate(request, {
+        method: request.method ?? "GET",
+        path: url.pathname,
+        csrfRequired: request.method !== "GET"
+      });
+    } catch {
+      principal = undefined;
+    }
+    if (!isSafePrincipal(principal)) {
+      this.sendJson(response, 401, {
+        error: {
+          code: "AUTHENTICATION_REQUIRED",
+          message: "An authenticated host user is required."
+        }
+      });
+      return;
+    }
+
+    try {
+      const scope = "scope" in route ? route.scope : undefined;
+
+      if (route.kind === "overview" && scope) {
+        assertAllowedQuery(url, ["approvalStatus", "approvalLimit", "objectStatus", "objectLimit"]);
+        const approvalStatus = getApprovalStatus(url, "approvalStatus");
+        const approvalLimit = getLimit(url, "approvalLimit");
+        const objectStatus = getObjectStatus(url, "objectStatus");
+        const objectLimit = getLimit(url, "objectLimit", 100, 200);
+        const options: MappingHostAdminOverviewOptions = {
+          approvals: {
+            ...(approvalStatus === undefined ? {} : { status: approvalStatus }),
+            limit: approvalLimit
+          },
+          ...(objectStatus === undefined ? {} : { objectStatus }),
+          objectLimit
+        };
+        const data = await this.service.getProjectOverview(principal, scope, options);
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "approvals" && scope) {
+        assertAllowedQuery(url, ["status", "limit"]);
+        const status = getApprovalStatus(url, "status");
+        const limit = getLimit(url, "limit");
+        const data = await this.service.listApprovalRequests(
+          principal,
+          scope.serverInstanceId,
+          scope.projectId,
+          { ...(status === undefined ? {} : { status }), limit }
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "decisions" && scope) {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.listApprovalDecisions(
+          principal,
+          scope.serverInstanceId,
+          scope.projectId,
+          getLimit(url, "limit")
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "approve") {
+        assertAllowedQuery(url, []);
+        this.assertJsonContentType(request);
+        const body = await this.readJsonBody(request);
+        assertOnlyBodyKeys(body, []);
+        const data = await this.service.approveRequest(principal, route.approvalRequestId);
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "reject") {
+        assertAllowedQuery(url, []);
+        this.assertJsonContentType(request);
+        const body = await this.readJsonBody(request);
+        assertOnlyBodyKeys(body, ["reason"]);
+        if (typeof body.reason !== "string") {
+          throw new HttpRequestError("A rejection reason is required.", 400);
+        }
+        const data = await this.service.rejectRequest(
+          principal,
+          route.approvalRequestId,
+          body.reason
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "objects" && scope) {
+        assertAllowedQuery(url, ["status", "limit"]);
+        const data = await this.service.listObjects(
+          principal,
+          scope,
+          getObjectStatus(url, "status"),
+          getLimit(url, "limit", 100, 200)
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "object" && scope) {
+        assertAllowedQuery(url, []);
+        const data = await this.service.getObject(principal, scope, route.objectId);
+        if (!data) {
+          this.sendJson(response, 404, {
+            error: { code: "MAPPING_OBJECT_INVENTORY_NOT_FOUND", message: "Mapping object was not found." }
+          });
+          return;
+        }
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "events" && scope) {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.listObjectEvents(
+          principal,
+          scope,
+          route.objectId,
+          getLimit(url, "limit", 100, 200)
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "reconcile" && scope) {
+        assertAllowedQuery(url, []);
+        this.assertJsonContentType(request);
+        const body = await this.readJsonBody(request);
+        assertOnlyBodyKeys(body, ["operationId", "reason", "resolvedStatus", "runtimeObjectId"]);
+        const resolvedStatus = parseResolvedStatus(body.resolvedStatus);
+        if (
+          typeof body.operationId !== "string" ||
+          !OPERATION_ID_PATTERN.test(body.operationId) ||
+          typeof body.reason !== "string" ||
+          body.reason.trim().length === 0 ||
+          body.reason.length > 2048
+        ) {
+          throw new HttpRequestError("Reconciliation requires a valid operationId and reason.", 400);
+        }
+
+        let runtimeObjectId: number | undefined;
+        if (resolvedStatus === "active") {
+          if (
+            typeof body.runtimeObjectId !== "number" ||
+            !Number.isInteger(body.runtimeObjectId) ||
+            body.runtimeObjectId < 0 ||
+            body.runtimeObjectId > 2_147_483_647
+          ) {
+            throw new HttpRequestError("Reconciliation to active requires a valid runtimeObjectId.", 400);
+          }
+          runtimeObjectId = body.runtimeObjectId;
+        } else if (body.runtimeObjectId !== undefined) {
+          throw new HttpRequestError("runtimeObjectId is only valid when resolvedStatus is active.", 400);
+        }
+
+        const input: Omit<ReconcileMappingServerObjectInput, "actorId"> = {
+          ...scope,
+          objectId: route.objectId,
+          operationId: body.operationId,
+          reason: body.reason,
+          resolvedStatus,
+          ...(runtimeObjectId === undefined ? {} : { runtimeObjectId })
+        };
+        const data = await this.service.reconcileUnknownObject(principal, input);
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      this.sendJson(response, 404, {
+        error: { code: "NOT_FOUND", message: "Route not found." }
+      });
+    } catch (error) {
+      this.sendError(response, error);
+    }
+  }
+
+  private assertJsonContentType(request: IncomingMessage): void {
+    const contentType = request.headers["content-type"] ?? "";
+    if (
+      typeof contentType !== "string" ||
+      !/^application\/json(?:\s*;|$)/i.test(contentType)
+    ) {
+      throw new HttpRequestError("Content-Type must be application/json.", 415, "UNSUPPORTED_MEDIA_TYPE");
+    }
+    const contentEncoding = request.headers["content-encoding"];
+    if (contentEncoding && contentEncoding !== "identity") {
+      throw new HttpRequestError("Compressed request bodies are not supported.", 415, "UNSUPPORTED_MEDIA_TYPE");
+    }
+  }
+
+  private async readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+    const declaredLength = request.headers["content-length"];
+    if (declaredLength !== undefined) {
+      if (typeof declaredLength !== "string" || !/^[0-9]+$/.test(declaredLength)) {
+        throw new HttpRequestError("Content-Length is invalid.", 400);
+      }
+      if (Number(declaredLength) > this.maxBodyBytes) {
+        throw new HttpRequestError("Request body is too large.", 413, "BODY_TOO_LARGE");
+      }
+    }
+
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    for await (const chunk of request) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buffer.byteLength;
+      if (totalBytes > this.maxBodyBytes) {
+        throw new HttpRequestError("Request body is too large.", 413, "BODY_TOO_LARGE");
+      }
+      chunks.push(buffer);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    } catch {
+      throw new HttpRequestError("Request body must contain valid JSON.", 400);
+    }
+    if (!isRecord(parsed)) {
+      throw new HttpRequestError("Request body must be a JSON object.", 400);
+    }
+    return parsed;
+  }
+
+  private sendError(response: ServerResponse, error: unknown): void {
+    if (error instanceof HttpRequestError) {
+      this.sendJson(response, error.statusCode, {
+        error: { code: error.code, message: error.message }
+      });
+      return;
+    }
+    if (error instanceof SampAiError) {
+      const statusCode = statusForDomainError(error);
+      this.sendJson(response, statusCode, {
+        error: {
+          code: statusCode === 500 ? "INTERNAL_ERROR" : error.code,
+          message: statusCode === 500
+            ? "The host administration request could not be processed."
+            : error.message
+        }
+      });
+      return;
+    }
+    this.sendJson(response, 500, {
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "The host administration request could not be processed."
+      }
+    });
+  }
+
+  private sendJson(
+    response: ServerResponse,
+    statusCode: number,
+    body: Record<string, unknown>
+  ): void {
+    if (response.headersSent || response.destroyed) return;
+    const serialized = JSON.stringify(body);
+    response.writeHead(statusCode, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": Buffer.byteLength(serialized),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+    });
+    response.end(serialized);
+  }
+}

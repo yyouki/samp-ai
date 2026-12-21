@@ -97,7 +97,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add host-authorized full-server restart observation: invalidate old runtime handles, preserve per-object audit events, and fence pending operations as outcome_unknown.
 - [x] Add a two-person, Ed25519-verified recreation workflow for `missing_after_restart` objects, with reviewer evidence stored in PostgreSQL and ambiguous restore outcomes fenced as `outcome_unknown`.
 - [x] Add a framework-independent trusted host control-plane service that composes approval review/decisions and server-object inventory operations.
-- [ ] Add production host authentication middleware, protected HTTP routes, and a reviewer UI; keep adapter machine credentials separate from human identity.
+- [x] Add a Node.js host-admin HTTP gateway with an injected human-authentication principal, strict route/body allowlists, and an explicit CSRF enforcement contract; production identity provider, session middleware, CSRF implementation, rate limiting, and reviewer UI remain host responsibilities.
+- [ ] Build a production reviewer dashboard and integrate a host-managed identity provider/session system.
 - [ ] Add explicit native-world removal history and reconnect/proxy compensation workflows; never claim exact native restore without runtime support.
 
 **Exit condition:** a small scene can be created, inspected, revised, approved, applied, and rolled back. Native-world operations expose their actual recovery status.

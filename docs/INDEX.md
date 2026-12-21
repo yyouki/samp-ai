@@ -29,6 +29,7 @@
 | Approval decisions and audit | [Decision Audit Trail](APPROVAL_DECISION_AUDIT.md) |
 | Approval review queries | [Trusted Review Queue and History](APPROVAL_REVIEW_QUERIES.md) |
 | Host mapping administration | [Trusted Mapping Control-Plane Service](MAPPING_HOST_ADMIN_SERVICE.md) |
+| Host admin HTTP gateway | [Authenticated Mapping Administration API](MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) |
 | Scoped actor permissions | [PostgreSQL Actor Permissions](ACTOR_PERMISSIONS.md) |
 | Scoped autonomy policies | [PostgreSQL Autonomy Policies](POSTGRESQL_AUTONOMY_POLICIES.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |

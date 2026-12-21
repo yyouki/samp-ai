@@ -28,7 +28,8 @@
 | Otoritas approval tepercaya | [Approval Ed25519](APPROVAL_AUTHORITY.md) | [Trusted Approval Authority](../APPROVAL_AUTHORITY.md) |
 | Audit keputusan approval | [Jejak Audit Keputusan](APPROVAL_DECISION_AUDIT.md) | [Decision Audit Trail](../APPROVAL_DECISION_AUDIT.md) |
 | Query review approval | [Antrean dan Riwayat Tepercaya](APPROVAL_REVIEW_QUERIES.md) | [Trusted Review Queries](../APPROVAL_REVIEW_QUERIES.md) |
-| Administrasi host mapping | [Control Plane Host Tepercaya](MAPPING_HOST_ADMIN_SERVICE.md) | [Trusted Mapping Control Plane](../MAPPING_HOST_ADMIN_SERVICE.md) | [Trusted Review Queries](../APPROVAL_REVIEW_QUERIES.md) |
+| Administrasi host mapping | [Control Plane Host Tepercaya](MAPPING_HOST_ADMIN_SERVICE.md) | [Trusted Mapping Control Plane](../MAPPING_HOST_ADMIN_SERVICE.md) |
+| HTTP gateway administrasi host | [API Administrasi Mapping Terautentikasi](MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) | [Authenticated Mapping Admin API](../MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) |
 | Permission actor berscope | [Izin Actor PostgreSQL](ACTOR_PERMISSIONS.md) | [PostgreSQL Actor Permissions](../ACTOR_PERMISSIONS.md) |
 | Kebijakan otonomi berscope | [Autonomy Policy PostgreSQL](POSTGRESQL_AUTONOMY_POLICIES.md) | [PostgreSQL Autonomy Policies](../POSTGRESQL_AUTONOMY_POLICIES.md) |
 | Roadmap | [Roadmap](ROADMAP.md) | [Roadmap](../ROADMAP.md) |
