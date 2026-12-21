@@ -10,9 +10,10 @@ Workspace reviewer pertama adalah aplikasi browser tanpa dependency frontend di 
 - pemilihan scope server instance dan project secara eksplisit;
 - antrean approval pending dengan tindakan approve/reject;
 - riwayat keputusan approval;
-- inventory object server dan inspeksi object/lifecycle secara read-only.
+- inventory object server dan inspeksi object/lifecycle secara read-only;
+- daftar percakapan dan transkrip read-only milik actor terautentikasi pada project yang dipilih.
 
-Ini merupakan workspace reviewer awal, belum dashboard SAMP.AI lengkap. Discovery percakapan, preview mapping interaktif, editor TextDraw, dan penjelajah audit terpadu masih menjadi pekerjaan berikutnya. Dashboard menemukan scope project persis melalui `GET /v1/host-admin/scopes?limit=200`. Scope hanya muncul jika actor terautentikasi memiliki kedua permission `mapping.approve` dan `mapping.objects.manage` pada project tersebut. Grant server-wide tidak diperluas karena service saat ini belum memiliki direktori project otoritatif; input manual server/project tetap tersedia.
+Ini merupakan workspace reviewer awal, belum dashboard SAMP.AI lengkap. Riwayat percakapan read-only tersedia ketika host menghubungkan PostgreSQL conversation store; preview mapping interaktif, editor TextDraw, dan penjelajah audit terpadu masih menjadi pekerjaan berikutnya. Dashboard menemukan scope project persis melalui `GET /v1/host-admin/scopes?limit=200`. Scope hanya muncul jika actor terautentikasi memiliki kedua permission `mapping.approve` dan `mapping.objects.manage` pada project tersebut. Grant server-wide tidak diperluas karena service saat ini belum memiliki direktori project otoritatif; input manual server/project tetap tersedia.
 
 ## Deployment same-origin
 
@@ -35,6 +36,8 @@ Dashboard mengharapkan endpoint berikut pada origin yang sama:
 - `GET /auth/session` — hanya subject terautentikasi;
 - `POST /auth/logout` — pencabutan session lokal;
 - `GET /v1/host-admin/scopes?limit=200` — scope project persis yang dapat diakses actor;
+- `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?limit=50` — daftar percakapan milik actor terautentikasi;
+- `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?sessionId={id}&limit=100` — membaca satu transkrip;
 - `/v1/host-admin/servers/{server}/projects/{project}/...` — API reviewer dengan scope.
 
 Reverse proxy wajib mempertahankan `Origin` request yang diperiksa session authenticator dan tidak menghapus header CSRF. Metadata dashboard menggunakan cookie `__Host-samp-ai-csrf` dan header `x-samp-ai-csrf` secara default. Bila host mengonfigurasi nama berbeda, ubah nilai meta `samp-ai-csrf-cookie` dan `samp-ai-csrf-header` pada `dashboard/index.html` agar cocok dengan konfigurasi OIDC/session host. Session cookie tetap HttpOnly; JavaScript hanya membaca cookie CSRF terpisah dan menyalinnya ke header request yang dikonfigurasi.
@@ -45,7 +48,7 @@ Gunakan HTTPS untuk production. Pertahankan asset dashboard dan API di belakang 
 
 Browser tidak mengirim subject atau klaim permission reviewer. Dashboard mengambil subject aktif dari `/auth/session`; setiap request API mapping tetap diautentikasi dan diotorisasi secara mandiri oleh host. Request approve/reject menyertakan header CSRF, dan host authenticator tetap wajib memeriksa `Origin` secara persis serta permission reviewer sesuai scope.
 
-Approve menerbitkan dan mencatat signed approval receipt untuk request/revision tersebut. Tindakan ini **tidak** otomatis menerapkan draft ke game server. Apply tetap merupakan operasi tepercaya terpisah yang harus memvalidasi receipt, hash revision, scope server/project, dan permission `mapping.apply`. Reject wajib menyertakan alasan. Inspeksi object bersifat read-only; rekonsiliasi dan mutasi object lain sengaja belum diekspos pada dashboard awal ini.
+Approve menerbitkan dan mencatat signed approval receipt untuk request/revision tersebut. Tindakan ini **tidak** otomatis menerapkan draft ke game server. Apply tetap merupakan operasi tepercaya terpisah yang harus memvalidasi receipt, hash revision, scope server/project, dan permission `mapping.apply`. Reject wajib menyertakan alasan. Inspeksi object dan riwayat percakapan bersifat read-only. Query percakapan membutuhkan kedua permission `mapping.approve` dan `mapping.objects.manage` pada effective project scope, serta selalu memfilter berdasarkan subject actor terautentikasi; transkrip pengguna lain tidak pernah dikembalikan. Rekonsiliasi dan mutasi object lain sengaja belum diekspos pada dashboard awal ini.
 
 Semua nilai API yang tidak tepercaya ditampilkan sebagai teks, bukan HTML. Request API menggunakan credential same-origin dan `no-store`. Dashboard tidak pernah menerima session token atau ID token.
 

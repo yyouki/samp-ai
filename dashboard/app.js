@@ -2,7 +2,17 @@ const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]'
 const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const byId = (id) => document.getElementById(id);
-const state = { scope: null, overview: null, loading: false, scopes: [] };
+const state = {
+  scope: null,
+  overview: null,
+  loading: false,
+  scopes: [],
+  conversations: [],
+  conversationError: null,
+  selectedConversationId: null,
+  selectedConversation: null,
+  conversationRequestId: 0
+};
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -234,6 +244,103 @@ function selectAccessibleProject() {
   byId("project-input").value = scope.projectId;
 }
 
+function renderConversations() {
+  const list = byId("conversation-list");
+  const detail = byId("conversation-detail");
+  list.replaceChildren();
+  byId("conversation-count").textContent = String(state.conversations.length);
+
+  if (state.conversationError) {
+    list.append(node("p", "empty-state", "Conversation history is unavailable: " + state.conversationError));
+  } else if (!state.conversations.length) {
+    list.append(empty("No conversations were found for this actor in the selected project."));
+  } else {
+    for (const conversation of state.conversations) {
+      const button = node("button", "conversation-card" + (
+        state.selectedConversationId === conversation.sessionId ? " is-selected" : ""
+      ));
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(state.selectedConversationId === conversation.sessionId));
+      const heading = node("div", "conversation-card__heading");
+      heading.append(
+        node("strong", "", conversation.title || "Untitled conversation"),
+        node("time", "muted", date(conversation.updatedAt))
+      );
+      button.append(
+        heading,
+        node("p", "conversation-card__preview", conversation.preview || "No preview text."),
+        node("small", "muted", conversation.messageCount + " messages · " + conversation.sessionId)
+      );
+      button.addEventListener("click", () => void openConversation(conversation.sessionId));
+      list.append(button);
+    }
+  }
+
+  detail.replaceChildren();
+  if (state.selectedConversationId && !state.selectedConversation) {
+    detail.append(node("p", "muted", "Loading conversation…"));
+    return;
+  }
+  const messages = state.selectedConversation?.messages;
+  if (!Array.isArray(messages)) {
+    detail.append(node("p", "empty-state", "Select a conversation to inspect its read-only message history."));
+    return;
+  }
+  if (!messages.length) {
+    detail.append(node("p", "empty-state", "This conversation has no retained messages."));
+    return;
+  }
+
+  const heading = node("div", "conversation-detail__heading");
+  const summary = state.conversations.find((item) => item.sessionId === state.selectedConversationId);
+  heading.append(
+    node("h3", "", summary?.title || "Conversation"),
+    node("p", "muted mono", "Session " + state.selectedConversationId)
+  );
+  const transcript = node("div", "conversation-transcript");
+  for (const message of messages) {
+    const item = node("article", "conversation-message conversation-message--" + message.role);
+    const role = message.role === "tool"
+      ? "Tool · " + String(message.name || "unknown")
+      : message.role === "assistant" ? "Assistant" : "User";
+    item.append(node("div", "conversation-message__role", role));
+    item.append(node("p", "conversation-message__content", message.content));
+    if (message.role === "assistant" && Array.isArray(message.toolCalls) && message.toolCalls.length) {
+      const names = message.toolCalls.map((call) => String(call.name || "unnamed tool"));
+      item.append(node("small", "muted", "Tool calls: " + names.join(", ")));
+    }
+    transcript.append(item);
+  }
+  detail.append(heading, transcript);
+}
+
+async function openConversation(sessionId) {
+  const requestId = ++state.conversationRequestId;
+  state.selectedConversationId = sessionId;
+  state.selectedConversation = null;
+  renderConversations();
+  try {
+    const result = await api(
+      basePath() + "/conversations?sessionId=" + encodeURIComponent(sessionId) + "&limit=100"
+    );
+    if (requestId !== state.conversationRequestId) return;
+    if (
+      !result ||
+      result.sessionId !== sessionId ||
+      !Array.isArray(result.messages)
+    ) {
+      throw new Error("The host returned an invalid conversation response.");
+    }
+    state.selectedConversation = result;
+    renderConversations();
+  } catch (error) {
+    if (requestId !== state.conversationRequestId) return;
+    state.selectedConversation = null;
+    const detail = byId("conversation-detail");
+    detail.replaceChildren(node("p", "error-text", error.message));
+  }
+}
+
 async function loadProject(showLoading = true) {
   const server = byId("server-input").value.trim();
   const project = byId("project-input").value.trim();
@@ -247,15 +354,32 @@ async function loadProject(showLoading = true) {
   const query = new URLSearchParams({ approvalStatus: "pending", approvalLimit: "100", objectLimit: "100" });
   try {
     state.overview = await api(basePath() + "/overview?" + query.toString());
+    state.conversationRequestId += 1;
+    state.selectedConversationId = null;
+    state.selectedConversation = null;
+    state.conversations = [];
+    state.conversationError = null;
+    try {
+      const conversations = await api(basePath() + "/conversations?limit=50");
+      if (!Array.isArray(conversations)) throw new Error("The host returned an invalid conversation list.");
+      state.conversations = conversations;
+    } catch (conversationError) {
+      state.conversationError = conversationError.message || "Conversation history could not be loaded.";
+    }
     const url = new URL(window.location.href);
     url.searchParams.set("server", server);
     url.searchParams.set("project", project);
     window.history.replaceState({}, "", url);
-    renderApprovals(); renderObjects(); renderDecisions();
-    setStatus("Project overview loaded. Reviewer permissions remain enforced by the host service.", "success");
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations();
+    setStatus("Project overview loaded. Conversation history is read-only and limited to your authenticated actor.", "success");
   } catch (error) {
     state.overview = null;
-    renderApprovals(); renderObjects(); renderDecisions();
+    state.conversationRequestId += 1;
+    state.conversations = [];
+    state.conversationError = error.message;
+    state.selectedConversationId = null;
+    state.selectedConversation = null;
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations();
     setStatus(error.message, "error");
   } finally { state.loading = false; byId("refresh-button").disabled = false; }
 }
@@ -277,7 +401,9 @@ function activateTab(name) {
     tab.classList.toggle("is-active", active);
     tab.setAttribute("aria-selected", String(active));
   }
-  for (const panel of ["approvals", "objects", "decisions"]) byId("panel-" + panel).hidden = panel !== name;
+  for (const panel of ["approvals", "objects", "decisions", "conversations"]) {
+    byId("panel-" + panel).hidden = panel !== name;
+  }
 }
 
 async function bootstrap() {

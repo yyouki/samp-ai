@@ -64,9 +64,40 @@ const objectRecord = {
   lastOperationId: "object-op-001"
 } satisfies MappingServerObjectInventoryRecord;
 
-function createHarness() {
+function createHarness(options: { readonly denyConversationAccess?: boolean } = {}) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const ports: TrustedMappingHostAdminPorts = {
+    scopeDiscovery: {
+      async listAccessibleProjects(principalArg, limit) {
+        calls.push({ method: "listAccessibleProjects", args: [principalArg, limit] });
+        return [scope];
+      },
+      async assertCanAccessProject(principalArg, requestedScope) {
+        calls.push({ method: "assertCanAccessProject", args: [principalArg, requestedScope] });
+        if (options.denyConversationAccess) {
+          throw Object.assign(new Error("Conversation scope denied."), { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" });
+        }
+      }
+    },
+    conversationHistory: {
+      async listConversations(serverInstanceId, actorId, projectId, limit) {
+        calls.push({ method: "listConversations", args: [serverInstanceId, actorId, projectId, limit] });
+        return [{
+          sessionId: "session-01",
+          title: "Hospital entrance layout",
+          preview: "Place the entrance signage...",
+          messageCount: 4,
+          updatedAt: "2026-12-21T10:00:00.000Z"
+        }];
+      },
+      async load(conversationKey) {
+        calls.push({ method: "loadConversation", args: [conversationKey] });
+        return [
+          { role: "user", content: "Review the hospital entrance layout." },
+          { role: "assistant", content: "I can prepare a private preview." }
+        ];
+      }
+    },
     approvalReview: {
       async getSnapshot(
         principalArg: TrustedRequestPrincipal,
@@ -149,6 +180,63 @@ function createHarness() {
   };
   return { service: new TrustedMappingHostAdminService(ports), calls };
 }
+
+test("conversation list requires project permission and filters by the authenticated actor", async () => {
+  const harness = createHarness();
+  const result = await harness.service.listConversations(principal, scope, 25);
+
+  assert.deepEqual(result, [{
+    sessionId: "session-01",
+    title: "Hospital entrance layout",
+    preview: "Place the entrance signage...",
+    messageCount: 4,
+    updatedAt: "2026-12-21T10:00:00.000Z"
+  }]);
+  assert.deepEqual(harness.calls.slice(0, 2), [
+    { method: "assertCanAccessProject", args: [principal, scope] },
+    { method: "listConversations", args: [scope.serverInstanceId, principal.subject, scope.projectId, 25] }
+  ]);
+});
+
+test("conversation details derive the actor and exact scope from the authenticated principal", async () => {
+  const harness = createHarness();
+  const result = await harness.service.getConversation(principal, scope, "session-01", 10);
+
+  assert.deepEqual(result, {
+    sessionId: "session-01",
+    messages: [
+      { role: "user", content: "Review the hospital entrance layout." },
+      { role: "assistant", content: "I can prepare a private preview." }
+    ]
+  });
+  assert.deepEqual(harness.calls[0], { method: "assertCanAccessProject", args: [principal, scope] });
+  assert.deepEqual(harness.calls[1], {
+    method: "loadConversation",
+    args: [JSON.stringify([scope.serverInstanceId, principal.subject, scope.projectId, "session-01"])]
+  });
+});
+
+test("conversation reads stop before storage when project permission is denied", async () => {
+  const harness = createHarness({ denyConversationAccess: true });
+  await assert.rejects(
+    () => harness.service.listConversations(principal, scope, 25),
+    { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" }
+  );
+  assert.deepEqual(harness.calls.map((call) => call.method), ["assertCanAccessProject"]);
+});
+
+test("conversation query limits and session IDs are validated before storage", async () => {
+  const harness = createHarness();
+  await assert.rejects(
+    () => harness.service.listConversations(principal, scope, 101),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  await assert.rejects(
+    () => harness.service.getConversation(principal, scope, "bad\nidentifier", 10),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  assert.equal(harness.calls.length, 0);
+});
 
 test("approval queue and decision history can be queried without inventory access", async () => {
   const harness = createHarness();

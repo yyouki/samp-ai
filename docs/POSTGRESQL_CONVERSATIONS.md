@@ -39,6 +39,35 @@ The ConversationStore port includes `acquireTurn(conversationKey, signal)`. Agen
 
 InMemoryAgentConversationStore remains available for tests and local development. PostgresAgentConversationStore.clear(conversationKey) acquires the same turn lock before deleting the exact conversation scope and its messages; call it only after the host authorizes the actor's deletion request.
 
+## Read-only host-admin history
+
+`PostgresAgentConversationStore.listConversations(serverInstanceId, actorId, projectId, limit)` returns a bounded, newest-first list for one exact actor and project. It includes a title and latest-message preview truncated to 240 characters, a message count, and the update timestamp. The existing `load(conversationKey)` method retrieves the exact session transcript.
+
+The host-admin dashboard exposes read-only routes:
+
+- `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?limit=50` — list the signed-in actor's sessions.
+- `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?sessionId={id}&limit=100` — read one exact session transcript.
+
+Wire the existing conversation store and permission-backed scope discovery into the host-admin service:
+
+~~~ts
+import {
+  PostgresAgentConversationStore,
+  PostgresMappingHostAdminScopeDiscovery,
+  TrustedMappingHostAdminService
+} from "samp-ai";
+
+const conversations = new PostgresAgentConversationStore(pool);
+const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
+const hostAdmin = new TrustedMappingHostAdminService({
+  ...existingHostAdminPorts,
+  scopeDiscovery,
+  conversationHistory: conversations
+});
+~~~
+
+Every read re-checks both `mapping.approve` and `mapping.objects.manage` for the exact effective project scope, including applicable server-wide grants. The actor ID is derived from the authenticated host principal; clients cannot select another actor. This dashboard intentionally exposes only that actor's own conversations, never all users' transcripts. The detail route returns at most 100 messages. No conversation mutation, deletion, search, or export route is exposed.
+
 ## Privacy and operations
 
 Conversation rows contain user text, assistant responses, and tool output. Restrict database access to the AI host, encrypt database storage and backups through deployment controls, define a retention policy, and avoid storing secrets or unnecessary player personal data in prompts or tool results. The per-conversation message cap is not a global database quota. Production hosts should enforce global storage limits and size the PostgreSQL pool for active turns plus store queries.

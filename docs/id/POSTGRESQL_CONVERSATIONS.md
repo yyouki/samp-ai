@@ -39,6 +39,35 @@ Interface ConversationStore sekarang memiliki `acquireTurn(conversationKey, sign
 
 InMemoryAgentConversationStore tetap tersedia untuk tes dan pengembangan lokal. PostgresAgentConversationStore.clear(conversationKey) memperoleh turn lock yang sama sebelum menghapus satu scope percakapan beserta seluruh pesannya. Panggil hanya setelah host mengotorisasi permintaan penghapusan actor.
 
+## Riwayat read-only host-admin
+
+`PostgresAgentConversationStore.listConversations(serverInstanceId, actorId, projectId, limit)` mengembalikan daftar terbatas, terbaru lebih dahulu, untuk satu actor dan project persis. Hasil memuat judul dan preview pesan terbaru yang dipotong menjadi 240 karakter, jumlah pesan, serta waktu pembaruan. Method `load(conversationKey)` yang sudah ada dipakai untuk mengambil transkrip satu session secara persis.
+
+Dashboard host-admin menyediakan route read-only:
+
+- `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?limit=50` — daftar session milik actor yang sedang login.
+- `GET /v1/host-admin/servers/{server}/projects/{project}/conversations?sessionId={id}&limit=100` — membaca transkrip satu session persis.
+
+Hubungkan conversation store dan permission-backed scope discovery ke host-admin service:
+
+~~~ts
+import {
+  PostgresAgentConversationStore,
+  PostgresMappingHostAdminScopeDiscovery,
+  TrustedMappingHostAdminService
+} from "samp-ai";
+
+const conversations = new PostgresAgentConversationStore(pool);
+const scopeDiscovery = new PostgresMappingHostAdminScopeDiscovery(actors);
+const hostAdmin = new TrustedMappingHostAdminService({
+  ...existingHostAdminPorts,
+  scopeDiscovery,
+  conversationHistory: conversations
+});
+~~~
+
+Setiap pembacaan memeriksa ulang kedua permission `mapping.approve` dan `mapping.objects.manage` pada effective project scope persis, termasuk grant server-wide yang berlaku. Actor ID selalu diambil dari principal host-admin terautentikasi; client tidak dapat memilih actor lain. Dashboard ini hanya menampilkan percakapan milik actor tersebut, bukan transkrip semua pengguna. Route detail mengembalikan maksimal 100 pesan. Tidak ada route untuk mutasi, penghapusan, pencarian, atau ekspor percakapan.
+
 ## Privasi dan operasional
 
 Row percakapan berisi teks pengguna, respons assistant, dan output tool. Batasi akses database untuk AI host, aktifkan enkripsi database dan backup melalui kontrol deployment, tetapkan retensi, serta hindari memasukkan secret atau data pribadi pemain yang tidak diperlukan ke prompt dan hasil tool. Batas pesan berlaku per percakapan, bukan kuota global database. Host produksi tetap perlu membatasi total penyimpanan dan menyesuaikan ukuran pool PostgreSQL untuk turn aktif sekaligus query store.

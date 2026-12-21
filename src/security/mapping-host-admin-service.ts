@@ -1,4 +1,6 @@
 import { SampAiError } from "../core/errors.js";
+import type { AgentMessage } from "../agent/contracts.js";
+import type { AgentConversationSummary } from "../agent/postgres-conversation-store.js";
 import type { MappingTemplateScope } from "../mapping/object-group-templates.js";
 import type {
   MappingServerObjectInventoryEvent,
@@ -36,6 +38,20 @@ export interface HostAdminProjectScopeDiscovery {
     principal: TrustedRequestPrincipal,
     limit: number
   ): Promise<readonly HostAdminAccessibleProjectScope[]>;
+  assertCanAccessProject(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope
+  ): Promise<void>;
+}
+
+export interface HostAdminConversationHistory {
+  listConversations(
+    serverInstanceId: string,
+    actorId: string,
+    projectId: string,
+    limit: number
+  ): Promise<readonly AgentConversationSummary[]>;
+  load(conversationKey: string, limit: number): Promise<readonly AgentMessage[]>;
 }
 
 const OBJECT_STATUSES = new Set<MappingServerObjectStatus>([
@@ -74,8 +90,10 @@ export interface TrustedMappingHostAdminPorts {
     TrustedMappingServerObjectInventoryService,
     "getObject" | "listObjects" | "listEvents" | "reconcileUnknown"
   >;
-  /** Optional exact-project discovery backed by the authenticated actor's grants. */
+  /** Optional project discovery and permission checks backed by actor grants. */
   readonly scopeDiscovery?: HostAdminProjectScopeDiscovery;
+  /** Optional read-only history store; host methods always derive actor ID from the principal. */
+  readonly conversationHistory?: HostAdminConversationHistory;
 }
 
 function fail(message: string, code: string): never {
@@ -152,6 +170,91 @@ export class TrustedMappingHostAdminService {
         projectId: scope.projectId
       });
     }));
+  }
+
+  private async assertConversationAccess(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope
+  ): Promise<HostAdminConversationHistory> {
+    if (
+      !principal ||
+      typeof principal.subject !== "string" ||
+      principal.subject.trim().length === 0 ||
+      principal.subject.length > 512 ||
+      Array.from(principal.subject).some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || (code >= 0x7f && code <= 0x9f);
+      })
+    ) {
+      fail("An authenticated host principal is required for conversation history.", "HOST_ADMIN_SCOPE_IDENTITY_REQUIRED");
+    }
+    if (!this.ports.scopeDiscovery) {
+      fail("Project permission checks are not configured on this host.", "HOST_ADMIN_SCOPE_DISCOVERY_UNAVAILABLE");
+    }
+    if (!this.ports.conversationHistory) {
+      fail("Conversation history is not configured on this host.", "HOST_ADMIN_CONVERSATION_HISTORY_UNAVAILABLE");
+    }
+    await this.ports.scopeDiscovery.assertCanAccessProject(principal, scope);
+    return this.ports.conversationHistory;
+  }
+
+  async listConversations(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    limit = 50
+  ): Promise<readonly AgentConversationSummary[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      fail("Conversation list limit must be between 1 and 100.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    const history = await this.assertConversationAccess(principal, scope);
+    const conversations = await history.listConversations(
+      scope.serverInstanceId,
+      principal.subject,
+      scope.projectId,
+      limit
+    );
+    if (!Array.isArray(conversations) || conversations.length > limit) {
+      fail("Conversation history returned an invalid list.", "HOST_ADMIN_CONVERSATION_RESULT_INVALID");
+    }
+    return Object.freeze([...conversations]);
+  }
+
+  async getConversation(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    sessionId: string,
+    limit = 100
+  ): Promise<{ readonly sessionId: string; readonly messages: readonly AgentMessage[] }> {
+    if (
+      typeof sessionId !== "string" ||
+      sessionId.trim().length === 0 ||
+      sessionId.length > 128 ||
+      Array.from(sessionId).some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127;
+      })
+    ) {
+      fail("Conversation session ID is invalid.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      fail("Conversation message limit must be between 1 and 100.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    const history = await this.assertConversationAccess(principal, scope);
+    // The actor component is always taken from the authenticated principal, never the URL/body.
+    const conversationKey = JSON.stringify([
+      scope.serverInstanceId,
+      principal.subject,
+      scope.projectId,
+      sessionId
+    ]);
+    const messages = await history.load(conversationKey, limit);
+    if (messages.length === 0) {
+      fail("Conversation was not found in this actor and project scope.", "CONVERSATION_NOT_FOUND");
+    }
+    return Object.freeze({
+      sessionId,
+      messages: Object.freeze(messages.slice(-limit))
+    });
   }
 
   async listApprovalRequests(

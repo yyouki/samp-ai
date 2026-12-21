@@ -39,6 +39,23 @@ function createHarness(options: {
       calls.push({ method: "scopes", args: [principal, limit] });
       return [{ serverInstanceId: SERVER, projectId: PROJECT }];
     },
+    async listConversations(principal, scope, limit) {
+      calls.push({ method: "conversations", args: [principal, scope, limit] });
+      return [{
+        sessionId: "session-01",
+        title: "Hospital entrance layout",
+        preview: "Place the entrance signage...",
+        messageCount: 4,
+        updatedAt: "2026-12-21T10:00:00.000Z"
+      }];
+    },
+    async getConversation(principal, scope, sessionId, limit) {
+      calls.push({ method: "conversation", args: [principal, scope, sessionId, limit] });
+      return {
+        sessionId,
+        messages: [{ role: "user", content: "Review the entrance." }]
+      };
+    },
     async getProjectOverview(principal, scope, query) {
       calls.push({ method: "overview", args: [principal, scope, query] });
       if (options.permissionError) throw new SampAiError("Access denied.", "APPROVAL_PERMISSION_DENIED");
@@ -190,6 +207,58 @@ test("project scope discovery requires host authentication and applies a bounded
     const response = await fetch(baseUrl + "/v1/host-admin/scopes");
     assert.equal(response.status, 401);
     assert.equal(unauthenticated.calls.length, 0);
+  });
+});
+
+test("conversation routes use authenticated actor and exact URL scope with bounded reads", async () => {
+  const harness = createHarness();
+  await withServer(harness, async (baseUrl) => {
+    const listed = await fetch(baseUrl + ROOT + "/conversations?limit=25", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).data, [{
+      sessionId: "session-01",
+      title: "Hospital entrance layout",
+      preview: "Place the entrance signage...",
+      messageCount: 4,
+      updatedAt: "2026-12-21T10:00:00.000Z"
+    }]);
+    assert.deepEqual(harness.calls[0], {
+      method: "conversations",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, 25]
+    });
+
+    const detail = await fetch(
+      baseUrl + ROOT + "/conversations?sessionId=session-01&limit=10",
+      { headers: { "x-host-session": "trusted" } }
+    );
+    assert.equal(detail.status, 200);
+    assert.deepEqual((await detail.json()).data, {
+      sessionId: "session-01",
+      messages: [{ role: "user", content: "Review the entrance." }]
+    });
+    assert.deepEqual(harness.calls[1], {
+      method: "conversation",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, "session-01", 10]
+    });
+    assert.equal(harness.authCalls[0]?.csrfRequired, false);
+    assert.equal(harness.authCalls[1]?.csrfRequired, false);
+
+    const excessive = await fetch(baseUrl + ROOT + "/conversations?limit=101");
+    const repeated = await fetch(baseUrl + ROOT + "/conversations?sessionId=a&sessionId=b");
+    const forgedActor = await fetch(baseUrl + ROOT + "/conversations?actorId=victim");
+    assert.equal(excessive.status, 400);
+    assert.equal(repeated.status, 400);
+    assert.equal(forgedActor.status, 400);
+    assert.equal(harness.calls.length, 2);
+  });
+
+  const denied = createHarness({ authenticated: false });
+  await withServer(denied, async (baseUrl) => {
+    const response = await fetch(baseUrl + ROOT + "/conversations");
+    assert.equal(response.status, 401);
+    assert.equal(denied.calls.length, 0);
   });
 });
 
