@@ -311,7 +311,7 @@ export class OidcHostAdminLoginService {
 
   constructor(
     private readonly client: HostAdminOidcClient,
-    private readonly sessions: Pick<PostgresHostAdminSessionStore, "issueSession" | "revokeSessionByToken">,
+    private readonly sessions: Pick<PostgresHostAdminSessionStore, "issueSession" | "revokeSessionByToken" | "revokeAllSessionsForSubject">,
     private readonly identityPolicy: HostAdminOidcIdentityPolicy,
     options: HostAdminOidcLoginOptions
   ) {
@@ -376,7 +376,7 @@ export class OidcHostAdminLoginService {
   /** Discovers a configured OIDC issuer once during host startup. */
   static async discover(
     options: HostAdminOidcDiscoveryOptions,
-    sessions: Pick<PostgresHostAdminSessionStore, "issueSession" | "revokeSessionByToken">,
+    sessions: Pick<PostgresHostAdminSessionStore, "issueSession" | "revokeSessionByToken" | "revokeAllSessionsForSubject">,
     identityPolicy: HostAdminOidcIdentityPolicy
   ): Promise<OidcHostAdminLoginService> {
     const issuer = validateHttpsUrl(options.issuer, "OIDC issuer");
@@ -533,6 +533,26 @@ export class OidcHostAdminLoginService {
       sessionToken,
       actorSubject,
       "Browser logout."
+    );
+    return Object.freeze({
+      setCookieHeaders: Object.freeze([
+        buildClearedHostAdminSessionCookie(this.sessionCookieNameValue),
+        buildClearedHostAdminCsrfCookie(this.csrfCookieNameValue)
+      ])
+    });
+  }
+
+  /**
+   * Revokes every active browser session belonging to the authenticated subject.
+   * The subject must come from the host authenticator, never from request data.
+   */
+  async logoutAll(
+    actorSubject: string
+  ): Promise<{ readonly setCookieHeaders: readonly string[] }> {
+    await this.sessions.revokeAllSessionsForSubject(
+      actorSubject,
+      actorSubject,
+      "Browser logout from all devices."
     );
     return Object.freeze({
       setCookieHeaders: Object.freeze([

@@ -29,10 +29,12 @@ function createHarness(options: {
     issuedSubjects: string[];
     policyClaims: Array<Readonly<Record<string, unknown>>>;
     revokedSessions: Array<{ sessionToken: string; actorSubject: string; reason: string }>;
+    revokedAllSubjects: Array<{ subject: string; revokedBy: string; reason: string }>;
   } = {
     issuedSubjects: [],
     policyClaims: [],
-    revokedSessions: []
+    revokedSessions: [],
+    revokedAllSubjects: []
   };
 
   const client: HostAdminOidcClient = {
@@ -77,6 +79,10 @@ function createHarness(options: {
     async revokeSessionByToken(sessionToken: string, actorSubject: string, reason: string) {
       calls.revokedSessions.push({ sessionToken, actorSubject, reason });
       return true;
+    },
+    async revokeAllSessionsForSubject(subject: string, revokedBy: string, reason: string) {
+      calls.revokedAllSubjects.push({ subject, revokedBy, reason });
+      return 2;
     }
   };
 
@@ -251,7 +257,8 @@ test("OIDC service rejects unsafe callback paths, missing openid scope, and weak
       {} as HostAdminOidcClient,
       {
         async issueSession() { throw new Error("unused"); },
-        async revokeSessionByToken() { throw new Error("unused"); }
+        async revokeSessionByToken() { throw new Error("unused"); },
+        async revokeAllSessionsForSubject() { throw new Error("unused"); }
       },
       { authorizeVerifiedClaims() { return undefined; } },
       {
@@ -280,4 +287,21 @@ test("OIDC logout revokes only the caller's token and clears the session and CSR
     "__Host-samp-ai-csrf=; Path=/; Secure; SameSite=Strict; Max-Age=0"
   ]);
   assert.equal(result.setCookieHeaders.some((header) => header.includes(sessionToken)), false);
+});
+
+
+test("OIDC logout-all revokes every session for only the authenticated subject", async () => {
+  const harness = createHarness();
+  const result = await harness.service.logoutAll(SUBJECT);
+
+  assert.deepEqual(harness.calls.revokedAllSubjects, [{
+    subject: SUBJECT,
+    revokedBy: SUBJECT,
+    reason: "Browser logout from all devices."
+  }]);
+  assert.deepEqual(result.setCookieHeaders, [
+    "__Host-samp-ai-session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+    "__Host-samp-ai-csrf=; Path=/; Secure; SameSite=Strict; Max-Age=0"
+  ]);
+  assert.deepEqual(harness.calls.revokedSessions, []);
 });

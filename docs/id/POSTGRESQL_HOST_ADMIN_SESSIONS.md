@@ -39,7 +39,7 @@ Pasang cookie yang dihasilkan pada response HTTPS host. Helper menetapkan `__Hos
 - TTL absolut default delapan jam dan dibatasi 5 menit–24 jam.
 - Idle timeout default 30 menit dan dibatasi 1 menit–24 jam. Setiap autentikasi sukses memperbarui `last_seen_at` memakai database clock.
 - `rotateSession` mengunci dan mencabut session lama, lalu membuat penggantinya serta kedua audit event dalam satu transaksi PostgreSQL.
-- `revokeSession` mencabut satu session berdasarkan UUID internal. `revokeSessionByToken` melakukan hash pada token browser opaque, mencocokkan subject pemilik dan status aktif, lalu mencabutnya tanpa mengekspos session ID kepada browser. `revokeAllSessionsForSubject` mencabut seluruh session aktif untuk satu identitas, misalnya setelah akun dinonaktifkan atau terjadi insiden keamanan.
+- `revokeSession` mencabut satu session berdasarkan UUID internal. `revokeSessionByToken` melakukan hash pada token browser opaque, mencocokkan subject pemilik dan status aktif, lalu mencabutnya tanpa mengekspos session ID kepada browser. `revokeAllSessionsForSubject` mencabut seluruh session aktif untuk satu identitas, misalnya setelah akun dinonaktifkan atau terjadi insiden keamanan. OIDC gateway opsional menyediakan fitur ini melalui `POST /auth/logout-all` dan selalu mengambil subject dari principal request yang telah terautentikasi.
 - Event issue, rotasi, dan revocation tersimpan dalam transaksi yang sama dengan perubahan session.
 
 Migration `0015_host_admin_sessions.sql` membuat tabel session dan append-only audit event. Jalankan migrasi berurutan setelah `0014_mapping_server_object_recreation_approvals.sql`.

@@ -44,6 +44,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_CONFIGURED_BODY_BYTES = 1024 * 1024;
 const OIDC_START_PATH = "/auth/oidc/start";
 const OIDC_LOGOUT_PATH = "/auth/logout";
+const OIDC_LOGOUT_ALL_PATH = "/auth/logout-all";
 
 export type MappingHostAdminHttpService = Pick<
   TrustedMappingHostAdminService,
@@ -98,6 +99,9 @@ export interface HostAdminOidcLoginPort {
   }>;
   logout(
     sessionToken: string,
+    actorSubject: string
+  ): Promise<{ readonly setCookieHeaders: readonly string[] }>;
+  logoutAll(
     actorSubject: string
   ): Promise<{ readonly setCookieHeaders: readonly string[] }>;
 }
@@ -530,6 +534,7 @@ export class HttpMappingHostAdminGateway {
         callbackUri.pathname === "/" ||
         callbackUri.pathname === OIDC_START_PATH ||
         callbackUri.pathname === OIDC_LOGOUT_PATH ||
+        callbackUri.pathname === OIDC_LOGOUT_ALL_PATH ||
         callbackUri.pathname === "/health" ||
         callbackUri.pathname.startsWith("/v1/host-admin/") ||
         new Set([
@@ -627,6 +632,7 @@ export class HttpMappingHostAdminGateway {
       (
         url.pathname === OIDC_START_PATH ||
         url.pathname === OIDC_LOGOUT_PATH ||
+        url.pathname === OIDC_LOGOUT_ALL_PATH ||
         url.pathname === this.oidcCallbackUri.pathname
       )
     ) {
@@ -851,8 +857,17 @@ export class HttpMappingHostAdminGateway {
     const callbackUri = this.oidcCallbackUri;
     if (!login || !callbackUri) return;
 
-    if (requestUrl.pathname === OIDC_LOGOUT_PATH) {
-      await this.handleOidcLogout(request, response, requestUrl, login);
+    if (
+      requestUrl.pathname === OIDC_LOGOUT_PATH ||
+      requestUrl.pathname === OIDC_LOGOUT_ALL_PATH
+    ) {
+      await this.handleOidcLogout(
+        request,
+        response,
+        requestUrl,
+        login,
+        requestUrl.pathname === OIDC_LOGOUT_ALL_PATH
+      );
       return;
     }
 
@@ -931,7 +946,8 @@ export class HttpMappingHostAdminGateway {
     request: IncomingMessage,
     response: ServerResponse,
     requestUrl: URL,
-    login: HostAdminOidcLoginPort
+    login: HostAdminOidcLoginPort,
+    allSessions = false
   ): Promise<void> {
     if (request.method !== "POST") {
       this.sendJson(response, 405, {
@@ -948,7 +964,7 @@ export class HttpMappingHostAdminGateway {
       try {
         principal = await this.authenticator.authenticate(request, {
           method: "POST",
-          path: OIDC_LOGOUT_PATH,
+          path: allSessions ? OIDC_LOGOUT_ALL_PATH : OIDC_LOGOUT_PATH,
           csrfRequired: true
         });
       } catch {
@@ -972,11 +988,12 @@ export class HttpMappingHostAdminGateway {
         throw new HttpRequestError("Logout does not accept a request body.", 400);
       }
 
-      const sessionToken = readSingleCookieValue(
-        request.headers.cookie,
-        login.sessionCookieName
-      );
-      const result = await login.logout(sessionToken, principal.subject);
+      const result = allSessions
+        ? await login.logoutAll(principal.subject)
+        : await login.logout(
+            readSingleCookieValue(request.headers.cookie, login.sessionCookieName),
+            principal.subject
+          );
       const setCookies = assertLogoutSetCookies(
         result.setCookieHeaders,
         login.sessionCookieName,
