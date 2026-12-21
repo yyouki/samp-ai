@@ -249,7 +249,10 @@ test("OIDC service rejects unsafe callback paths, missing openid scope, and weak
   assert.throws(
     () => new OidcHostAdminLoginService(
       {} as HostAdminOidcClient,
-      { async issueSession() { throw new Error("unused"); } },
+      {
+        async issueSession() { throw new Error("unused"); },
+        async revokeSessionByToken() { throw new Error("unused"); }
+      },
       { authorizeVerifiedClaims() { return undefined; } },
       {
         issuer: "https://issuer.example",
