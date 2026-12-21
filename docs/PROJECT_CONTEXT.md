@@ -177,7 +177,7 @@ The reviewer dashboard exposes read-only conversation list and transcript routes
 
 ## Next recommended work
 
-1. Extend the dashboard with TextDraw editing and an authorized audit explorer; read-only revision and multi-object scene previews plus the own-actor conversation workspace are available when their PostgreSQL stores are wired by the host.
+1. Extend the dashboard with a TextDraw editor and an authorized audit explorer; the provider-neutral TextDraw layout contract/validator is now present, while native adapter translation, persistence, revisions, and approval remain open work.
 2. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
 2. Build a runnable backend host and secure admin interface that wires the AI agent, trusted actor resolver, task queue, editor orchestrator, and approval request/verification ports.
 3. Integrate the Ed25519 approval authority and trusted rejection service with a production identity provider, protected secret manager, reviewer UI, and operational audit workflow; add production actor authentication and a durable server-object inventory. Retain conservative operation-ledger behavior and require manual reconciliation for unknown native outcomes. A future Rust storage service remains optional, not required for the TypeScript core.
@@ -195,3 +195,10 @@ The reviewer dashboard includes a read-only mapping revision browser. Host wirin
 ## Host-admin multi-object scene preview
 
 The dashboard exposes scene summary/detail routes for immutable mapping drafts. A scene is a group of object revisions sharing `draftId`; PostgreSQL returns the latest revision per `objectId` within that group. The service rechecks project permissions before each read and caps details at 200 objects. Each object is compared with its own parent revision. This is not an atomic multi-object scene snapshot because the current storage schema has no scene-level commit record. The isometric canvas remains schematic (model IDs only) and read-only; no adapter task or live-world mutation is performed.
+
+
+## TextDraw layout contract
+
+The core now exports a provider-neutral TextDraw layout model and validator in `src/textdraw/layout.ts`. Designs use a 640x480 screen-space reference canvas, an explicit global/player scope, ordered text/panel elements, editor-estimated visual bounds, and basic font/alignment/letter-size/color/box/outline/shadow style. The validator bounds element count and text length, rejects invalid IDs/styles/out-of-canvas rectangles, reports partial overlaps, permits intentional containment, and returns immutable normalized layouts. A viewport assessment reports approximate aspect-ratio/scaling risks.
+
+Important boundary: editor `rect` bounds are not native `TextDrawTextSize` values. Native alignment anchors, box origin, color packing, version-specific limits, and server capabilities must be translated and verified by a future adapter. No TextDraw calls, persistence, editor UI, approval, or live-server mutation are included yet. See [TextDraw Layout Contract](TEXTDRAW_LAYOUTS.md).

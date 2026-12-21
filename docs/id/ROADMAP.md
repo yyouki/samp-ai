@@ -76,8 +76,10 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Daftar dan transkrip percakapan read-only milik actor terautentikasi, dengan pemeriksaan ulang permission reviewer/inventory pada setiap request.
 - [x] Tambahkan preview isometrik hanya-baca untuk revision mapping immutable dan perbandingan parent revision.
 - [x] Tambahkan grup scene multi-object berdasarkan draft ID, pemilihan revision terbaru per object, dan perbandingan parent per object.
-- [ ] Tambahkan editor TextDraw dan eksplorasi audit terpadu.
-- [ ] TextDraw MVP, project memory, adapter C++/TypeScript/Rust, conformance suite, dan extension manager.
+- [x] Definisikan kontrak TextDraw screen-space netral-provider pada canvas referensi 640x480 dan pisahkan dari koordinat world.
+- [x] Validasi batas desain, warning overlap, dan jumlah elemen terbatas di core.
+- [ ] Tambahkan editor TextDraw, konversi native per adapter, dan eksplorasi audit terpadu.
+- [ ] TextDraw MVP lengkap (UI editor, native adapter, revisions/approval), project memory, adapter C++/TypeScript/Rust, conformance suite, dan extension manager.
 
 Fitur selesai bila schema/protokol, authorization, capability/fallback, failure tests, dokumentasi pengguna, serta preview/audit mutasi tersedia.
 
