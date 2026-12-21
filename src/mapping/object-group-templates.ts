@@ -47,8 +47,28 @@ export interface MappingObjectGroupTemplate {
   readonly entries: readonly MappingObjectGroupTemplateEntry[];
 }
 
+export interface MappingTemplateScope {
+  readonly serverInstanceId: string;
+  readonly projectId: string;
+}
+
 export interface MappingTemplateCatalog {
-  getTemplate(templateId: string): Promise<MappingObjectGroupTemplate | undefined>;
+  getTemplate(
+    templateId: string,
+    scope?: MappingTemplateScope
+  ): Promise<MappingObjectGroupTemplate | undefined>;
+}
+
+export type MappingTemplateLifecycleType = "revision_created" | "published" | "deprecated";
+
+export interface MappingTemplateLifecycleEvent {
+  readonly eventId: string;
+  readonly templateId: string;
+  readonly revisionId?: string;
+  readonly type: MappingTemplateLifecycleType;
+  readonly changedBy: string;
+  readonly reason: string;
+  readonly occurredAt: string;
 }
 
 export interface MappingTemplateExpansionInput {
@@ -253,7 +273,10 @@ export class InMemoryMappingTemplateCatalog implements MappingTemplateCatalog {
     }
   }
 
-  async getTemplate(templateId: string): Promise<MappingObjectGroupTemplate | undefined> {
+  async getTemplate(
+    templateId: string,
+    _scope?: MappingTemplateScope
+  ): Promise<MappingObjectGroupTemplate | undefined> {
     const safeId = assertIdentifier(templateId, "templateId");
     const template = this.templates.get(safeId);
     return template ? structuredClone(template) : undefined;
@@ -276,7 +299,10 @@ export class MappingTemplateExpansionService {
     const projectId = assertIdentifier(input.projectId, "projectId");
     const draftId = assertIdentifier(input.draftId, "draftId");
     const objectIdPrefix = assertIdentifier(input.objectIdPrefix, "objectIdPrefix");
-    const template = await this.templates.getTemplate(safeTemplateId);
+    const template = await this.templates.getTemplate(safeTemplateId, {
+      serverInstanceId,
+      projectId
+    });
     if (!template) {
       fail("Mapping template was not found: " + safeTemplateId, "MAPPING_TEMPLATE_NOT_FOUND");
     }

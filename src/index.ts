@@ -45,3 +45,5 @@ export * from "./security/provider-usage-budget-admin-service.js";
 
 export * from "./mapping/draft-validator.js";
 export * from "./mapping/object-group-templates.js";
+export * from "./mapping/postgres-object-group-templates.js";
+export * from "./security/mapping-template-admin-service.js";

@@ -53,6 +53,6 @@ Layanan ekspansi tidak menerapkan atau memublikasikan objek. Output-nya berupa b
 ## Batasan
 
 - Metadata sumber template mencatat provenance, tetapi tidak membuktikan bahwa lisensi memberi hak untuk penggunaan tertentu. Host wajib memeriksa hak sebelum mengaktifkan template.
-- Katalog in-memory tidak persisten dan belum memiliki editor template atau approval workflow untuk pengguna.
+- Katalog in-memory hanya untuk tes/kumpulan data kecil milik host. Gunakan [Katalog Template Mapping PostgreSQL](POSTGRESQL_MAPPING_TEMPLATES.md) untuk revision dan publikasi persisten bersama.
 - Model ID tetap harus ada di katalog objek host; template tidak dapat mengotorisasi model yang tidak dikenal.
 - Ekspansi template tidak menyediakan collision detection selain pemeriksaan penempatan duplikat dari draft validator.

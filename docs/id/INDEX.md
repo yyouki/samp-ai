@@ -13,6 +13,7 @@
 | Preview editor | [Orkestrasi editor](MAPPING_PREVIEW_EDITOR.md) | [Preview Editor](../MAPPING_PREVIEW_EDITOR.md) |
 | Validasi draft mapping | [Validasi Berbasis Katalog](MAPPING_DRAFT_VALIDATION.md) | [Catalog-Backed Draft Validation](../MAPPING_DRAFT_VALIDATION.md) |
 | Object group dan template mapping | [Template yang Dapat Digunakan Ulang](MAPPING_OBJECT_GROUP_TEMPLATES.md) | [Reusable Mapping Templates](../MAPPING_OBJECT_GROUP_TEMPLATES.md) |
+| Penyimpanan template PostgreSQL | [Revision, Publish, dan Deprecation](POSTGRESQL_MAPPING_TEMPLATES.md) | [PostgreSQL Template Storage](../POSTGRESQL_MAPPING_TEMPLATES.md) |
 | Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
 | Penyimpanan task queue | [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) | [Task Queue Storage](../TASK_QUEUE_STORAGE.md) |
 | PostgreSQL queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) | [PostgreSQL Task Queue](../POSTGRESQL_TASK_QUEUE.md) |
