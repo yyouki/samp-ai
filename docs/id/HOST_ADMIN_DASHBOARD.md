@@ -1,0 +1,59 @@
+# Dashboard Reviewer Host-Admin
+
+> **Bahasa:** [Indonesia](HOST_ADMIN_DASHBOARD.md) | [English](../HOST_ADMIN_DASHBOARD.md) · [Indeks dokumentasi](INDEX.md)
+
+## Cakupan
+
+Workspace reviewer pertama adalah aplikasi browser tanpa dependency frontend di direktori `dashboard/`. UI menggunakan HTTP API host-admin yang sudah tersedia dan menyediakan:
+
+- pemeriksaan session terautentikasi dan logout lokal;
+- pemilihan scope server instance dan project secara eksplisit;
+- antrean approval pending dengan tindakan approve/reject;
+- riwayat keputusan approval;
+- inventory object server dan inspeksi object/lifecycle secara read-only.
+
+Ini merupakan workspace reviewer awal, belum dashboard SAMP.AI lengkap. Discovery project, percakapan, preview mapping interaktif, editor TextDraw, dan penjelajah audit terpadu masih menjadi pekerjaan berikutnya. API host-admin saat ini belum menyediakan endpoint discovery server/project, sehingga reviewer memasukkan ID persis yang diberikan kepadanya.
+
+## Deployment same-origin
+
+Sajikan direktori `dashboard/` pada `/dashboard/` dari origin HTTPS yang sama dengan host-admin gateway. Reverse-proxy `/auth/*` dan `/v1/host-admin/*` ke gateway. Jangan sajikan gateway pada origin browser yang berbeda atau mencoba mengganti desain cookie session/CSRF dengan CORS permisif; permintaan browser harus tetap same-origin.
+
+Konfigurasikan OIDC login service dengan:
+
+~~~ts
+const loginOptions = {
+  ...existingOidcOptions,
+  postLoginPath: "/dashboard/"
+};
+// Teruskan loginOptions ke factory/constructor OIDC login service yang sudah ada.
+~~~
+
+Snippet hanya menunjukkan pengaturan khusus dashboard; pertahankan opsi OIDC dan session wajib dari [Login OIDC Host-Admin](OIDC_HOST_ADMIN_LOGIN.md). Callback OIDC mengarahkan browser ke `postLoginPath` yang dikonfigurasi, sedangkan `/auth/oidc/start` tidak menerima URL return yang dikendalikan pemanggil.
+
+Dashboard mengharapkan endpoint berikut pada origin yang sama:
+
+- `GET /auth/session` — hanya subject terautentikasi;
+- `POST /auth/logout` — pencabutan session lokal;
+- `/v1/host-admin/servers/{server}/projects/{project}/...` — API reviewer dengan scope.
+
+Reverse proxy wajib mempertahankan `Origin` request yang diperiksa session authenticator dan tidak menghapus header CSRF. Metadata dashboard menggunakan cookie `__Host-samp-ai-csrf` dan header `x-samp-ai-csrf` secara default. Bila host mengonfigurasi nama berbeda, ubah nilai meta `samp-ai-csrf-cookie` dan `samp-ai-csrf-header` pada `dashboard/index.html` agar cocok dengan konfigurasi OIDC/session host. Session cookie tetap HttpOnly; JavaScript hanya membaca cookie CSRF terpisah dan menyalinnya ke header request yang dikonfigurasi.
+
+Gunakan HTTPS untuk production. Pertahankan asset dashboard dan API di belakang origin tepercaya yang sama, dan pertimbangkan Content Security Policy ketat seperti `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'`.
+
+## Perilaku dan keamanan reviewer
+
+Browser tidak mengirim subject atau klaim permission reviewer. Dashboard mengambil subject aktif dari `/auth/session`; setiap request API mapping tetap diautentikasi dan diotorisasi secara mandiri oleh host. Request approve/reject menyertakan header CSRF, dan host authenticator tetap wajib memeriksa `Origin` secara persis serta permission reviewer sesuai scope.
+
+Approve menerbitkan dan mencatat signed approval receipt untuk request/revision tersebut. Tindakan ini **tidak** otomatis menerapkan draft ke game server. Apply tetap merupakan operasi tepercaya terpisah yang harus memvalidasi receipt, hash revision, scope server/project, dan permission `mapping.apply`. Reject wajib menyertakan alasan. Inspeksi object bersifat read-only; rekonsiliasi dan mutasi object lain sengaja belum diekspos pada dashboard awal ini.
+
+Semua nilai API yang tidak tepercaya ditampilkan sebagai teks, bukan HTML. Request API menggunakan credential same-origin dan `no-store`. Dashboard tidak pernah menerima session token atau ID token.
+
+## Validasi
+
+Jalankan:
+
+~~~sh
+npm run dashboard:check
+~~~
+
+Perintah ini memeriksa sintaks browser module dan invariant asset/keamanan dashboard tanpa menambahkan frontend framework atau runtime dependency.

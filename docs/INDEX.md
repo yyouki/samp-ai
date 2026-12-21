@@ -32,6 +32,7 @@
 | Host admin HTTP gateway | [Authenticated Mapping Administration API](MAPPING_HOST_ADMIN_HTTP_GATEWAY.md) |
 | PostgreSQL host-admin sessions | [Session Store, CSRF, and Revocation](POSTGRESQL_HOST_ADMIN_SESSIONS.md) |
 | OIDC host-admin login | [Authorization Code, PKCE, and Identity Policy](OIDC_HOST_ADMIN_LOGIN.md) |
+| Host-admin reviewer dashboard | [Same-Origin Approval and Object Review UI](HOST_ADMIN_DASHBOARD.md) |
 | Scoped actor permissions | [PostgreSQL Actor Permissions](ACTOR_PERMISSIONS.md) |
 | Scoped autonomy policies | [PostgreSQL Autonomy Policies](POSTGRESQL_AUTONOMY_POLICIES.md) |
 | Roadmap | [Roadmap](ROADMAP.md) |
