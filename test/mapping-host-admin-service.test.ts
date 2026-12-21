@@ -229,11 +229,11 @@ test("conversation query limits and session IDs are validated before storage", a
   const harness = createHarness();
   await assert.rejects(
     () => harness.service.listConversations(principal, scope, 101),
-    { code: "HOST_ADMIN_CONVERSATION_QUERY_INVALID" }
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
   );
   await assert.rejects(
     () => harness.service.getConversation(principal, scope, "bad\nidentifier", 10),
-    { code: "HOST_ADMIN_CONVERSATION_QUERY_INVALID" }
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
   );
   assert.equal(harness.calls.length, 0);
 });
