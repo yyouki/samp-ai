@@ -10,7 +10,8 @@ import type {
 import type {
   MappingServerObjectInventoryPort,
   MappingServerObjectInventoryRecord,
-  RequestMappingServerObjectCreateInput
+  RequestMappingServerObjectCreateInput,
+  RecordMappingServerRestartInput
 } from "../src/mapping/server-object-inventory.js";
 import type { ActorPermissionResolver } from "../src/security/execution-context-factory.js";
 
@@ -46,6 +47,16 @@ function createHarness(allowed = true) {
     async requestCreate(input: RequestMappingServerObjectCreateInput) {
       calls.push({ method: "requestCreate", actorId: input.actorId });
       return record;
+    },
+    async recordServerRestart(input: RecordMappingServerRestartInput) {
+      calls.push({ method: "recordServerRestart", actorId: input.actorId });
+      return {
+        runtimeInstanceId: input.runtimeInstanceId,
+        missingObjectIds: ["hospital-wall-01"],
+        uncertainObjectIds: [],
+        observedAt: "2026-12-20T00:00:00.000Z",
+        replayed: false
+      };
     }
   } as unknown as MappingServerObjectInventoryPort;
 
@@ -107,6 +118,38 @@ test("object inventory administration rejects untrusted identity and invalid pro
       { ...input, projectId: "../other" }
     ),
     { code: "MAPPING_OBJECT_INVENTORY_ADMIN_SCOPE_INVALID" }
+  );
+  assert.deepEqual(harness.calls, []);
+});
+
+
+test("trusted restart observation derives actor identity and checks exact scope authorization", async () => {
+  const harness = createHarness();
+  const result = await harness.service.recordServerRestart(
+    { subject: "object-admin" },
+    {
+      ...scope,
+      runtimeInstanceId: "7b3b0dc6-5370-4c09-aab3-4d88a05b4f90",
+      reason: "Verified full game-server process restart."
+    }
+  );
+  assert.deepEqual(result.missingObjectIds, ["hospital-wall-01"]);
+  assert.equal(result.replayed, false);
+  assert.deepEqual(harness.calls, [{ method: "recordServerRestart", actorId: "object-admin" }]);
+});
+
+test("restart observation is refused before storage when host authorization is denied", async () => {
+  const harness = createHarness(false);
+  await assert.rejects(
+    harness.service.recordServerRestart(
+      { subject: "object-admin" },
+      {
+        ...scope,
+        runtimeInstanceId: "7b3b0dc6-5370-4c09-aab3-4d88a05b4f90",
+        reason: "Untrusted restart notice."
+      }
+    ),
+    { code: "MAPPING_OBJECT_INVENTORY_ADMIN_DENIED" }
   );
   assert.deepEqual(harness.calls, []);
 });

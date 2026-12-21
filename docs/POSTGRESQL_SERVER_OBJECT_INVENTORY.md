@@ -94,6 +94,21 @@ The principal must come from trusted host authentication. Do not accept `actorId
 
 `enqueueApprovedApplyAndTrack` requires a configured inventory port and the same trusted `ExecutionContext` and approval receipt as the queue-only method. It validates terminal task identity, result schema, object/project/model identity, global scope, runtime object ID, and transform against the immutable approved revision. An existing `active` entry is returned without redispatch; an existing `outcome_unknown` entry is also returned without automatic retry. Operators must inspect the runtime and explicitly reconcile uncertain results. This coordinator does not create an exactly-once guarantee across PostgreSQL and a game-server side effect; use a shared durable adapter queue for multi-worker deployments.
 
+## Full game-server restart observation
+
+A full game-server process restart invalidates every native runtime object handle from the previous process. A trusted host can record the new process incarnation through `TrustedMappingServerObjectInventoryService.recordServerRestart`. The host must generate a fresh UUID for that process incarnation and call this only after independently confirming that the new process is running. Never accept a restart ID or restart claim from model output or an adapter task result.
+
+The operation is scoped to one server/project and requires the host-authenticated actor's `mapping.objects.manage` permission. PostgreSQL records one idempotent restart marker and per-object lifecycle events in a single transaction:
+
+- `active` objects become `missing_after_restart`; old runtime IDs are cleared from current state and retained only in audit history.
+- Pending `create_pending`, `destroy_pending`, and `restore_pending` operations become `outcome_unknown`.
+- Existing `outcome_unknown` records remain uncertain and have any stale runtime ID cleared. The original pending operation type is preserved.
+- Already `destroyed`, `not_created`, or `missing_after_restart` objects remain unchanged.
+
+The inventory scope is locked while restart reconciliation runs, preventing concurrent lifecycle transitions from racing the snapshot. Replaying the same runtime-instance UUID and metadata is idempotent; reusing it with different actor/reason data is rejected. The operation does not recreate objects or automatically enqueue restore actions. A separate host-reviewed and approved recreation workflow remains necessary for `missing_after_restart` objects. Do not automatically retry operations marked `outcome_unknown`.
+
+Migration: `0013_mapping_server_restart_reconciliation.sql`.
+
 ## Current limitations
 
 - The Pawn reference adapter exposes `mapping.create_object`, `mapping.adopt_object`, `mapping.destroy_object`, and `mapping.restore_object`. Create/destroy/restore are non-idempotent with manual compensation; adoption is an explicit idempotent registry operation after runtime ID/model/transform checks against the durable snapshot. Destroy/restore still require host orchestration around inventory lifecycle transitions.

@@ -142,6 +142,10 @@ The provided `InMemoryMappingDraftRevisionStore` is a reference/test implementat
 - `InMemoryMappingDraftRevisionStore` remains a reference implementation. Optional PostgreSQL stores now implement revision, approval-request/decision, receipt persistence, and audit interfaces. Receipts are only stored after their scope fields match the request; cryptographic signature verification and human reviewer authorization remain the host approval service's responsibility. There is no public admin endpoint for enqueueing tasks or managing approval decisions.
 - Verify the latest Actions run and repository head before reporting a test result. Do not reuse an old CI result after changing code.
 
+## Full server restart inventory reconciliation
+
+The PostgreSQL server-object inventory supports host-authorized restart observation through `TrustedMappingServerObjectInventoryService.recordServerRestart`. The host supplies a fresh UUID for a verified game-server process incarnation. In one PostgreSQL transaction, active objects move to `missing_after_restart` and their old runtime handles are cleared; pending operations move to `outcome_unknown`; pre-existing unknown rows also have stale runtime handles cleared. Per-object audit events and an idempotent scoped restart marker are committed together. All inventory transitions share the server/project advisory lock to prevent restart observation racing object lifecycle changes. This does not recreate objects or make runtime handles durable. The separate host-reviewed and approved recreation workflow remains outstanding.
+
 ## Working conventions for future sessions
 
 1. Start by reading this file, `README.md`, `docs/ROADMAP.md`, and the relevant action/runtime guide.
