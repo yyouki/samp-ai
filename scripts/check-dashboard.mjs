@@ -24,10 +24,17 @@ assert.match(script, /project-scope-select/);
 assert.match(script, /selectedValue === ""/);
 assert.match(script, /discover-projects-button/);
 assert.match(script, /\/conversations\?limit=50/);
+assert.match(script, /\/revisions\?limit=100/);
+assert.match(script, /\/revisions\//);
+assert.match(script, /drawMappingPreview/);
+assert.match(script, /revision-preview-canvas/);
 assert.match(script, /sessionId=/);
 assert.match(script, /conversation-list/);
 assert.match(html, /data-tab="conversations"/);
 assert.match(html, /id="conversation-detail"/);
+assert.match(html, /data-tab="revisions"/);
+assert.match(html, /id="revision-preview-canvas"/);
+assert.match(html, /Schematic geometry only/);
 assert.match(script, /csrfHeaderName/);
 assert.ok(css.length > 1000);
 

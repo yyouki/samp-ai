@@ -2,6 +2,7 @@ import { SampAiError } from "../core/errors.js";
 import type { AgentMessage } from "../agent/contracts.js";
 import type { AgentConversationSummary } from "../agent/postgres-conversation-store.js";
 import type { MappingTemplateScope } from "../mapping/object-group-templates.js";
+import type { MappingDraftRevision } from "../mapping/preview-edit-orchestrator.js";
 import type {
   MappingServerObjectInventoryEvent,
   MappingServerObjectInventoryRecord,
@@ -54,6 +55,15 @@ export interface HostAdminConversationHistory {
   load(conversationKey: string, limit: number): Promise<readonly AgentMessage[]>;
 }
 
+export interface HostAdminMappingRevisionHistory {
+  listRevisions(
+    serverInstanceId: string,
+    projectId: string,
+    limit: number
+  ): Promise<readonly MappingDraftRevision[]>;
+  getRevision(revisionId: string): Promise<MappingDraftRevision | undefined>;
+}
+
 const OBJECT_STATUSES = new Set<MappingServerObjectStatus>([
   "create_pending",
   "active",
@@ -94,10 +104,64 @@ export interface TrustedMappingHostAdminPorts {
   readonly scopeDiscovery?: HostAdminProjectScopeDiscovery;
   /** Optional read-only history store; host methods always derive actor ID from the principal. */
   readonly conversationHistory?: HostAdminConversationHistory;
+  /** Optional immutable revision history, normally backed by PostgresMappingDraftRevisionStore. */
+  readonly revisionHistory?: HostAdminMappingRevisionHistory;
 }
 
 function fail(message: string, code: string): never {
   throw new SampAiError(message, code);
+}
+
+const MAPPING_REVISION_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function freezeMappingRevision(
+  revision: MappingDraftRevision,
+  scope: MappingTemplateScope
+): MappingDraftRevision {
+  if (
+    !revision ||
+    revision.serverInstanceId !== scope.serverInstanceId ||
+    revision.projectId !== scope.projectId ||
+    !MAPPING_REVISION_UUID_PATTERN.test(revision.revisionId) ||
+    !HOST_ADMIN_IDENTIFIER_PATTERN.test(revision.draftId) ||
+    !HOST_ADMIN_IDENTIFIER_PATTERN.test(revision.objectId) ||
+    !Number.isInteger(revision.modelId) ||
+    revision.modelId < 1 ||
+    revision.modelId > 65_535 ||
+    !revision.position ||
+    ![revision.position.x, revision.position.y, revision.position.z].every(Number.isFinite) ||
+    !revision.rotation ||
+    ![revision.rotation.x, revision.rotation.y, revision.rotation.z].every(Number.isFinite) ||
+    !Number.isInteger(revision.interiorId) ||
+    revision.interiorId < 0 ||
+    revision.interiorId > 255 ||
+    !Number.isInteger(revision.virtualWorldId) ||
+    revision.virtualWorldId < 0 ||
+    revision.virtualWorldId > 2_147_483_647 ||
+    !/^[0-9a-f]{64}$/i.test(revision.contentHash) ||
+    typeof revision.createdBy !== "string" ||
+    revision.createdBy.length === 0 ||
+    revision.createdBy.length > 512 ||
+    Array.from(revision.createdBy).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || (code >= 0x7f && code <= 0x9f);
+    }) ||
+    !Number.isFinite(Date.parse(revision.createdAt))
+  ) {
+    fail("Mapping revision history returned a malformed or out-of-scope revision.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+  }
+
+  if (
+    revision.parentRevisionId !== undefined &&
+    !MAPPING_REVISION_UUID_PATTERN.test(revision.parentRevisionId)
+  ) {
+    fail("Mapping revision history returned an invalid parent revision ID.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+  }
+
+  const snapshot = structuredClone(revision);
+  Object.freeze(snapshot.position);
+  Object.freeze(snapshot.rotation);
+  return Object.freeze(snapshot);
 }
 
 function validateObjectQuery(
@@ -255,6 +319,98 @@ export class TrustedMappingHostAdminService {
       sessionId,
       messages: Object.freeze(messages.slice(-limit))
     });
+  }
+
+  private async assertMappingRevisionAccess(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope
+  ): Promise<HostAdminMappingRevisionHistory> {
+    if (
+      !principal ||
+      typeof principal.subject !== "string" ||
+      principal.subject.trim().length === 0 ||
+      principal.subject.length > 512 ||
+      Array.from(principal.subject).some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || (code >= 0x7f && code <= 0x9f);
+      })
+    ) {
+      fail("An authenticated host principal is required for mapping revision history.", "HOST_ADMIN_SCOPE_IDENTITY_REQUIRED");
+    }
+    if (!this.ports.scopeDiscovery) {
+      fail("Project permission checks are not configured on this host.", "HOST_ADMIN_SCOPE_DISCOVERY_UNAVAILABLE");
+    }
+    if (!this.ports.revisionHistory) {
+      fail("Mapping revision history is not configured on this host.", "HOST_ADMIN_MAPPING_REVISION_HISTORY_UNAVAILABLE");
+    }
+    await this.ports.scopeDiscovery.assertCanAccessProject(principal, scope);
+    return this.ports.revisionHistory;
+  }
+
+  async listMappingRevisions(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    limit = 50
+  ): Promise<readonly MappingDraftRevision[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      fail("Mapping revision list limit must be between 1 and 100.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    const history = await this.assertMappingRevisionAccess(principal, scope);
+    const revisions = await history.listRevisions(scope.serverInstanceId, scope.projectId, limit);
+    if (!Array.isArray(revisions) || revisions.length > limit) {
+      fail("Mapping revision history returned an invalid list.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
+
+    const seen = new Set<string>();
+    return Object.freeze(revisions.map((revision) => {
+      const snapshot = freezeMappingRevision(revision, scope);
+      if (seen.has(snapshot.revisionId)) {
+        fail("Mapping revision history returned duplicate revision IDs.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+      }
+      seen.add(snapshot.revisionId);
+      return snapshot;
+    }));
+  }
+
+  async getMappingRevision(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    revisionId: string
+  ): Promise<{
+    readonly revision: MappingDraftRevision;
+    readonly parentRevision: MappingDraftRevision | null;
+  } | undefined> {
+    if (typeof revisionId !== "string" || !MAPPING_REVISION_UUID_PATTERN.test(revisionId)) {
+      fail("Mapping revision ID must be a UUID.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    const history = await this.assertMappingRevisionAccess(principal, scope);
+    const revision = await history.getRevision(revisionId);
+    if (
+      !revision ||
+      revision.serverInstanceId !== scope.serverInstanceId ||
+      revision.projectId !== scope.projectId
+    ) {
+      // A globally unique revision ID must not reveal whether another project owns it.
+      return undefined;
+    }
+
+    const snapshot = freezeMappingRevision(revision, scope);
+    let parentRevision: MappingDraftRevision | null = null;
+    if (snapshot.parentRevisionId) {
+      const parent = await history.getRevision(snapshot.parentRevisionId);
+      if (parent) {
+        if (
+          parent.serverInstanceId !== scope.serverInstanceId ||
+          parent.projectId !== scope.projectId ||
+          parent.objectId !== snapshot.objectId
+        ) {
+          fail("Mapping revision parent does not match its immutable project/object scope.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+        }
+        parentRevision = freezeMappingRevision(parent, scope);
+      }
+    }
+
+    return Object.freeze({ revision: snapshot, parentRevision });
   }
 
   async listApprovalRequests(

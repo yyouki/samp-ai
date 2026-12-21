@@ -12,7 +12,7 @@
 <form id="scope-form" class="scope-form"><label>Server instance ID<input id="server-input" name="server" maxlength="128" autocomplete="off" required></label><label>Project ID<input id="project-input" name="project" maxlength="128" autocomplete="off" required></label><button class="button button--primary" type="submit">Load project</button></form></section>
 <div class="workspace-heading"><div><p class="eyebrow">REVIEW CONTROL PLANE</p><h2 id="scope-label">No project selected</h2></div><button id="refresh-button" class="button button--quiet" type="button" disabled>Refresh</button></div>
 <div id="status-message" class="status-message" role="status" aria-live="polite">Select a server and project to load the review workspace.</div>
-<nav class="tabs" aria-label="Reviewer sections"><button class="tab is-active" type="button" data-tab="approvals" aria-selected="true">Approval queue <span id="approval-count" class="count">0</span></button><button class="tab" type="button" data-tab="objects" aria-selected="false">Object inventory <span id="object-count" class="count">0</span></button><button class="tab" type="button" data-tab="decisions" aria-selected="false">Decision history</button><button class="tab" type="button" data-tab="conversations" aria-selected="false">Conversations <span id="conversation-count" class="count">0</span></button></nav>
+<nav class="tabs" aria-label="Reviewer sections"><button class="tab is-active" type="button" data-tab="approvals" aria-selected="true">Approval queue <span id="approval-count" class="count">0</span></button><button class="tab" type="button" data-tab="objects" aria-selected="false">Object inventory <span id="object-count" class="count">0</span></button><button class="tab" type="button" data-tab="decisions" aria-selected="false">Decision history</button><button class="tab" type="button" data-tab="conversations" aria-selected="false">Conversations <span id="conversation-count" class="count">0</span></button><button class="tab" type="button" data-tab="revisions" aria-selected="false">Mapping preview <span id="revision-count" class="count">0</span></button></nav>
 <section id="panel-approvals" class="content-panel" aria-labelledby="approvals-heading"><div class="section-heading"><div><h3 id="approvals-heading">Pending approval requests</h3><p class="muted">Approval records are bound to a project, revision, tool, and draft hash.</p></div></div><div class="notice">Approving issues a signed approval receipt. It does not itself apply the mapping to the game server.</div><div id="approvals-list" class="card-list"><p class="empty-state">Load a project to view pending requests.</p></div></section>
 <section id="panel-objects" class="content-panel" aria-labelledby="objects-heading" hidden><div class="section-heading"><div><h3 id="objects-heading">Server object inventory</h3><p class="muted">Inspect tracked object state and lifecycle records. This panel does not change game-world objects.</p></div><label class="filter-label">Status<select id="object-filter"><option value="all">All statuses</option><option value="active">Active</option><option value="outcome_unknown">Outcome unknown</option><option value="create_pending">Create pending</option><option value="destroy_pending">Destroy pending</option><option value="destroyed">Destroyed</option><option value="restore_pending">Restore pending</option><option value="not_created">Not created</option><option value="missing_after_restart">Missing after restart</option></select></label></div>
 <div id="objects-list" class="card-list"><p class="empty-state">Load a project to inspect objects.</p></div><aside id="object-inspector" class="inspector" aria-live="polite" hidden><div class="section-heading"><h3>Object inspection</h3><button id="close-inspector" class="button button--quiet" type="button">Close</button></div><div id="object-detail"></div><h4>Lifecycle events</h4><div id="object-events" class="event-list"></div></aside></section>
@@ -20,6 +20,21 @@
 <section id="panel-conversations" class="content-panel" aria-labelledby="conversations-heading" hidden>
 <div class="section-heading"><div><h3 id="conversations-heading">Project conversations</h3><p class="muted">Read-only history for your authenticated actor in this exact server/project scope. Other actors’ conversations are not included.</p></div></div>
 <div class="conversation-workspace"><div id="conversation-list" class="conversation-list"><p class="empty-state">Load a project to view conversations.</p></div><section id="conversation-detail" class="conversation-detail" aria-live="polite"><p class="empty-state">Select a conversation to inspect its message history.</p></section></div>
+</section>
+<section id="panel-revisions" class="content-panel" aria-labelledby="revisions-heading" hidden>
+<div class="section-heading"><div><h3 id="revisions-heading">Immutable mapping revisions</h3><p class="muted">Inspect stored transforms and compare a revision with its parent.</p></div></div>
+<div class="revision-workspace">
+<aside id="revision-list" class="revision-list"><p class="empty-state">Load a project to view mapping revisions.</p></aside>
+<section class="revision-preview">
+<p id="revision-placeholder" class="empty-state">Select an immutable revision to preview its position and rotation.</p>
+<div id="revision-inspector" hidden>
+<dl id="revision-meta" class="revision-meta"></dl>
+<div class="preview-surface"><canvas id="revision-preview-canvas" height="360" aria-label="Isometric mapping preview"></canvas></div>
+<p id="revision-preview-caption" class="muted preview-caption"></p>
+<p class="muted preview-disclaimer">Schematic geometry only: model IDs are labels, not loaded GTA assets. This preview does not read or modify the live game world.</p>
+</div>
+</section>
+</div>
 </section>
 <footer class="page-footer">Human reviewer actions are checked again by the host-admin service. Browser-provided identities and permissions are never trusted.</footer>
 </section></main></body></html>

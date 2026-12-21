@@ -53,6 +53,8 @@ export type MappingHostAdminHttpService = Pick<
   | "listAccessibleProjects"
   | "listConversations"
   | "getConversation"
+  | "listMappingRevisions"
+  | "getMappingRevision"
   | "listApprovalRequests"
   | "listApprovalDecisions"
   | "approveRequest"
@@ -132,6 +134,8 @@ type HostAdminRoute =
   | { readonly kind: "scopes" }
   | { readonly kind: "overview"; readonly scope: MappingTemplateScope }
   | { readonly kind: "conversations"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "revisions"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "revision"; readonly scope: MappingTemplateScope; readonly revisionId: string }
   | { readonly kind: "approvals"; readonly scope: MappingTemplateScope }
   | { readonly kind: "decisions"; readonly scope: MappingTemplateScope }
   | { readonly kind: "approve"; readonly scope: MappingTemplateScope; readonly approvalRequestId: string }
@@ -183,6 +187,13 @@ function parseRoute(pathname: string): HostAdminRoute | undefined {
   }
   if (tail.length === 1 && tail[0] === "conversations") {
     return { kind: "conversations", scope };
+  }
+  if (tail.length === 1 && tail[0] === "revisions") {
+    return { kind: "revisions", scope };
+  }
+  const revisionId = tail[1];
+  if (tail.length === 2 && tail[0] === "revisions" && revisionId && UUID_PATTERN.test(revisionId)) {
+    return { kind: "revision", scope, revisionId };
   }
   if (tail.length === 1 && tail[0] === "approvals") {
     return { kind: "approvals", scope };
@@ -716,6 +727,30 @@ export class HttpMappingHostAdminGateway {
         const data = sessionId === null
           ? await this.service.listConversations(principal, scope, limit)
           : await this.service.getConversation(principal, scope, sessionId, limit);
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "revisions" && scope) {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.listMappingRevisions(
+          principal,
+          scope,
+          getLimit(url, "limit", 50, 100)
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "revision" && scope) {
+        assertAllowedQuery(url, []);
+        const data = await this.service.getMappingRevision(principal, scope, route.revisionId);
+        if (!data) {
+          this.sendJson(response, 404, {
+            error: { code: "MAPPING_REVISION_NOT_FOUND", message: "Mapping revision was not found in this project." }
+          });
+          return;
+        }
         this.sendJson(response, 200, { ok: true, data });
         return;
       }
