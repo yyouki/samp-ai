@@ -6,7 +6,9 @@ import {
 } from "../src/security/mapping-host-admin-service.js";
 import type { TrustedRequestPrincipal } from "../src/security/execution-context-factory.js";
 import type {
+  ApprovalReviewDecision,
   ApprovalReviewQueryOptions,
+  ApprovalReviewRequest,
   ApprovalReviewSnapshot
 } from "../src/security/approval-review-query-service.js";
 import type { MappingTemplateScope } from "../src/mapping/object-group-templates.js";
@@ -75,6 +77,24 @@ function createHarness() {
         const args = [principalArg, serverInstanceId, projectId, options];
         calls.push({ method: "getSnapshot", args });
         return approvalSnapshot;
+      },
+      async listRequests(
+        principalArg: TrustedRequestPrincipal,
+        serverInstanceId: string,
+        projectId: string,
+        options?: ApprovalReviewQueryOptions
+      ): Promise<readonly ApprovalReviewRequest[]> {
+        calls.push({ method: "listRequests", args: [principalArg, serverInstanceId, projectId, options] });
+        return [];
+      },
+      async listDecisions(
+        principalArg: TrustedRequestPrincipal,
+        serverInstanceId: string,
+        projectId: string,
+        limit?: number
+      ): Promise<readonly ApprovalReviewDecision[]> {
+        calls.push({ method: "listDecisions", args: [principalArg, serverInstanceId, projectId, limit] });
+        return [];
       }
     } as unknown as TrustedMappingHostAdminPorts["approvalReview"],
     approvalAuthority: {
@@ -130,6 +150,27 @@ function createHarness() {
   return { service: new TrustedMappingHostAdminService(ports), calls };
 }
 
+test("approval queue and decision history can be queried without inventory access", async () => {
+  const harness = createHarness();
+  const requests = await harness.service.listApprovalRequests(
+    principal,
+    scope.serverInstanceId,
+    scope.projectId,
+    { status: "pending", limit: 15 }
+  );
+  const decisions = await harness.service.listApprovalDecisions(
+    principal,
+    scope.serverInstanceId,
+    scope.projectId,
+    20
+  );
+
+  assert.deepEqual(requests, []);
+  assert.deepEqual(decisions, []);
+  assert.deepEqual(harness.calls.map((call) => call.method), ["listRequests", "listDecisions"]);
+  assert.deepEqual(harness.calls[0]?.args, [principal, scope.serverInstanceId, scope.projectId, { status: "pending", limit: 15 }]);
+  assert.deepEqual(harness.calls[1]?.args, [principal, scope.serverInstanceId, scope.projectId, 20]);
+});
 test("project overview combines scoped approval and inventory reads", async () => {
   const harness = createHarness();
   const overview = await harness.service.getProjectOverview(principal, scope, {

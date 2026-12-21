@@ -16,7 +16,9 @@ import type {
   SignedApprovalReceipt
 } from "./approval-authority.js";
 import type {
+  ApprovalReviewDecision,
   ApprovalReviewQueryOptions,
+  ApprovalReviewRequest,
   ApprovalReviewSnapshot,
   TrustedMappingApprovalReviewService
 } from "./approval-review-query-service.js";
@@ -48,7 +50,10 @@ export interface MappingHostAdminOverview {
 }
 
 export interface TrustedMappingHostAdminPorts {
-  readonly approvalReview: Pick<TrustedMappingApprovalReviewService, "getSnapshot">;
+  readonly approvalReview: Pick<
+    TrustedMappingApprovalReviewService,
+    "getSnapshot" | "listRequests" | "listDecisions"
+  >;
   readonly approvalAuthority: Pick<Ed25519ApprovalAuthority, "approve">;
   readonly approvalDecisions: Pick<TrustedMappingApprovalDecisionService, "reject">;
   readonly inventory: Pick<
@@ -83,6 +88,33 @@ function validateObjectQuery(
 export class TrustedMappingHostAdminService {
   constructor(private readonly ports: TrustedMappingHostAdminPorts) {}
 
+  async listApprovalRequests(
+    principal: TrustedRequestPrincipal,
+    serverInstanceId: string,
+    projectId: string,
+    options: ApprovalReviewQueryOptions = {}
+  ): Promise<readonly ApprovalReviewRequest[]> {
+    return this.ports.approvalReview.listRequests(
+      principal,
+      serverInstanceId,
+      projectId,
+      options
+    );
+  }
+
+  async listApprovalDecisions(
+    principal: TrustedRequestPrincipal,
+    serverInstanceId: string,
+    projectId: string,
+    limit = 100
+  ): Promise<readonly ApprovalReviewDecision[]> {
+    return this.ports.approvalReview.listDecisions(
+      principal,
+      serverInstanceId,
+      projectId,
+      limit
+    );
+  }
   async getProjectOverview(
     principal: TrustedRequestPrincipal,
     scope: MappingTemplateScope,

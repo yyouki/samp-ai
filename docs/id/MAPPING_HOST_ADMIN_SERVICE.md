@@ -11,7 +11,7 @@
 - pembacaan inventory object serta riwayat lifecycle event;
 - rekonsiliasi eksplisit untuk object berstatus `outcome_unknown` setelah operator memeriksa game server yang sebenarnya.
 
-Overview menjalankan dua pembacaan yang diotorisasi secara terpisah. Ini bukan transaksi database lintas-store atau snapshot pada satu titik waktu.
+Facade juga menyediakan pembacaan antrean approval dan riwayat keputusan secara terpisah, sehingga reviewer dengan permission `mapping.approve` tidak memerlukan akses inventory. Overview gabungan menjalankan dua pembacaan yang diotorisasi secara terpisah dan karena itu memerlukan kedua domain permission. Ini bukan transaksi database lintas-store atau snapshot pada satu titik waktu.
 
 ## Integrasi
 

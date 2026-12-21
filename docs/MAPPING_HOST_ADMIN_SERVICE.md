@@ -11,7 +11,7 @@
 - object inventory reads and lifecycle-event history;
 - explicit reconciliation of an `outcome_unknown` object after an operator has inspected the actual game server.
 
-The overview performs two independently authorized reads. It is not a cross-store or point-in-time database transaction.
+The facade exposes approval request and decision-history reads separately, so a reviewer with the `mapping.approve` permission does not also need inventory access. The combined overview performs two independently authorized reads and therefore requires both permission domains. It is not a cross-store or point-in-time database transaction.
 
 ## Wiring
 
