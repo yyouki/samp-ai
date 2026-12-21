@@ -338,9 +338,12 @@ test("a revision owned by another project is indistinguishable from a missing re
   const harness = createHarness();
   const history = (harness.service as unknown as { ports: { revisionHistory: { getRevision(id: string): Promise<MappingDraftRevision | undefined> } } }).ports.revisionHistory;
   const original = history.getRevision.bind(history);
-  history.getRevision = async (id) => id === revisionId
-    ? { ...mappingRevision, projectId: "another-project" }
-    : original(id);
+  history.getRevision = async (id) => {
+    harness.calls.push({ method: "getRevision", args: [id] });
+    return id === revisionId
+      ? { ...mappingRevision, projectId: "another-project" }
+      : original(id);
+  };
 
   const result = await harness.service.getMappingRevision(principal, scope, revisionId);
   assert.equal(result, undefined);

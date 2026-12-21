@@ -36,12 +36,19 @@ const REVISION = {
   createdAt: "2026-12-21T00:00:00.000Z"
 };
 const PARENT_REVISION = {
-  ...REVISION,
-  revisionId: PARENT_REVISION_ID,
-  parentRevisionId: undefined,
+  serverInstanceId: SERVER,
+  projectId: PROJECT,
+  draftId: "hospital-draft",
+  objectId: OBJECT_ID,
+  modelId: 19377,
   position: { x: 9, y: 20, z: 5 },
   rotation: { x: 0, y: 0, z: 45 },
+  interiorId: 0,
+  virtualWorldId: 0,
+  revisionId: PARENT_REVISION_ID,
+  sourceRequestId: "hospital-source-0001",
   contentHash: "b".repeat(64),
+  createdBy: "mapping-author",
   createdAt: "2026-12-20T00:00:00.000Z"
 };
 const PRINCIPAL: TrustedRequestPrincipal = { subject: "reviewer-01" };
