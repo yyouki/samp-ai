@@ -329,6 +329,33 @@ export class PostgresMappingHostAdminScopeDiscovery {
       limit
     );
   }
+  async assertCanAccessProject(
+    principal: TrustedRequestPrincipal,
+    scope: { readonly serverInstanceId: string; readonly projectId: string }
+  ): Promise<void> {
+    if (
+      !principal ||
+      typeof principal.subject !== "string" ||
+      principal.subject.trim().length === 0
+    ) {
+      fail("An authenticated host principal is required for project access.", "TRUSTED_IDENTITY_REQUIRED");
+    }
+    const actor = await this.actors.resolve(
+      principal.subject,
+      scope.serverInstanceId,
+      scope.projectId
+    );
+    if (actor.id !== principal.subject) {
+      fail("Permission resolver returned a different actor identity.", "ACTOR_IDENTITY_MISMATCH");
+    }
+    if (
+      !actor.permissions.includes("mapping.approve") ||
+      !actor.permissions.includes("mapping.objects.manage")
+    ) {
+      fail("Conversation history requires reviewer and object-inventory permissions.", "HOST_ADMIN_SCOPE_PERMISSION_DENIED");
+    }
+  }
+
 }
 
 /** Adapts the host-established principal contract to the shared actor permission resolver. */

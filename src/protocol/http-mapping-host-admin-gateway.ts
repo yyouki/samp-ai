@@ -51,6 +51,8 @@ export type MappingHostAdminHttpService = Pick<
   TrustedMappingHostAdminService,
   | "getProjectOverview"
   | "listAccessibleProjects"
+  | "listConversations"
+  | "getConversation"
   | "listApprovalRequests"
   | "listApprovalDecisions"
   | "approveRequest"
@@ -129,6 +131,7 @@ type HostAdminRoute =
   | { readonly kind: "health" }
   | { readonly kind: "scopes" }
   | { readonly kind: "overview"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "conversations"; readonly scope: MappingTemplateScope }
   | { readonly kind: "approvals"; readonly scope: MappingTemplateScope }
   | { readonly kind: "decisions"; readonly scope: MappingTemplateScope }
   | { readonly kind: "approve"; readonly scope: MappingTemplateScope; readonly approvalRequestId: string }
@@ -177,6 +180,9 @@ function parseRoute(pathname: string): HostAdminRoute | undefined {
 
   if (tail.length === 1 && tail[0] === "overview") {
     return { kind: "overview", scope };
+  }
+  if (tail.length === 1 && tail[0] === "conversations") {
+    return { kind: "conversations", scope };
   }
   if (tail.length === 1 && tail[0] === "approvals") {
     return { kind: "approvals", scope };
@@ -699,6 +705,17 @@ export class HttpMappingHostAdminGateway {
           principal,
           getLimit(url, "limit", 200, 200)
         );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "conversations" && scope) {
+        assertAllowedQuery(url, ["limit", "sessionId"]);
+        const sessionId = url.searchParams.get("sessionId");
+        const limit = getLimit(url, "limit", sessionId === null ? 50 : 100, 100);
+        const data = sessionId === null
+          ? await this.service.listConversations(principal, scope, limit)
+          : await this.service.getConversation(principal, scope, sessionId, limit);
         this.sendJson(response, 200, { ok: true, data });
         return;
       }
