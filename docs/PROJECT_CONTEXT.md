@@ -156,6 +156,10 @@ The PostgreSQL server-object inventory supports host-authorized restart observat
 
 The PostgreSQL server-object inventory now has an explicit recreation path for `missing_after_restart` records. `MappingPreviewEditOrchestrator.requestRecreationApproval` reloads and validates the immutable revision, exact server/project scope, and snapshot before requesting approval under tool ID `mapping.recreate_after_restart`. The requester must hold `mapping.apply` and `mapping.objects.manage`; the reviewer must be a different actor. `enqueueApprovedRecreationAndTrack` requires an Ed25519 receipt with approval request ID, receipt ID, revision ID, key ID, and expiry, then passes it through `PermissionEngine`/the trusted approval verifier before writing inventory state or dispatching. The PostgreSQL transition only accepts `missing_after_restart`, stores approval request ID, receipt ID, and `approved_by` on a `recreation_approved` lifecycle event, and moves the record to `restore_pending` before dispatch. A matching terminal adapter result moves it to `active` and increments generation. Ambiguous restore results are fenced as `outcome_unknown` and never automatically retried. The Pawn reference restore action currently supports global objects only (interior 0 / virtual world 0). This is not exactly-once execution and does not add a production reviewer UI or public admin API.
 
+## Host-admin project scope discovery
+
+The host-admin gateway exposes `GET /v1/host-admin/scopes?limit=200`. It derives the actor only from the authenticated host principal and returns exact project scopes for which the actor has both `mapping.approve` and `mapping.objects.manage`. The query reads active project-specific PostgreSQL permission grants; it does not expose grantor/reason/audit metadata and never expands server-wide grants into project IDs. The dashboard can select discovered scopes or keep manual ID entry for server-wide access. This is discovery convenience only: downstream reviewer and inventory services independently enforce permissions on every request.
+
 ## Working conventions for future sessions
 
 1. Start by reading this file, `README.md`, `docs/ROADMAP.md`, and the relevant action/runtime guide.
@@ -169,7 +173,8 @@ The PostgreSQL server-object inventory now has an explicit recreation path for `
 
 ## Next recommended work
 
-1. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
+1. Extend the dashboard beyond reviewer operations with project conversation browsing, visual mapping previews, TextDraw editing, and an authorized audit explorer.
+2. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
 2. Build a runnable backend host and secure admin interface that wires the AI agent, trusted actor resolver, task queue, editor orchestrator, and approval request/verification ports.
 3. Integrate the Ed25519 approval authority and trusted rejection service with a production identity provider, protected secret manager, reviewer UI, and operational audit workflow; add production actor authentication and a durable server-object inventory. Retain conservative operation-ledger behavior and require manual reconciliation for unknown native outcomes. A future Rust storage service remains optional, not required for the TypeScript core.
 4. Add production credentials, signed approval receipts, operational approval/budget dashboards, and a recoverable server-object inventory. Provider budget administration now has a host authorizer interface and transactional policy-change audit; production identity and HTTP host wiring remain external responsibilities.

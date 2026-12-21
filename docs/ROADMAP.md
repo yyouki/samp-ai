@@ -139,7 +139,8 @@ The protocol and conformance tests should lead; additional adapters should not i
 
 ## Phase 8 — Dashboard and ecosystem
 - [x] Initial same-origin reviewer workspace for the approval queue, decision history, project scope, and read-only server-object inspection.
-- [ ] Complete dashboard for project discovery, conversations, visual mapping previews, TextDraw editing, and unified audit exploration.
+- [x] Discover exact server/project scopes from active actor grants requiring both reviewer and object-inventory permissions; retain manual entry for server-wide grants.
+- [ ] Complete dashboard for conversations, visual mapping previews, TextDraw editing, and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.

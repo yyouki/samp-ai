@@ -7,6 +7,7 @@
 This module connects a host-authenticated actor principal to permissions granted for an exact server and optionally one project:
 
 - `PostgresActorPermissionResolver` implements `ActorPermissionResolver` and resolves only active grants for the actor/server.
+- `listProjectScopes(actorId, requiredPermissions, limit)` returns only exact project scopes containing every requested active permission; it never expands server-wide grants into guessed project IDs.
 - Server-level grants (`project_id IS NULL`) apply to projects on that server. Project-specific grants apply only to that exact project.
 - `PostgresApprovalReviewerResolver` adapts the trusted principal contract used by the Ed25519 authority and reviewer services.
 - `PostgresActorPermissionGrantStore` persists grants/revocations and writes matching audit events in the same transaction.
@@ -59,5 +60,5 @@ For tamper resistance, the application runtime role should have SELECT on the gr
 
 - This is not an identity provider, OIDC implementation, session manager, or user directory.
 - It does not trust actor IDs, role lists, or permission arrays from AI output, adapter payloads, or browser request bodies.
-- The resolver returns an empty permission list when no active grant exists.
+- The resolver returns an empty permission list when no active grant exists. Project discovery validates a bounded list of required permission IDs and returns at most 200 exact project scopes.
 - This does not change the separate approval receipt, audit decision, or game-side operation-ledger guarantees.
