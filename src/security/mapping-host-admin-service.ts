@@ -2,7 +2,10 @@ import { SampAiError } from "../core/errors.js";
 import type { AgentMessage } from "../agent/contracts.js";
 import type { AgentConversationSummary } from "../agent/postgres-conversation-store.js";
 import type { MappingTemplateScope } from "../mapping/object-group-templates.js";
-import type { MappingDraftRevision } from "../mapping/preview-edit-orchestrator.js";
+import type {
+  MappingDraftRevision,
+  MappingDraftSceneSummary
+} from "../mapping/preview-edit-orchestrator.js";
 import type {
   MappingServerObjectInventoryEvent,
   MappingServerObjectInventoryRecord,
@@ -61,7 +64,30 @@ export interface HostAdminMappingRevisionHistory {
     projectId: string,
     limit: number
   ): Promise<readonly MappingDraftRevision[]>;
+  listDraftSummaries(
+    serverInstanceId: string,
+    projectId: string,
+    limit: number
+  ): Promise<readonly MappingDraftSceneSummary[]>;
+  listLatestRevisions(
+    serverInstanceId: string,
+    projectId: string,
+    draftId: string,
+    limit: number
+  ): Promise<readonly MappingDraftRevision[]>;
   getRevision(revisionId: string): Promise<MappingDraftRevision | undefined>;
+}
+
+export interface HostAdminMappingSceneObject {
+  readonly revision: MappingDraftRevision;
+  readonly parentRevision: MappingDraftRevision | null;
+}
+
+export interface HostAdminMappingScene {
+  readonly draftId: string;
+  readonly objectCount: number;
+  readonly truncated: boolean;
+  readonly objects: readonly HostAdminMappingSceneObject[];
 }
 
 const OBJECT_STATUSES = new Set<MappingServerObjectStatus>([
@@ -370,6 +396,118 @@ export class TrustedMappingHostAdminService {
       seen.add(snapshot.revisionId);
       return snapshot;
     }));
+  }
+
+  async listMappingScenes(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    limit = 50
+  ): Promise<readonly MappingDraftSceneSummary[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      fail("Mapping scene list limit must be between 1 and 100.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    const history = await this.assertMappingRevisionAccess(principal, scope);
+    const summaries = await history.listDraftSummaries(scope.serverInstanceId, scope.projectId, limit);
+    if (!Array.isArray(summaries) || summaries.length > limit) {
+      fail("Mapping scene history returned an invalid list.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
+    const seen = new Set<string>();
+    return Object.freeze(summaries.map((summary) => {
+      if (
+        !summary ||
+        typeof summary.draftId !== "string" ||
+        !HOST_ADMIN_IDENTIFIER_PATTERN.test(summary.draftId) ||
+        !Number.isInteger(summary.objectCount) ||
+        summary.objectCount < 1 ||
+        !Number.isFinite(Date.parse(summary.updatedAt))
+      ) {
+        fail("Mapping scene history returned a malformed summary.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+      }
+      if (seen.has(summary.draftId)) {
+        fail("Mapping scene history returned duplicate draft IDs.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+      }
+      seen.add(summary.draftId);
+      return Object.freeze({
+        draftId: summary.draftId,
+        objectCount: summary.objectCount,
+        updatedAt: new Date(summary.updatedAt).toISOString()
+      });
+    }));
+  }
+
+  async getMappingScene(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    draftId: string,
+    limit = 100
+  ): Promise<HostAdminMappingScene | undefined> {
+    if (
+      typeof draftId !== "string" ||
+      !HOST_ADMIN_IDENTIFIER_PATTERN.test(draftId) ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 200
+    ) {
+      fail("Mapping scene ID or object limit is invalid.", "MAPPING_HOST_ADMIN_QUERY_INVALID");
+    }
+    const history = await this.assertMappingRevisionAccess(principal, scope);
+    const summaries = await history.listDraftSummaries(scope.serverInstanceId, scope.projectId, 100);
+    if (!Array.isArray(summaries) || summaries.length > 100) {
+      fail("Mapping scene history returned an invalid draft summary list.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
+    const summary = summaries.find((item) => item.draftId === draftId);
+    if (!summary) return undefined;
+    if (!Number.isInteger(summary.objectCount) || summary.objectCount < 1 || !Number.isFinite(Date.parse(summary.updatedAt))) {
+      fail("Mapping scene history returned an invalid object count or timestamp.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
+
+    const revisions = await history.listLatestRevisions(
+      scope.serverInstanceId,
+      scope.projectId,
+      draftId,
+      limit
+    );
+    if (!Array.isArray(revisions) || revisions.length > limit) {
+      fail("Mapping scene history returned an invalid object list.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
+    if (summary.objectCount > 0 && revisions.length === 0) {
+      fail("Mapping scene summary and object history are inconsistent.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+    }
+
+    const objectIds = new Set<string>();
+    const snapshots = revisions.map((revision) => {
+      const snapshot = freezeMappingRevision(revision, scope);
+      if (snapshot.draftId !== draftId || objectIds.has(snapshot.objectId)) {
+        fail("Mapping scene contains an out-of-draft or duplicate object revision.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+      }
+      objectIds.add(snapshot.objectId);
+      return snapshot;
+    });
+
+    const objects = await Promise.all(snapshots.map(async (revision) => {
+      let parentRevision: MappingDraftRevision | null = null;
+      if (revision.parentRevisionId) {
+        const parent = await history.getRevision(revision.parentRevisionId);
+        if (parent) {
+          if (
+            parent.serverInstanceId !== scope.serverInstanceId ||
+            parent.projectId !== scope.projectId ||
+            parent.objectId !== revision.objectId
+          ) {
+            fail("Mapping scene parent does not match its immutable project/object scope.", "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID");
+          }
+          parentRevision = freezeMappingRevision(parent, scope);
+        }
+      }
+      return Object.freeze({ revision, parentRevision });
+    }));
+
+    return Object.freeze({
+      draftId,
+      objectCount: summary.objectCount,
+      truncated: snapshots.length < summary.objectCount,
+      objects: Object.freeze(objects)
+    });
   }
 
   async getMappingRevision(

@@ -110,3 +110,15 @@ The authenticated dashboard uses:
 Each request rechecks the authenticated principal's project permissions before reading storage. Revision IDs are UUIDs, history is capped at 100 entries, and a revision belonging to another server/project is reported as not found. Parent comparison is limited to the same project and object.
 
 The browser draws an isometric schematic from the stored position and rotation. It labels the model ID but does not load GTA model meshes: the host-curated catalog stores model metadata/provenance, not game geometry. The preview is read-only and never enqueues adapter tasks, applies drafts, or inspects live world state. Approval and application remain separate workflows.
+
+
+## Multi-object scene preview
+
+The reviewer dashboard can group revisions by their shared `draftId`. The host-admin history port adds:
+
+- `listDraftSummaries(serverInstanceId, projectId, limit)` to return bounded groups and distinct object counts;
+- `listLatestRevisions(serverInstanceId, projectId, draftId, limit)` to return the latest immutable revision for each object in the selected draft.
+
+The PostgreSQL implementation uses a grouped count for the scene list and `DISTINCT ON (object_id)` for the latest-per-object selection. The host service rechecks the authenticated principal's project permissions before every scene read, validates each revision's server/project/draft scope, and caps a scene response at 200 objects.
+
+The preview compares each selected object's latest revision with that object's own recorded parent. These per-object parent links are not a transactional scene snapshot: the current revision schema does not record one atomic multi-object scene commit. The dashboard labels this limitation and remains read-only. It does not enqueue adapter tasks or apply any object changes.

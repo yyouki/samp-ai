@@ -177,7 +177,7 @@ The reviewer dashboard exposes read-only conversation list and transcript routes
 
 ## Next recommended work
 
-1. Extend the dashboard with TextDraw editing and an authorized audit explorer; read-only mapping revision previews and an own-actor project conversation workspace are available when their PostgreSQL stores are wired by the host.
+1. Extend the dashboard with TextDraw editing and an authorized audit explorer; read-only revision and multi-object scene previews plus the own-actor conversation workspace are available when their PostgreSQL stores are wired by the host.
 2. Compile the Pawn reference filterscript against the exact target SA-MP/open.mp compiler, includes, and plugin binaries; then live-test connection lifecycle, preview replacement, edit final/cancel, unload, and uncertain HTTP results.
 2. Build a runnable backend host and secure admin interface that wires the AI agent, trusted actor resolver, task queue, editor orchestrator, and approval request/verification ports.
 3. Integrate the Ed25519 approval authority and trusted rejection service with a production identity provider, protected secret manager, reviewer UI, and operational audit workflow; add production actor authentication and a durable server-object inventory. Retain conservative operation-ledger behavior and require manual reconciliation for unknown native outcomes. A future Rust storage service remains optional, not required for the TypeScript core.
@@ -190,3 +190,8 @@ The reviewer dashboard exposes read-only conversation list and transcript routes
 ## Host-admin mapping revision preview
 
 The reviewer dashboard includes a read-only mapping revision browser. Host wiring injects `PostgresMappingDraftRevisionStore` as `revisionHistory` and retains the permission-backed `scopeDiscovery`. The host-admin service rechecks project permission before list/detail reads, validates exact server/project ownership, and returns only a same-project/same-object parent revision for comparison. The API caps the history list at 100 entries. The browser draws an isometric schematic from position/rotation values; model IDs are labels only because no GTA geometry is stored in the model catalog. The preview never creates adapter tasks or mutates live world state.
+
+
+## Host-admin multi-object scene preview
+
+The dashboard exposes scene summary/detail routes for immutable mapping drafts. A scene is a group of object revisions sharing `draftId`; PostgreSQL returns the latest revision per `objectId` within that group. The service rechecks project permissions before each read and caps details at 200 objects. Each object is compared with its own parent revision. This is not an atomic multi-object scene snapshot because the current storage schema has no scene-level commit record. The isometric canvas remains schematic (model IDs only) and read-only; no adapter task or live-world mutation is performed.

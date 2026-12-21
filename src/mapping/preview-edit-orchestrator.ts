@@ -37,6 +37,12 @@ export interface MappingDraftContent {
   readonly virtualWorldId: number;
 }
 
+export interface MappingDraftSceneSummary {
+  readonly draftId: string;
+  readonly objectCount: number;
+  readonly updatedAt: string;
+}
+
 export interface MappingDraftRevision extends MappingDraftContent {
   readonly serverInstanceId: string;
   readonly revisionId: string;

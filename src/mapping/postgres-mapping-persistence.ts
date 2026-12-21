@@ -6,6 +6,7 @@ import type {
   MappingApprovalRequestPort,
   MappingDraftContent,
   MappingDraftRevision,
+  MappingDraftSceneSummary,
   MappingDraftRevisionStore,
   CreateMappingDraftRevisionInput
 } from "./preview-edit-orchestrator.js";
@@ -317,6 +318,66 @@ export class PostgresMappingDraftRevisionStore implements MappingDraftRevisionSt
       );
       const row = result.rows[0] as MappingRevisionRow | undefined;
       return row ? mapRevisionRow(row) : undefined;
+    });
+  }
+
+  async listDraftSummaries(
+    serverInstanceId: string,
+    projectId: string,
+    limit = 100
+  ): Promise<readonly MappingDraftSceneSummary[]> {
+    assertIdentifier(serverInstanceId, "serverInstanceId");
+    assertIdentifier(projectId, "projectId");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new SampAiError("Mapping scene summary limit must be between 1 and 100.", "MAPPING_STORAGE_QUERY_INVALID");
+    }
+    return withClient(this.pool, async (client) => {
+      const result = await client.query(
+        "SELECT draft_id, COUNT(DISTINCT object_id)::int AS object_count, " +
+        "MAX(created_at) AS updated_at " +
+        "FROM samp_ai_mapping_draft_revisions " +
+        "WHERE server_instance_id = $1 AND project_id = $2 " +
+        "GROUP BY draft_id ORDER BY MAX(created_at) DESC, draft_id ASC LIMIT $3",
+        [serverInstanceId, projectId, limit]
+      );
+      return Object.freeze(result.rows.map((row) => {
+        const draftId = String(row.draft_id);
+        const objectCount = Number(row.object_count);
+        if (!IDENTIFIER_PATTERN.test(draftId) || !Number.isInteger(objectCount) || objectCount < 1) {
+          throw new SampAiError("PostgreSQL returned an invalid mapping scene summary.", "MAPPING_STORAGE_ROW_INVALID");
+        }
+        return Object.freeze({
+          draftId,
+          objectCount,
+          updatedAt: parseTimestamp(row.updated_at, "updated_at")
+        });
+      }));
+    });
+  }
+
+  async listLatestRevisions(
+    serverInstanceId: string,
+    projectId: string,
+    draftId: string,
+    limit = 100
+  ): Promise<readonly MappingDraftRevision[]> {
+    assertIdentifier(serverInstanceId, "serverInstanceId");
+    assertIdentifier(projectId, "projectId");
+    assertIdentifier(draftId, "draftId");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      throw new SampAiError("Mapping scene object limit must be between 1 and 200.", "MAPPING_STORAGE_QUERY_INVALID");
+    }
+    return withClient(this.pool, async (client) => {
+      const result = await client.query(
+        "WITH latest_per_object AS (" +
+          "SELECT DISTINCT ON (object_id) * FROM samp_ai_mapping_draft_revisions " +
+          "WHERE server_instance_id = $1 AND project_id = $2 AND draft_id = $3 " +
+          "ORDER BY object_id, created_at DESC, revision_id DESC" +
+        ") SELECT * FROM latest_per_object " +
+        "ORDER BY created_at DESC, revision_id DESC LIMIT $4",
+        [serverInstanceId, projectId, draftId, limit]
+      );
+      return Object.freeze(result.rows.map((row) => mapRevisionRow(row as MappingRevisionRow)));
     });
   }
 

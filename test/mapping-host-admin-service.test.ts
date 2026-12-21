@@ -54,6 +54,31 @@ const mappingRevision: MappingDraftRevision = {
   createdAt: "2026-12-21T00:00:00.000Z"
 };
 
+const secondParentRevisionId = "55b62f9f-8db7-42d4-9f08-a7f3d37db5b4";
+const secondRevisionId = "dc8f26af-4e66-4e16-b5a4-11e0e5f2be9d";
+const secondParentRevision: MappingDraftRevision = {
+  ...parentRevision,
+  objectId: "hospital-door-01",
+  modelId: 19376,
+  revisionId: secondParentRevisionId,
+  sourceRequestId: "hospital-door-source-0001",
+  position: { x: 12, y: 23, z: 5 }
+};
+const secondMappingRevision: MappingDraftRevision = {
+  ...secondParentRevision,
+  revisionId: secondRevisionId,
+  parentRevisionId: secondParentRevisionId,
+  sourceRequestId: "hospital-door-source-0002",
+  position: { x: 13, y: 23, z: 5 },
+  createdAt: "2026-12-21T00:02:00.000Z",
+  contentHash: "c".repeat(64)
+};
+const sceneSummary = {
+  draftId: "hospital-draft",
+  objectCount: 2,
+  updatedAt: "2026-12-21T00:02:00.000Z"
+};
+
 const approvalSnapshot: ApprovalReviewSnapshot = {
   requests: [],
   decisions: []
@@ -118,10 +143,20 @@ function createHarness(options: {
         calls.push({ method: "listRevisions", args: [serverInstanceId, projectId, limit] });
         return [mappingRevision];
       },
+      async listDraftSummaries(serverInstanceId, projectId, limit) {
+        calls.push({ method: "listDraftSummaries", args: [serverInstanceId, projectId, limit] });
+        return [sceneSummary];
+      },
+      async listLatestRevisions(serverInstanceId, projectId, draftId, limit) {
+        calls.push({ method: "listLatestRevisions", args: [serverInstanceId, projectId, draftId, limit] });
+        return [secondMappingRevision, mappingRevision];
+      },
       async getRevision(id) {
         calls.push({ method: "getRevision", args: [id] });
         if (id === revisionId) return mappingRevision;
         if (id === parentRevisionId) return parentRevision;
+        if (id === secondRevisionId) return secondMappingRevision;
+        if (id === secondParentRevisionId) return secondParentRevision;
         return undefined;
       }
     },
@@ -310,6 +345,84 @@ test("mapping revision detail returns only same-scope parent revisions", async (
     { method: "getRevision", args: [revisionId] },
     { method: "getRevision", args: [parentRevisionId] }
   ]);
+});
+
+test("mapping scene list groups object revisions by draft and checks project access", async () => {
+  const harness = createHarness();
+  const result = await harness.service.listMappingScenes(principal, scope, 20);
+
+  assert.deepEqual(result, [sceneSummary]);
+  assert.equal(Object.isFrozen(result), true);
+  assert.deepEqual(harness.calls.slice(0, 2), [
+    { method: "assertCanAccessProject", args: [principal, scope] },
+    { method: "listDraftSummaries", args: [scope.serverInstanceId, scope.projectId, 20] }
+  ]);
+});
+
+test("mapping scene detail includes latest revisions for each object and per-object parents", async () => {
+  const harness = createHarness();
+  const result = await harness.service.getMappingScene(principal, scope, "hospital-draft", 100);
+
+  assert.deepEqual(result, {
+    draftId: "hospital-draft",
+    objectCount: 2,
+    truncated: false,
+    objects: [
+      { revision: secondMappingRevision, parentRevision: secondParentRevision },
+      { revision: mappingRevision, parentRevision }
+    ]
+  });
+  assert.equal(Object.isFrozen(result?.objects), true);
+  assert.deepEqual(harness.calls.map((call) => call.method), [
+    "assertCanAccessProject",
+    "listDraftSummaries",
+    "listLatestRevisions",
+    "getRevision",
+    "getRevision"
+  ]);
+});
+
+test("mapping scene reads stop before storage when project permission is denied", async () => {
+  const harness = createHarness({ denyRevisionAccess: true });
+  await assert.rejects(
+    () => harness.service.listMappingScenes(principal, scope, 10),
+    { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" }
+  );
+  await assert.rejects(
+    () => harness.service.getMappingScene(principal, scope, "hospital-draft", 10),
+    { code: "HOST_ADMIN_SCOPE_PERMISSION_DENIED" }
+  );
+  assert.deepEqual(harness.calls.map((call) => call.method), [
+    "assertCanAccessProject",
+    "assertCanAccessProject"
+  ]);
+});
+
+test("mapping scene draft IDs and object limits are validated before storage", async () => {
+  const harness = createHarness();
+  await assert.rejects(
+    () => harness.service.listMappingScenes(principal, scope, 101),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  await assert.rejects(
+    () => harness.service.getMappingScene(principal, scope, "../other", 10),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  await assert.rejects(
+    () => harness.service.getMappingScene(principal, scope, "hospital-draft", 201),
+    { code: "MAPPING_HOST_ADMIN_QUERY_INVALID" }
+  );
+  assert.equal(harness.calls.length, 0);
+});
+
+test("mapping scene rejects objects that do not belong to the selected draft", async () => {
+  const harness = createHarness();
+  const history = (harness.service as unknown as { ports: { revisionHistory: { listLatestRevisions(...args: unknown[]): Promise<readonly MappingDraftRevision[]> } } }).ports.revisionHistory;
+  history.listLatestRevisions = async () => [{ ...mappingRevision, draftId: "other-draft" }];
+  await assert.rejects(
+    () => harness.service.getMappingScene(principal, scope, "hospital-draft", 10),
+    { code: "HOST_ADMIN_MAPPING_REVISION_RESULT_INVALID" }
+  );
 });
 
 test("mapping revision reads stop before storage when project permission is denied", async () => {

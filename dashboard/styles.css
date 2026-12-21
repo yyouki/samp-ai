@@ -125,3 +125,24 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
   .revision-workspace { grid-template-columns: minmax(0, 1fr); }
   .revision-meta { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Read-only multi-object mapping scene browser. */
+.scene-workspace { display: grid; grid-template-columns: minmax(240px, .68fr) minmax(0, 1.32fr); gap: 18px; align-items: start; }
+.scene-list { display: grid; gap: 10px; min-width: 0; }
+.scene-card { display: grid; gap: 7px; width: 100%; padding: 14px; text-align: left; color: var(--text); border: 1px solid var(--border); border-radius: 12px; background: #121a2c9e; cursor: pointer; }
+.scene-card:hover, .scene-card.is-selected { border-color: var(--accent); background: #1a2740; }
+.scene-card strong, .scene-card small { overflow-wrap: anywhere; }
+.scene-preview { min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: 14px; background: #101827; }
+.scene-summary { margin: 0 0 12px; font-size: .84rem; overflow-wrap: anywhere; }
+.preview-surface--scene { min-height: 360px; }
+#scene-preview-canvas { display: block; width: 100%; height: 520px; }
+.scene-object-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 14px; }
+.scene-object { display: grid; gap: 5px; min-width: 0; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: #182237; }
+.scene-object strong { overflow-wrap: anywhere; font-size: .84rem; }
+.scene-object span, .scene-object small { overflow-wrap: anywhere; font-size: .75rem; }
+@media (max-width: 820px) {
+  .scene-workspace { grid-template-columns: minmax(0, 1fr); }
+  .scene-object-list { grid-template-columns: minmax(0, 1fr); }
+  #scene-preview-canvas { height: 430px; }
+}
