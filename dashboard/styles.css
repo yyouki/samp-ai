@@ -206,3 +206,9 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
 .textdraw-editor-details .textdraw-import-status--warning { color:#f2d18e; }
 .textdraw-editor-details .textdraw-import-status--error { color:#ffb4ba; }
 @media (max-width:600px) { .textdraw-editor-grid { grid-template-columns:minmax(0,1fr); } }
+
+
+/* Direct-manipulation handles on the 640x480 TextDraw design canvas. */
+#textdraw-preview-canvas { cursor:move; touch-action:none; outline-offset:3px; }
+#textdraw-preview-canvas:focus-visible { outline:2px solid var(--accent); }
+.textdraw-canvas-help { margin:0 0 10px; color:var(--muted); font-size:.78rem; line-height:1.5; }

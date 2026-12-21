@@ -53,3 +53,8 @@ Inventaris server-created object PostgreSQL tersedia melalui migration `0012_map
 ## Editor visual TextDraw lokal
 
 Tab preview TextDraw kini menyediakan editor elemen lokal di browser. Pengguna yang berwenang dapat menambah elemen text/panel, memilih elemen, mengubah teks, batas visual, font 0–3, alignment, letter size, warna preview RGBA, flag box/proportional, outline, dan shadow. Edit divalidasi saat input dan baru diterapkan ke layout in-memory setelah disimpan dalam keadaan valid; nilai antara yang tidak valid tidak mengganti layout valid terakhir. Pengguna dapat menghapus elemen selama minimal satu elemen tetap ada, lalu mengekspor layout ke JSON. Fitur ini hanya memakai memori browser: tidak menyimpan draft, membuat revision, mengunggah konten, memanggil adapter/fungsi native TextDraw, atau menerapkan/meng-approve perubahan server. Rendering browser tetap perkiraan, bukan emulator client native.
+
+
+## Interaksi canvas TextDraw
+
+Editor TextDraw lokal kini mendukung manipulasi langsung pada canvas referensi: hit-test urutan terbalik memilih elemen paling atas saat tumpang tindih, drag pointer memindahkan elemen, delapan handle sisi/sudut mengubah ukuran, dan tombol panah menggeser elemen terpilih satu unit desain (Shift + panah memakai sepuluh unit). Operasi geser/resize menjaga batas dalam canvas 640x480, ukuran minimum satu unit, dan mempertahankan layout sumber immutable. Pembatalan pointer mengembalikan layout awal. Semua operasi tetap lokal dan belum disimpan atau diterapkan ke server.

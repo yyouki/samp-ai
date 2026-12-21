@@ -207,3 +207,8 @@ Important boundary: editor `rect` bounds are not native `TextDrawTextSize` value
 ## Local TextDraw visual editor
 
 The TextDraw preview tab now includes a browser-local element editor. Authorized users can add text/panel elements, select elements, edit text, visual bounds, fonts 0-3, alignment, letter size, RGBA preview colors, box/proportional flags, outline, and shadow. Edits are validated on input and committed to the in-memory layout only after a valid save; invalid intermediate values do not replace the last valid layout. Users can remove an element while retaining at least one element, and export the current layout as JSON. This is browser memory only: it does not persist drafts, create revisions, upload content, call adapters/native TextDraw functions, or apply/approve server changes. Browser rendering remains approximate rather than a native client emulator.
+
+
+## TextDraw canvas interaction
+
+The browser-local TextDraw editor now supports direct manipulation on the reference canvas: reverse-order hit testing selects the top-most overlapping element, pointer dragging moves it, eight edge/corner handles resize it, and arrow keys nudge the selected item by one design unit (Shift + arrow uses ten). Move/resize operations clamp bounds to the 640x480 reference canvas, keep a one-unit minimum size, and preserve immutable source layouts. Pointer cancellation restores the starting layout. These operations remain local and are not persisted or applied to a server.
