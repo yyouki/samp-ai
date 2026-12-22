@@ -25,6 +25,8 @@ export interface TextDrawEvidenceDraftInput {
   readonly serverLog: TextDrawEvidenceDraftFile;
   readonly buildInfo: TextDrawEvidenceDraftFile;
   readonly buildInfoText: string;
+  readonly compilerInput: TextDrawEvidenceDraftFile;
+  readonly probeBinary: TextDrawEvidenceDraftFile;
   readonly screenshots: readonly TextDrawEvidenceDraftFile[];
   readonly metadata: TextDrawEvidenceDraftMetadata;
   readonly capturedAt?: string;
@@ -143,6 +145,10 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
   requireText(input.buildInfo.path, "Build provenance path");
   requireHash(input.buildInfo.sha256, /^[a-f0-9]{64}$/, "Build provenance SHA-256");
   requireText(input.buildInfoText, "Build provenance contents");
+  requireText(input.compilerInput.path, "Compiler input path");
+  requireHash(input.compilerInput.sha256, /^[a-f0-9]{64}$/, "Compiler input SHA-256");
+  requireText(input.probeBinary.path, "Probe binary path");
+  requireHash(input.probeBinary.sha256, /^[a-f0-9]{64}$/, "Probe binary SHA-256");
 
   const metadata = input.metadata;
   requireText(metadata.runtimeVersion, "runtimeVersion");
@@ -216,6 +222,18 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
   // Derive fingerprints from the exact CI build-info artifact, not free-form CLI values.
   const buildProvenance = parseTextDrawPawnBuildInfo(input.buildInfoText);
   const targetProvenance = buildProvenance.targets[buildTarget];
+  if (input.compilerInput.path !== targetProvenance.compilerInputPath) {
+    throw new Error("Compiler input path does not match the selected build target.");
+  }
+  if (input.compilerInput.sha256 !== targetProvenance.compilerInputSha256) {
+    throw new Error("Compiler input file SHA-256 does not match build-info.txt.");
+  }
+  if (input.probeBinary.path !== targetProvenance.artifactPath) {
+    throw new Error("Probe binary path does not match the selected build target.");
+  }
+  if (input.probeBinary.sha256 !== targetProvenance.artifactSha256) {
+    throw new Error("Probe binary SHA-256 does not match build-info.txt.");
+  }
   if (started.fields.global_count !== "3" || started.fields.player_count !== "3") {
     throw new Error("The started event does not declare three global and three player TextDraws.");
   }
@@ -377,6 +395,14 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
       buildInfo: {
         path: input.buildInfo.path,
         sha256: input.buildInfo.sha256
+      },
+      compilerInput: {
+        path: input.compilerInput.path,
+        sha256: input.compilerInput.sha256
+      },
+      probeBinary: {
+        path: input.probeBinary.path,
+        sha256: input.probeBinary.sha256
       },
       screenshots
     },
