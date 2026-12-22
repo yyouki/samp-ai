@@ -125,8 +125,8 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   assert.equal(report.artifacts.probeBinary.sha256, hash(probeBinaryBytes));
   assert.equal(report.probe.sourceCommit, "d".repeat(40));
   assert.equal(report.probe.sourceSha256, "e".repeat(64));
-  assert.equal(report.probe.compilerInputSha256, "f".repeat(64));
-  assert.equal(report.probe.probeArtifactSha256, "a".repeat(64));
+  assert.equal(report.probe.compilerInputSha256, hash(compilerInputBytes));
+  assert.equal(report.probe.probeArtifactSha256, hash(probeBinaryBytes));
   assert.equal(report.artifacts.screenshots[0].sha256, hash(fullScreenshot));
   assert.equal(report.artifacts.screenshots[1].sha256, hash(detailScreenshot));
   assert.equal(report.cases.length, 6);
