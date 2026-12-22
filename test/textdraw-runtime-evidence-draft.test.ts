@@ -71,7 +71,7 @@ function createBuildInfo(): string {
     "SA-MP TextDraw probe artifact SHA-256: " + "d".repeat(64),
     "open.mp TextDraw probe compiler input SHA-256: " + "e".repeat(64),
     "open.mp TextDraw probe artifact SHA-256: " + "f".repeat(64)
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
 }
 
 function createInput(
@@ -239,7 +239,7 @@ test("rejects invalid CI build fingerprints and duplicate screenshot IDs", () =>
 
 test("rejects duplicate or unpinned build provenance fields", () => {
   assert.throws(
-    () => parseTextDrawPawnBuildInfo(createBuildInfo() + "Source commit: " + "a".repeat(40) + "\\n"),
+    () => parseTextDrawPawnBuildInfo(createBuildInfo() + "Source commit: " + "a".repeat(40) + "\n"),
     /duplicate field: Source commit/
   );
   assert.throws(
