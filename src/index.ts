@@ -55,3 +55,5 @@ export * from "./security/mapping-host-admin-service.js";
 export * from "./protocol/http-mapping-host-admin-gateway.js";
 export * from "./security/postgres-host-admin-sessions.js";
 export * from "./security/oidc-host-admin-login.js";
+
+export * from "./textdraw/postgres-layout-revision-store.js";
