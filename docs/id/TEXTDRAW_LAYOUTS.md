@@ -64,7 +64,7 @@ Profil merupakan metadata tepercaya dari host/adapter, bukan nilai yang boleh di
 
 ## Binding geometri native eksplisit
 
-`createTextDrawNativeGeometryResolver(bindings)` membuat resolver dari sidecar yang ditulis oleh adapter tepercaya. Binding set mengidentifikasi adapter, runtime, layout, project, scope, ruang koordinat tetap 640 × 480, serta satu entri untuk setiap `elementId`. Setiap entri berisi argumen persis `createX`, `createY`, `textSizeX`, dan `textSizeY`. Nilai tersebut diteruskan apa adanya; helper tidak memperkirakannya dari rectangle editor.
+`createTextDrawNativeGeometryResolver(bindings)` membuat resolver dari sidecar yang ditulis oleh adapter tepercaya. Binding set mengidentifikasi adapter, runtime, layout, project, scope, ruang koordinat tetap 640 × 480, serta satu entri untuk setiap `elementId`. Setiap entri berisi argumen persis `createX`, `createY`, `textSizeX`, dan `textSizeY`. Untuk scope global, argumen ditujukan ke `TextDrawCreate` dan `TextDrawTextSize`; untuk scope player, argumen ditujukan ke `PlayerTextDrawCreate` dan `PlayerTextDrawTextSize`. Nilai diteruskan apa adanya; helper tidak memperkirakannya dari rectangle editor.
 
 `fingerprintTextDrawLayout(layout)` menghasilkan fingerprint SHA-256 dari snapshot layout ternormalisasi secara lengkap. Resolver memeriksa fingerprint ini, adapter ID, runtime, ID layout/project, scope, dan kecocokan seluruh element ID sebelum koordinat apa pun diambil. Perubahan teks, style, atau rect editor mengharuskan binding set baru. Fingerprint hanya mencegah penggunaan snapshot usang, bukan kredensial otorisasi; data binding harus berasal dari konfigurasi host/adapter tepercaya.
 
