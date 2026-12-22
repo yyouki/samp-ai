@@ -166,13 +166,25 @@ export function validateTextDrawRuntimeEvidence(
     typeof sourceCommit !== "string" ||
     !/^[a-f0-9]{40}$/.test(sourceCommit) ||
     typeof sourceSha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(sourceSha256) ||
-    typeof probeRecord.compilerInputSha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(probeRecord.compilerInputSha256) ||
-    typeof probeRecord.probeArtifactSha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(probeRecord.probeArtifactSha256)
+    !/^[a-f0-9]{64}$/.test(sourceSha256)
   ) {
-    errors.push("Probe metadata contains an invalid run ID, owner, build target, or build fingerprint.");
+    errors.push("Probe metadata contains an invalid run ID, owner, build target, or source fingerprint.");
+  }
+
+  const hasBuildProvenance =
+    Object.hasOwn(probeRecord, "compilerInputSha256") ||
+    Object.hasOwn(probeRecord, "probeArtifactSha256") ||
+    Object.hasOwn(artifactsRecord, "buildInfo");
+  if (
+    hasBuildProvenance &&
+    (
+      typeof probeRecord.compilerInputSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(probeRecord.compilerInputSha256) ||
+      typeof probeRecord.probeArtifactSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(probeRecord.probeArtifactSha256)
+    )
+  ) {
+    errors.push("Build provenance fingerprints must include compiler-input and final probe artifact SHA-256 values.");
   }
 
   if (
@@ -219,10 +231,13 @@ export function validateTextDrawRuntimeEvidence(
 
   const buildInfoArtifact = artifactsRecord.buildInfo;
   if (
-    !isRecord(buildInfoArtifact) ||
-    typeof buildInfoArtifact.path !== "string" ||
-    typeof buildInfoArtifact.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(buildInfoArtifact.sha256)
+    hasBuildProvenance &&
+    (
+      !isRecord(buildInfoArtifact) ||
+      typeof buildInfoArtifact.path !== "string" ||
+      typeof buildInfoArtifact.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(buildInfoArtifact.sha256)
+    )
   ) {
     errors.push("Build provenance artifact must contain a relative path and lowercase SHA-256.");
   }
