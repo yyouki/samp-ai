@@ -51,19 +51,32 @@ function createLog() {
   return lines.join("\n") + "\n";
 }
 
+function createBuildInfo() {
+  return [
+    "SAMP.AI Pawn build provenance",
+    "Source commit: " + "d".repeat(40),
+    "Pawn compiler: openmultiplayer/compiler v3.10.11",
+    "SA-MP target: openmultiplayer/omp-stdlib@fixture (SA-MP-compatible native surface)",
+    "open.mp target: openmultiplayer/omp-stdlib@fixture",
+    "TextDraw probe source SHA-256: " + "e".repeat(64),
+    "SA-MP TextDraw probe compiler input SHA-256: " + "f".repeat(64),
+    "SA-MP TextDraw probe artifact SHA-256: " + "a".repeat(64),
+    "open.mp TextDraw probe compiler input SHA-256: " + "b".repeat(64),
+    "open.mp TextDraw probe artifact SHA-256: " + "c".repeat(64)
+  ].join("\\n") + "\\n";
+}
+
 function commonArguments(root) {
   return [
     "--evidence-root", root,
     "--log", "server.log",
+    "--build-info", "build-info.txt",
     "--run-id", runId,
     "--runtime", "samp",
     "--runtime-version", "SA-MP 0.3.7-R5",
     "--server-build", "integration-test-build",
     "--client-version", "SA-MP 0.3.7",
     "--client-platform", "windows",
-    "--source-commit", "d".repeat(40),
-    "--source-sha256", "e".repeat(64),
-    "--pawn-compiler-version", "3.10.11",
     "--screenshot", "full=screenshots/full-screen.png",
     "--screenshot", "detail=screenshots/alignment-detail.png",
     "--case-screenshot", "player-right=detail"
@@ -78,7 +91,9 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   const fullScreenshot = Buffer.from("fake-image-bytes-full");
   const detailScreenshot = Buffer.from("fake-image-bytes-detail");
 
+  const buildInfoBuffer = Buffer.from(createBuildInfo(), "utf8");
   await writeFile(join(root, "server.log"), logBuffer);
+  await writeFile(join(root, "build-info.txt"), buildInfoBuffer);
   await writeFile(join(root, "screenshots", "full-screen.png"), fullScreenshot);
   await writeFile(join(root, "screenshots", "alignment-detail.png"), detailScreenshot);
 
@@ -94,6 +109,11 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   const report = JSON.parse(await readFile(reportPath, "utf8"));
   const hash = (content) => createHash("sha256").update(content).digest("hex");
   assert.equal(report.artifacts.serverLog.sha256, hash(logBuffer));
+  assert.equal(report.artifacts.buildInfo.sha256, hash(buildInfoBuffer));
+  assert.equal(report.probe.sourceCommit, "d".repeat(40));
+  assert.equal(report.probe.sourceSha256, "e".repeat(64));
+  assert.equal(report.probe.compilerInputSha256, "f".repeat(64));
+  assert.equal(report.probe.probeArtifactSha256, "a".repeat(64));
   assert.equal(report.artifacts.screenshots[0].sha256, hash(fullScreenshot));
   assert.equal(report.artifacts.screenshots[1].sha256, hash(detailScreenshot));
   assert.equal(report.cases.length, 6);
