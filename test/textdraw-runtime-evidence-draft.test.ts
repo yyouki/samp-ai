@@ -67,9 +67,13 @@ function createBuildInfo(): string {
     "SA-MP target: openmultiplayer/omp-stdlib@fixture (SA-MP-compatible native surface)",
     "open.mp target: openmultiplayer/omp-stdlib@fixture",
     "TextDraw probe source SHA-256: " + "b".repeat(64),
+    "SA-MP TextDraw probe compiler input: samp/textdraw_native_probe.generated.pwn",
     "SA-MP TextDraw probe compiler input SHA-256: " + "c".repeat(64),
+    "SA-MP TextDraw probe artifact: samp/textdraw_native_probe.amx",
     "SA-MP TextDraw probe artifact SHA-256: " + "d".repeat(64),
+    "open.mp TextDraw probe compiler input: openmp/textdraw_native_probe.generated.pwn",
     "open.mp TextDraw probe compiler input SHA-256: " + "e".repeat(64),
+    "open.mp TextDraw probe artifact: openmp/textdraw_native_probe.amx",
     "open.mp TextDraw probe artifact SHA-256: " + "f".repeat(64)
   ].join("\n") + "\n";
 }
@@ -91,6 +95,14 @@ function createInput(
       sha256: "9".repeat(64)
     },
     buildInfoText,
+    compilerInput: {
+      path: runtime === "samp" ? "samp/textdraw_native_probe.generated.pwn" : "openmp/textdraw_native_probe.generated.pwn",
+      sha256: runtime === "samp" ? "c".repeat(64) : "e".repeat(64)
+    },
+    probeBinary: {
+      path: runtime === "samp" ? "samp/textdraw_native_probe.amx" : "openmp/textdraw_native_probe.amx",
+      sha256: runtime === "samp" ? "d".repeat(64) : "f".repeat(64)
+    },
     screenshots: [
       { id: "full", path: "screenshots/full.png", sha256: "b".repeat(64) },
       { id: "detail", path: "screenshots/detail.png", sha256: "c".repeat(64) }
@@ -117,6 +129,8 @@ test("creates six native cases exclusively from one selected probe run", () => {
   assert.equal(result.probe.compilerInputSha256, "c".repeat(64));
   assert.equal(result.probe.probeArtifactSha256, "d".repeat(64));
   assert.equal(result.artifacts.buildInfo.path, "build-info.txt");
+  assert.equal(result.artifacts.compilerInput.sha256, "c".repeat(64));
+  assert.equal(result.artifacts.probeBinary.sha256, "d".repeat(64));
   assert.equal(result.cases.length, 6);
   assert.deepEqual(
     result.cases.map((item) => item.caseId),
