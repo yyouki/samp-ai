@@ -154,6 +154,12 @@
         },
         "buildInfo": {
           "$ref": "#/$defs/evidenceFile"
+        },
+        "compilerInput": {
+          "$ref": "#/$defs/evidenceFile"
+        },
+        "probeBinary": {
+          "$ref": "#/$defs/evidenceFile"
         }
       }
     },
