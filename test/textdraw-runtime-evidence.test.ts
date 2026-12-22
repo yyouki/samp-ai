@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { JsonSchemaValidator } from "../src/validation/json-schema-validator.js";
 import {
   validateTextDrawRuntimeEvidence,
   type TextDrawRuntimeEvidenceValidationResult
 } from "../src/textdraw/runtime-evidence.js";
+
+const evidenceSchema = JSON.parse(
+  readFileSync(new URL("../schemas/textdraw-runtime-evidence.schema.json", import.meta.url), "utf8")
+);
+const evidenceSchemaValidator = new JsonSchemaValidator([evidenceSchema]);
 
 const reportSha = "a".repeat(40);
 const probeSha = "b".repeat(64);
@@ -197,4 +204,13 @@ test("rejects partial probe runs containing create failures", () => {
   const result = validate(createReport(), log);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((error) => error.includes("failed or partial probe creation")));
+});
+
+test("evidence template shape matches the versioned JSON Schema", () => {
+  const report = createReport();
+  assert.doesNotThrow(() => evidenceSchemaValidator.assert(evidenceSchema.$id, report, "TextDraw runtime evidence"));
+  assert.throws(() => evidenceSchemaValidator.assert(evidenceSchema.$id, {
+    ...report,
+    cases: report.cases.slice(0, 5)
+  }, "TextDraw runtime evidence"));
 });
