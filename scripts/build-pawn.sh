@@ -197,12 +197,26 @@ compile_probe_target() {
 compile_probe_target "samp" "$INCLUDE_ROOT/openmp"
 compile_probe_target "openmp" "$INCLUDE_ROOT/openmp"
 
+# Hash both the checked-in source and the exact preprocessed Pawn inputs/AMX outputs.
+# The report generator selects the target-specific entries from build-info.txt.
+PROBE_SOURCE_SHA256="$(sha256sum "$PROBE_SOURCE" | awk '{print $1}')"
+SAMP_PROBE_COMPILER_INPUT_SHA256="$(sha256sum "$BUILD_ROOT/samp-textdraw_native_probe.pwn" | awk '{print $1}')"
+SAMP_PROBE_ARTIFACT_SHA256="$(sha256sum "$OUTPUT_DIR/samp/textdraw_native_probe.amx" | awk '{print $1}')"
+OPENMP_PROBE_COMPILER_INPUT_SHA256="$(sha256sum "$BUILD_ROOT/openmp-textdraw_native_probe.pwn" | awk '{print $1}')"
+OPENMP_PROBE_ARTIFACT_SHA256="$(sha256sum "$OUTPUT_DIR/openmp/textdraw_native_probe.amx" | awk '{print $1}')"
+BUILD_SOURCE_COMMIT="${GITHUB_SHA:-$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || printf 'local')}"
+
 cat > "$OUTPUT_DIR/build-info.txt" <<EOF
 SAMP.AI Pawn build provenance
-Source commit: ${GITHUB_SHA:-local}
+Source commit: $BUILD_SOURCE_COMMIT
 Pawn compiler: openmultiplayer/compiler v$PAWN_COMPILER_VERSION
 SA-MP target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA (SA-MP-compatible native surface)
 open.mp target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA
+TextDraw probe source SHA-256: $PROBE_SOURCE_SHA256
+SA-MP TextDraw probe compiler input SHA-256: $SAMP_PROBE_COMPILER_INPUT_SHA256
+SA-MP TextDraw probe artifact SHA-256: $SAMP_PROBE_ARTIFACT_SHA256
+open.mp TextDraw probe compiler input SHA-256: $OPENMP_PROBE_COMPILER_INPUT_SHA256
+open.mp TextDraw probe artifact SHA-256: $OPENMP_PROBE_ARTIFACT_SHA256
 TextDraw probe artifacts: $OUTPUT_DIR/{samp,openmp}/textdraw_native_probe.amx (opt-in test filterscript)
 HTTPS include: https_samp $HTTPS_SAMP_VERSION
 JSON include: pawn-json-parser@$JSON_PARSER_SHA
