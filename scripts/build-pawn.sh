@@ -191,6 +191,8 @@ compile_probe_target() {
     echo "::error::Compiler did not produce $output"
     exit 1
   fi
+  # Preserve the exact generated source passed to pawncc for later verification.
+  cp "$generated_source" "$target_dir/textdraw_native_probe.generated.pwn"
   echo "Built $output ($(stat -c '%s' "$output") bytes)"
 }
 
@@ -213,9 +215,13 @@ Pawn compiler: openmultiplayer/compiler v$PAWN_COMPILER_VERSION
 SA-MP target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA (SA-MP-compatible native surface)
 open.mp target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA
 TextDraw probe source SHA-256: $PROBE_SOURCE_SHA256
+SA-MP TextDraw probe compiler input: samp/textdraw_native_probe.generated.pwn
 SA-MP TextDraw probe compiler input SHA-256: $SAMP_PROBE_COMPILER_INPUT_SHA256
+SA-MP TextDraw probe artifact: samp/textdraw_native_probe.amx
 SA-MP TextDraw probe artifact SHA-256: $SAMP_PROBE_ARTIFACT_SHA256
+open.mp TextDraw probe compiler input: openmp/textdraw_native_probe.generated.pwn
 open.mp TextDraw probe compiler input SHA-256: $OPENMP_PROBE_COMPILER_INPUT_SHA256
+open.mp TextDraw probe artifact: openmp/textdraw_native_probe.amx
 open.mp TextDraw probe artifact SHA-256: $OPENMP_PROBE_ARTIFACT_SHA256
 TextDraw probe artifacts: $OUTPUT_DIR/{samp,openmp}/textdraw_native_probe.amx (opt-in test filterscript)
 HTTPS include: https_samp $HTTPS_SAMP_VERSION
