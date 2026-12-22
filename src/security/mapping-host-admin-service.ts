@@ -29,6 +29,11 @@ import type {
   TrustedMappingApprovalReviewService
 } from "./approval-review-query-service.js";
 import type { TrustedMappingServerObjectInventoryService } from "./mapping-server-object-inventory-service.js";
+import { validateTextDrawLayout, type TextDrawLayout } from "../textdraw/layout.js";
+import type {
+  CreateTextDrawLayoutRevisionInput,
+  TextDrawLayoutRevision
+} from "../textdraw/postgres-layout-revision-store.js";
 
 const HOST_ADMIN_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
@@ -76,6 +81,44 @@ export interface HostAdminMappingRevisionHistory {
     limit: number
   ): Promise<readonly MappingDraftRevision[]>;
   getRevision(revisionId: string): Promise<MappingDraftRevision | undefined>;
+}
+
+export interface HostAdminTextDrawLayoutHistory {
+  createRevision(input: CreateTextDrawLayoutRevisionInput): Promise<TextDrawLayoutRevision>;
+  getRevision(
+    serverInstanceId: string,
+    projectId: string,
+    revisionId: string
+  ): Promise<TextDrawLayoutRevision | undefined>;
+  getLatestRevision(
+    serverInstanceId: string,
+    projectId: string,
+    layoutId: string
+  ): Promise<TextDrawLayoutRevision | undefined>;
+  listRevisions(
+    serverInstanceId: string,
+    projectId: string,
+    layoutId: string,
+    limit: number
+  ): Promise<readonly TextDrawLayoutRevision[]>;
+  listLatestLayouts(
+    serverInstanceId: string,
+    projectId: string,
+    limit: number
+  ): Promise<readonly TextDrawLayoutRevision[]>;
+}
+
+export interface HostAdminTextDrawAuthorizer {
+  assertCanManage(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope
+  ): Promise<void>;
+}
+
+export interface HostAdminCreateTextDrawLayoutRevisionInput {
+  readonly sourceRequestId: string;
+  readonly parentRevisionId?: string;
+  readonly layout: TextDrawLayout;
 }
 
 export interface HostAdminMappingSceneObject {
@@ -130,8 +173,12 @@ export interface TrustedMappingHostAdminPorts {
   readonly scopeDiscovery?: HostAdminProjectScopeDiscovery;
   /** Optional read-only history store; host methods always derive actor ID from the principal. */
   readonly conversationHistory?: HostAdminConversationHistory;
-  /** Optional immutable revision history, normally backed by PostgresMappingDraftRevisionStore. */
+  /** Optional immutable mapping revision history, normally backed by PostgresMappingDraftRevisionStore. */
   readonly revisionHistory?: HostAdminMappingRevisionHistory;
+  /** Optional append-only TextDraw history, normally backed by PostgresTextDrawLayoutRevisionStore. */
+  readonly textDrawHistory?: HostAdminTextDrawLayoutHistory;
+  /** Must enforce the dedicated textdraw.manage permission for the exact project scope. */
+  readonly textDrawAuthorizer?: HostAdminTextDrawAuthorizer;
 }
 
 function fail(message: string, code: string): never {
@@ -188,6 +235,44 @@ function freezeMappingRevision(
   Object.freeze(snapshot.position);
   Object.freeze(snapshot.rotation);
   return Object.freeze(snapshot);
+}
+
+const TEXTDRAW_REVISION_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TEXTDRAW_SOURCE_REQUEST_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
+
+function freezeTextDrawRevision(
+  revision: TextDrawLayoutRevision,
+  scope: MappingTemplateScope,
+  expectedLayoutId?: string
+): TextDrawLayoutRevision {
+  const layout = validateTextDrawLayout(revision?.layout).layout;
+  if (
+    !revision ||
+    revision.serverInstanceId !== scope.serverInstanceId ||
+    layout.projectId !== scope.projectId ||
+    (expectedLayoutId !== undefined && layout.layoutId !== expectedLayoutId) ||
+    !TEXTDRAW_REVISION_UUID_PATTERN.test(revision.revisionId) ||
+    (revision.parentRevisionId !== undefined &&
+      !TEXTDRAW_REVISION_UUID_PATTERN.test(revision.parentRevisionId)) ||
+    !TEXTDRAW_SOURCE_REQUEST_PATTERN.test(revision.sourceRequestId) ||
+    !/^[0-9a-f]{64}$/i.test(revision.contentHash) ||
+    typeof revision.createdBy !== "string" ||
+    revision.createdBy.length < 1 ||
+    revision.createdBy.length > 512 ||
+    Array.from(revision.createdBy).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || (code >= 0x7f && code <= 0x9f);
+    }) ||
+    !Number.isFinite(Date.parse(revision.createdAt))
+  ) {
+    fail("TextDraw revision history returned a malformed or out-of-scope revision.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+  }
+
+  return Object.freeze({
+    ...revision,
+    layout,
+    createdAt: new Date(revision.createdAt).toISOString()
+  });
 }
 
 function validateObjectQuery(
@@ -549,6 +634,177 @@ export class TrustedMappingHostAdminService {
     }
 
     return Object.freeze({ revision: snapshot, parentRevision });
+  }
+
+  private async assertTextDrawAccess(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope
+  ): Promise<HostAdminTextDrawLayoutHistory> {
+    if (
+      !principal ||
+      typeof principal.subject !== "string" ||
+      principal.subject.trim().length === 0 ||
+      principal.subject.length > 512 ||
+      Array.from(principal.subject).some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || (code >= 0x7f && code <= 0x9f);
+      })
+    ) {
+      fail("An authenticated host principal is required for TextDraw administration.", "HOST_ADMIN_SCOPE_IDENTITY_REQUIRED");
+    }
+    if (!this.ports.textDrawHistory) {
+      fail("TextDraw layout history is not configured on this host.", "HOST_ADMIN_TEXTDRAW_HISTORY_UNAVAILABLE");
+    }
+    if (!this.ports.textDrawAuthorizer) {
+      fail("TextDraw project authorization is not configured on this host.", "HOST_ADMIN_TEXTDRAW_AUTHORIZER_UNAVAILABLE");
+    }
+
+    // TextDraw access uses its own permission, not the mapping reviewer/inventory pair.
+    await this.ports.textDrawAuthorizer.assertCanManage(principal, scope);
+    return this.ports.textDrawHistory;
+  }
+
+  async listTextDrawLayouts(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    limit = 100
+  ): Promise<readonly TextDrawLayoutRevision[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      fail("TextDraw layout list limit must be between 1 and 200.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+    }
+    const history = await this.assertTextDrawAccess(principal, scope);
+    const revisions = await history.listLatestLayouts(scope.serverInstanceId, scope.projectId, limit);
+    if (!Array.isArray(revisions) || revisions.length > limit) {
+      fail("TextDraw layout history returned an invalid list.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+    }
+
+    const seen = new Set<string>();
+    return Object.freeze(revisions.map((revision) => {
+      const snapshot = freezeTextDrawRevision(revision, scope);
+      if (seen.has(snapshot.layout.layoutId)) {
+        fail("TextDraw layout history returned duplicate layout IDs.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+      }
+      seen.add(snapshot.layout.layoutId);
+      return snapshot;
+    }));
+  }
+
+  async getTextDrawLayout(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    layoutId: string
+  ): Promise<TextDrawLayoutRevision | undefined> {
+    if (typeof layoutId !== "string" || !HOST_ADMIN_IDENTIFIER_PATTERN.test(layoutId)) {
+      fail("TextDraw layout ID is invalid.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+    }
+    const history = await this.assertTextDrawAccess(principal, scope);
+    const revision = await history.getLatestRevision(scope.serverInstanceId, scope.projectId, layoutId);
+    return revision ? freezeTextDrawRevision(revision, scope, layoutId) : undefined;
+  }
+
+  async listTextDrawLayoutRevisions(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    layoutId: string,
+    limit = 100
+  ): Promise<readonly TextDrawLayoutRevision[]> {
+    if (
+      typeof layoutId !== "string" ||
+      !HOST_ADMIN_IDENTIFIER_PATTERN.test(layoutId) ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 500
+    ) {
+      fail("TextDraw layout ID or revision limit is invalid.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+    }
+    const history = await this.assertTextDrawAccess(principal, scope);
+    const revisions = await history.listRevisions(
+      scope.serverInstanceId,
+      scope.projectId,
+      layoutId,
+      limit
+    );
+    if (!Array.isArray(revisions) || revisions.length > limit) {
+      fail("TextDraw revision history returned an invalid list.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+    }
+
+    const seen = new Set<string>();
+    return Object.freeze(revisions.map((revision) => {
+      const snapshot = freezeTextDrawRevision(revision, scope, layoutId);
+      if (seen.has(snapshot.revisionId)) {
+        fail("TextDraw revision history returned duplicate revision IDs.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+      }
+      seen.add(snapshot.revisionId);
+      return snapshot;
+    }));
+  }
+
+  async getTextDrawLayoutRevision(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    revisionId: string
+  ): Promise<{
+    readonly revision: TextDrawLayoutRevision;
+    readonly parentRevision: TextDrawLayoutRevision | null;
+  } | undefined> {
+    if (typeof revisionId !== "string" || !TEXTDRAW_REVISION_UUID_PATTERN.test(revisionId)) {
+      fail("TextDraw revision ID must be a UUID.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+    }
+    const history = await this.assertTextDrawAccess(principal, scope);
+    const revision = await history.getRevision(scope.serverInstanceId, scope.projectId, revisionId);
+    if (!revision) return undefined;
+
+    const snapshot = freezeTextDrawRevision(revision, scope);
+    let parentRevision: TextDrawLayoutRevision | null = null;
+    if (snapshot.parentRevisionId) {
+      const parent = await history.getRevision(
+        scope.serverInstanceId,
+        scope.projectId,
+        snapshot.parentRevisionId
+      );
+      if (parent) {
+        parentRevision = freezeTextDrawRevision(parent, scope, snapshot.layout.layoutId);
+      }
+    }
+    return Object.freeze({ revision: snapshot, parentRevision });
+  }
+
+  async createTextDrawLayoutRevision(
+    principal: TrustedRequestPrincipal,
+    scope: MappingTemplateScope,
+    layoutId: string,
+    input: HostAdminCreateTextDrawLayoutRevisionInput
+  ): Promise<TextDrawLayoutRevision> {
+    if (
+      typeof layoutId !== "string" ||
+      !HOST_ADMIN_IDENTIFIER_PATTERN.test(layoutId) ||
+      !input ||
+      typeof input.sourceRequestId !== "string" ||
+      !TEXTDRAW_SOURCE_REQUEST_PATTERN.test(input.sourceRequestId) ||
+      (input.parentRevisionId !== undefined &&
+        (typeof input.parentRevisionId !== "string" ||
+          !TEXTDRAW_REVISION_UUID_PATTERN.test(input.parentRevisionId)))
+    ) {
+      fail("TextDraw revision input is invalid.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+    }
+    const layout = validateTextDrawLayout(input.layout).layout;
+    if (layout.layoutId !== layoutId || layout.projectId !== scope.projectId) {
+      fail("TextDraw layout ID and project must match the authenticated route scope.", "HOST_ADMIN_TEXTDRAW_SCOPE_MISMATCH");
+    }
+
+    const history = await this.assertTextDrawAccess(principal, scope);
+    const revision = await history.createRevision({
+      serverInstanceId: scope.serverInstanceId,
+      sourceRequestId: input.sourceRequestId,
+      createdBy: principal.subject,
+      layout,
+      ...(input.parentRevisionId === undefined ? {} : { parentRevisionId: input.parentRevisionId })
+    });
+    const snapshot = freezeTextDrawRevision(revision, scope, layoutId);
+    if (snapshot.createdBy !== principal.subject) {
+      fail("TextDraw storage returned a revision with a different creator.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+    }
+    return snapshot;
   }
 
   async listApprovalRequests(
