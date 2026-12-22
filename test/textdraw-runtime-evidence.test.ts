@@ -10,6 +10,9 @@ import {
 const evidenceSchema = JSON.parse(
   readFileSync(new URL("../schemas/textdraw-runtime-evidence.schema.json", import.meta.url), "utf8")
 );
+const evidenceTemplate = JSON.parse(
+  readFileSync(new URL("../examples/textdraw/runtime-evidence.template.json", import.meta.url), "utf8")
+);
 const evidenceSchemaValidator = new JsonSchemaValidator([evidenceSchema]);
 
 const reportSha = "a".repeat(40);
@@ -206,11 +209,19 @@ test("rejects partial probe runs containing create failures", () => {
   assert.ok(result.errors.some((error) => error.includes("failed or partial probe creation")));
 });
 
-test("evidence template shape matches the versioned JSON Schema", () => {
+test("checked-in evidence template and generated report match the versioned JSON Schema", () => {
+  assert.doesNotThrow(() =>
+    evidenceSchemaValidator.assert(evidenceSchema.$id, evidenceTemplate, "TextDraw runtime evidence template")
+  );
+
   const report = createReport();
-  assert.doesNotThrow(() => evidenceSchemaValidator.assert(evidenceSchema.$id, report, "TextDraw runtime evidence"));
-  assert.throws(() => evidenceSchemaValidator.assert(evidenceSchema.$id, {
-    ...report,
-    cases: report.cases.slice(0, 5)
-  }, "TextDraw runtime evidence"));
+  assert.doesNotThrow(() =>
+    evidenceSchemaValidator.assert(evidenceSchema.$id, report, "TextDraw runtime evidence")
+  );
+  assert.throws(() =>
+    evidenceSchemaValidator.assert(evidenceSchema.$id, {
+      ...report,
+      cases: report.cases.slice(0, 5)
+    }, "TextDraw runtime evidence")
+  );
 });
