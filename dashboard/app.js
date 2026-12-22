@@ -245,6 +245,7 @@ function installServerTextDrawRevision(revision, message) {
   state.selectedTextDrawElementId = validated.layout.elements[0]?.elementId || null;
   state.textDrawBaseRevisionId = revision.revisionId;
   state.textDrawConflictLatestRevision = null;
+  byId("textdraw-revision-comparison").hidden = true;
   resetTextDrawHistory(validated.layout, state.selectedTextDrawElementId);
   byId("textdraw-json-input").value = serializeTextDrawLayout(validated.layout);
   byId("textdraw-import-status").className = validated.warnings.length
@@ -324,6 +325,9 @@ async function compareSelectedTextDrawRevision() {
       setTextDrawPersistenceStatus("This is the first revision; it has no parent to compare.", "info");
       return;
     }
+    const headings = byId("textdraw-revision-comparison").querySelectorAll("h5");
+    if (headings[0]) headings[0].textContent = "Parent revision";
+    if (headings[1]) headings[1].textContent = "Selected revision";
     byId("textdraw-parent-revision-json").textContent = JSON.stringify(detail.parentRevision.layout, null, 2);
     byId("textdraw-selected-revision-json").textContent = JSON.stringify(detail.revision.layout, null, 2);
     byId("textdraw-revision-comparison").hidden = false;
