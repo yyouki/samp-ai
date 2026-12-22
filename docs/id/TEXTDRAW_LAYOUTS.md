@@ -69,3 +69,8 @@ Profil merupakan metadata tepercaya dari host/adapter, bukan nilai yang boleh di
 `fingerprintTextDrawLayout(layout)` menghasilkan fingerprint SHA-256 dari snapshot layout ternormalisasi secara lengkap. Resolver memeriksa fingerprint ini, adapter ID, runtime, ID layout/project, scope, dan kecocokan seluruh element ID sebelum koordinat apa pun diambil. Perubahan teks, style, atau rect editor mengharuskan binding set baru. Fingerprint hanya mencegah penggunaan snapshot usang, bukan kredensial otorisasi; data binding harus berasal dari konfigurasi host/adapter tepercaya.
 
 Helper ini adalah mekanisme binding eksplisit generik, bukan algoritma geometri otomatis SA-MP atau open.mp yang sudah terverifikasi. Secara khusus, helper tidak menghitung semantik TextDrawTextSize yang bergantung pada alignment maupun menebak origin box. Maintainer adapter wajib menyediakan dan menguji empat argumen native untuk setiap elemen. Tidak ada native Pawn yang dipanggil dan tidak ada server live yang diubah.
+
+
+## Probe native
+
+Filterscript probe terpisah dijelaskan di [Panduan Pawn](PAWN_ADAPTER.md). Ini hanya utilitas pengujian: CI mengompilasinya, tetapi rendering pada server/client live tetap harus divalidasi secara manual.
