@@ -300,9 +300,12 @@ export function compileTextDrawLayout(
     fail("A synchronous adapter-specific TextDraw geometry resolver is required.", "TEXTDRAW_NATIVE_GEOMETRY_RESOLVER_REQUIRED");
   }
 
-  const maxElements = capabilities.supportedScopes.includes("global")
-    ? capabilities.limits.maxGlobalElements
-    : capabilities.limits.maxPlayerElements;
+  const allowedElementLimits = capabilities.supportedScopes.map((scope) =>
+    scope === "global"
+      ? capabilities.limits.maxGlobalElements
+      : capabilities.limits.maxPlayerElements
+  );
+  const maxElements = Math.max(...allowedElementLimits);
   const validated = validateTextDrawLayout(value, {
     maxElements,
     maxTextLength: capabilities.limits.maxTextLength,
