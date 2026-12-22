@@ -64,7 +64,7 @@ The profile is trusted host/adapter metadata, not something a browser or AI requ
 
 ## Explicit native geometry binding sets
 
-`createTextDrawNativeGeometryResolver(bindings)` builds a resolver from a trusted, adapter-authored sidecar. A binding set identifies the adapter, runtime, layout, project, scope, the fixed 640 × 480 coordinate space, and one entry per `elementId`. Every entry contains the exact `createX`, `createY`, `textSizeX`, and `textSizeY` arguments. These are passed through unchanged; the helper does not estimate them from editor rectangles.
+`createTextDrawNativeGeometryResolver(bindings)` builds a resolver from a trusted, adapter-authored sidecar. A binding set identifies the adapter, runtime, layout, project, scope, the fixed 640 × 480 coordinate space, and one entry per `elementId`. Every entry contains the exact `createX`, `createY`, `textSizeX`, and `textSizeY` arguments. For global scope these target `TextDrawCreate` and `TextDrawTextSize`; for player scope they target `PlayerTextDrawCreate` and `PlayerTextDrawTextSize`. Values are passed through unchanged; the helper does not estimate them from editor rectangles.
 
 `fingerprintTextDrawLayout(layout)` returns the SHA-256 fingerprint of the complete normalized layout snapshot. The resolver checks this fingerprint, adapter ID, runtime, layout/project IDs, scope, and exact element-ID set before resolving any geometry. A text, style, or editor-rect change therefore requires a new binding set. The fingerprint is a stale-snapshot guard, not an authorization credential; binding data must come from trusted host/adapter configuration.
 
