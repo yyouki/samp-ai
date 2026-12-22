@@ -61,13 +61,22 @@ const revision: TextDrawLayoutRevision = {
 
 function createHarness(options: {
   readonly deny?: boolean;
-  readonly resultCreator?: string;
+  readonly omitAuthorizer?: boolean;
 } = {}) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const history: HostAdminTextDrawLayoutHistory = {
     async createRevision(input) {
       calls.push({ method: "createRevision", args: [input] });
-      return { ...revision, ...input, revisionId };
+      return {
+        serverInstanceId: input.serverInstanceId,
+        revisionId,
+        ...(input.parentRevisionId === undefined ? {} : { parentRevisionId: input.parentRevisionId }),
+        sourceRequestId: input.sourceRequestId,
+        contentHash: revision.contentHash,
+        createdBy: input.createdBy,
+        createdAt: revision.createdAt,
+        layout: input.layout
+      };
     },
     async getRevision(serverInstanceId, projectId, id) {
       calls.push({ method: "getRevision", args: [serverInstanceId, projectId, id] });
@@ -102,7 +111,7 @@ function createHarness(options: {
     approvalDecisions: {} as never,
     inventory: {} as never,
     textDrawHistory: history,
-    textDrawAuthorizer: authorizer
+    ...(options.omitAuthorizer ? {} : { textDrawAuthorizer: authorizer })
   });
   return { service, calls };
 }
@@ -199,6 +208,36 @@ test("TextDraw latest layouts, per-layout history, and parent detail are permiss
     harness.calls.filter((call) => call.method !== "authorize").map((call) => call.method),
     ["listLatestLayouts", "getLatestRevision", "listRevisions", "getRevision", "getRevision"]
   );
+});
+
+test("TextDraw service rejects malformed layouts, invalid scopes, and missing authorization configuration", async () => {
+  const harness = createHarness();
+  const malformedLayout = { ...layout, elements: [] };
+  await assert.rejects(
+    () => harness.service.createTextDrawLayoutRevision(
+      principal,
+      scope,
+      layout.layoutId,
+      { sourceRequestId: "textdraw-save-0007", layout: malformedLayout as unknown as TextDrawLayout }
+    ),
+    { code: "HOST_ADMIN_TEXTDRAW_QUERY_INVALID" }
+  );
+  await assert.rejects(
+    () => harness.service.listTextDrawLayouts(
+      principal,
+      { serverInstanceId: "../other", projectId: scope.projectId },
+      10
+    ),
+    { code: "HOST_ADMIN_TEXTDRAW_QUERY_INVALID" }
+  );
+  assert.equal(harness.calls.length, 0);
+
+  const noAuthorizer = createHarness({ omitAuthorizer: true });
+  await assert.rejects(
+    () => noAuthorizer.service.listTextDrawLayouts(principal, scope, 10),
+    { code: "HOST_ADMIN_TEXTDRAW_AUTHORIZER_UNAVAILABLE" }
+  );
+  assert.equal(noAuthorizer.calls.length, 0);
 });
 
 test("TextDraw history query limits and invalid revision IDs are rejected", async () => {
