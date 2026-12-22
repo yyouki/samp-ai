@@ -180,13 +180,13 @@ export function createTextDrawNativeGeometryResolver(
   input: unknown
 ): TextDrawNativeGeometryResolver {
   const bindingSet = normalizeBindingSet(input);
-  const bindingsByElementId = new Map(
+  const bindingsByElementId = new Map<string, TextDrawNativeGeometry>(
     bindingSet.elements.map((entry) => [entry.elementId, Object.freeze({
       createX: entry.createX,
       createY: entry.createY,
       textSizeX: entry.textSizeX,
       textSizeY: entry.textSizeY
-    })])
+    })] as const)
   );
   const verifiedLayouts = new WeakSet<object>();
 
