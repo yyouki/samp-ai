@@ -52,6 +52,12 @@ Ini hanya peringatan desain perkiraan, bukan emulator rasterizer teks game, safe
 
 Lihat [hospital-hud-layout.json](../../examples/textdraw/hospital-hud-layout.json). Contoh tersebut berisi satu background panel, judul, dan satu label status.
 
-## Belum termasuk
+## Rencana kompilasi native berbasis capability
 
-Perubahan ini belum menambahkan UI editor TextDraw, persistence/revision, negosiasi capability adapter, pemanggilan fungsi native SA-MP/open.mp, maupun alur approval/apply. Semua itu membutuhkan aturan mapping khusus adapter dan pengujian sebelum layout dapat dikirim ke server aktif.
+`compileTextDrawLayout(layout, capabilities, geometryResolver)` membuat `NativeTextDrawCompilationPlan` yang deterministik dan immutable. Fungsi ini memeriksa scope global/player, batas jumlah elemen per scope, batas teks dan letter-size, ketersediaan font, dukungan box/background/proportional, serta batas outline/shadow berdasarkan profil adapter. Persyaratan yang tidak didukung menghasilkan error eksplisit; compiler tidak diam-diam menghapus elemen atau style.
+
+Alignment dipetakan ke nilai native left = 1, center = 2, right = 3. Warna preview RGBA `#RRGGBBAA` dikonversi menjadi angka unsigned Pawn `0xRRGGBBAA`. Lihat referensi resmi [TextDrawAlignment](https://open.mp/docs/scripting/functions/TextDrawAlignment), [TextDrawColor](https://open.mp/docs/scripting/functions/TextDrawColor), dan [format warna](https://open.mp/docs/scripting/resources/colorslist).
+
+**Geometri native sengaja diinjeksi.** `rect` editor hanya rectangle visual perkiraan; nilainya tidak pernah disalin langsung ke `TextDrawCreate` atau `TextDrawTextSize`. Arti koordinat `TextDrawTextSize` berubah mengikuti alignment (termasuk kasus center), sehingga setiap runtime adapter wajib menyediakan `geometryResolver.resolve(layout, element)` sinkron yang mengembalikan `createX`, `createY`, `textSizeX`, dan `textSizeY`. Compiler memvalidasi nilai tersebut terhadap canvas referensi dan mempertahankan urutan elemen. Lihat referensi open.mp [TextDrawTextSize](https://open.mp/docs/scripting/functions/TextDrawTextSize).
+
+Profil merupakan metadata tepercaya dari host/adapter, bukan nilai yang boleh ditentukan browser atau request AI. PR ini hanya menambahkan kontrak dan pembuat plan. Belum ada pemanggilan native Pawn, capability TextDraw dari reference Pawn adapter saat ini, pengiriman adapter task, permintaan approval, atau mutasi server live. Geometry resolver khusus runtime, operasi native create/update/destroy, dan conformance test masih merupakan tahap terpisah.
