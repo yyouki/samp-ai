@@ -54,7 +54,29 @@
 
 <section id="panel-textdraw" class="content-panel" aria-labelledby="textdraw-heading" hidden>
   <div class="section-heading"><div><h3 id="textdraw-heading">TextDraw visual preview</h3><p class="muted">Inspect a provider-neutral layout JSON draft on the 640 × 480 reference canvas.</p></div></div>
-  <div class="notice">Read-only browser preview. Your JSON stays in this browser; this panel does not save layouts, contact an adapter, or change the live game server.</div>
+  <div class="notice">Saving creates an immutable layout revision in the selected server/project. It does not convert the layout to native TextDraw calls, contact a game adapter, or change the live game server.</div>
+  <section class="textdraw-persistence-panel" aria-labelledby="textdraw-persistence-heading">
+    <div class="section-heading"><div><h4 id="textdraw-persistence-heading">Server layouts and revision history</h4><p class="muted">Requires the dedicated <code>textdraw.manage</code> permission for this exact project.</p></div></div>
+    <div class="textdraw-persistence-controls">
+      <label>Saved layout<select id="textdraw-server-layout-select" disabled><option value="">Load a project first</option></select></label>
+      <button id="textdraw-refresh-server-layouts" class="button button--quiet" type="button" disabled>Refresh layouts</button>
+      <button id="textdraw-load-server-layout" class="button button--quiet" type="button" disabled>Load latest</button>
+      <button id="textdraw-save-server-layout" class="button button--primary" type="button" disabled>Save new revision</button>
+    </div>
+    <div class="textdraw-persistence-controls">
+      <label>Revision history<select id="textdraw-revision-select" disabled><option value="">Select a saved layout</option></select></label>
+      <button id="textdraw-refresh-revisions" class="button button--quiet" type="button" disabled>Refresh history</button>
+      <button id="textdraw-load-revision" class="button button--quiet" type="button" disabled>Load selected</button>
+      <button id="textdraw-compare-revision" class="button button--quiet" type="button" disabled>Compare with parent</button>
+      <button id="textdraw-restore-revision" class="button button--quiet" type="button" disabled>Restore as new revision</button>
+    </div>
+    <button id="textdraw-rebase-save" class="button button--quiet" type="button" disabled>Rebase local draft on latest and save</button>
+    <p id="textdraw-persistence-status" class="textdraw-persistence-status" role="status" aria-live="polite">Choose an authorized project to check TextDraw storage access.</p>
+    <section id="textdraw-revision-comparison" class="textdraw-revision-comparison" aria-label="Revision comparison" hidden>
+      <div><h5>Parent revision</h5><pre id="textdraw-parent-revision-json"></pre></div>
+      <div><h5>Selected revision</h5><pre id="textdraw-selected-revision-json"></pre></div>
+    </section>
+  </section>
   <div class="textdraw-workspace">
     <aside class="textdraw-input-panel">
       <label>Open a layout JSON file<input id="textdraw-file-input" type="file" accept=".json,application/json"></label>
