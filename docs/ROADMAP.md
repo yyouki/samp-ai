@@ -147,6 +147,7 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Add a browser-only TextDraw visual preview with element inspection and overlap warnings.
 - [x] Add a local-only TextDraw element editor for geometry/style, real-time validation, add/remove controls, and JSON export.
 - [x] Add direct canvas selection, drag movement, eight-handle resizing, and keyboard nudging on the 640x480 design plane.
+- [x] Add a bounded local undo/redo timeline for geometry, text/style edits, and element add/remove operations.
 - [ ] Add layout persistence/revisions, native adapter translation, and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.

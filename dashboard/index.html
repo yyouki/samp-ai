@@ -61,6 +61,8 @@
       <label for="textdraw-json-input">Or paste layout JSON<textarea id="textdraw-json-input" rows="18" maxlength="262144" spellcheck="false" autocomplete="off" placeholder='{"layoutId":"my-hud","projectId":"my-project","scope":"player","elements":[...]}'></textarea></label>
       <button id="textdraw-preview-button" class="button button--primary" type="button">Validate and preview</button>
       <div class="textdraw-editor-actions" aria-label="Layout editing actions">
+        <button id="textdraw-undo" class="button button--quiet" type="button" disabled aria-label="Undo last TextDraw edit" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="textdraw-redo" class="button button--quiet" type="button" disabled aria-label="Redo last undone TextDraw edit" title="Redo (Ctrl+Y or Ctrl+Shift+Z)">Redo</button>
         <button id="textdraw-add-text" class="button button--quiet" type="button" disabled>Add text</button>
         <button id="textdraw-add-panel" class="button button--quiet" type="button" disabled>Add panel</button>
         <button id="textdraw-remove-element" class="button button--danger" type="button" disabled>Remove selected</button>

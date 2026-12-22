@@ -117,6 +117,73 @@ export function drawTextDrawLayout(canvas,layout,selectedElementId=null) {
 }
 
 
+
+const DEFAULT_TEXTDRAW_HISTORY_LIMIT = 100;
+const MAX_TEXTDRAW_HISTORY_LIMIT = 500;
+
+function createTextDrawHistorySnapshot(layout, selectedElementId) {
+  const normalized = validateTextDrawPreviewLayout(layout).layout;
+  const selection = selectedElementId == null ? null :
+    normalized.elements.some((element) => element.elementId === selectedElementId)
+      ? selectedElementId : normalized.elements[0].elementId;
+  return Object.freeze({ layout: normalized, selectedElementId: selection });
+}
+
+function textDrawHistorySnapshotsEqual(left, right) {
+  return left.selectedElementId === right.selectedElementId &&
+    serializeTextDrawLayout(left.layout) === serializeTextDrawLayout(right.layout);
+}
+
+/** Creates a bounded in-memory timeline of immutable validated layout snapshots. */
+export function createTextDrawHistory(initialLayout, selectedElementId = null, maxEntries = DEFAULT_TEXTDRAW_HISTORY_LIMIT) {
+  if (!Number.isInteger(maxEntries) || maxEntries < 2 || maxEntries > MAX_TEXTDRAW_HISTORY_LIMIT) {
+    fail("TextDraw history limit must be an integer from 2 to 500.");
+  }
+  let entries = [createTextDrawHistorySnapshot(initialLayout, selectedElementId)];
+  let cursor = 0;
+
+  function current() {
+    const entry = entries[cursor];
+    return createTextDrawHistorySnapshot(entry.layout, entry.selectedElementId);
+  }
+
+  function record(layout, nextSelectedElementId = null) {
+    const next = createTextDrawHistorySnapshot(layout, nextSelectedElementId);
+    if (textDrawHistorySnapshotsEqual(entries[cursor], next)) return current();
+    entries = entries.slice(0, cursor + 1); // Discard the redo branch after a divergent edit.
+    entries.push(next);
+    if (entries.length > maxEntries) entries.shift(); // Keep memory usage bounded.
+    cursor = entries.length - 1;
+    return current();
+  }
+
+  function undo() {
+    if (cursor === 0) return null;
+    cursor -= 1;
+    return current();
+  }
+
+  function redo() {
+    if (cursor >= entries.length - 1) return null;
+    cursor += 1;
+    return current();
+  }
+
+  function reset(layout, nextSelectedElementId = null) {
+    entries = [createTextDrawHistorySnapshot(layout, nextSelectedElementId)];
+    cursor = 0;
+    return current();
+  }
+
+  return Object.freeze({
+    record, undo, redo, reset, current,
+    get canUndo() { return cursor > 0; },
+    get canRedo() { return cursor < entries.length - 1; },
+    get length() { return entries.length; },
+    get position() { return cursor; }
+  });
+}
+
 /** Returns a validated immutable copy with one existing element updated. */
 export function updateTextDrawElement(layout, elementId, patch) {
   if (!isRecord(patch) || !onlyKeys(patch, ["text", "rect", "style"])) fail("TextDraw edit patch contains unsupported fields.");
