@@ -29,7 +29,8 @@ function printUsage() {
     "  --output <filename.json>               Defaults to report.json; file must not already exist.",
     "  --help                                 Show this help.",
     "",
-    "All log and screenshot paths are relative to --evidence-root. The generator copies no files.",
+    "Log, build-info, generated compiler input, AMX, and screenshot paths are relative to --evidence-root.",
+    "The matching compiler input and AMX binary must be present from the same CI artifact as build-info.txt.",
     "Native arguments, handles, owner, build target, and cleanup method come from the selected run.",
     "Visual verdicts are always initialized to not-reviewed and require human screenshot review."
   ].join("\n"));
