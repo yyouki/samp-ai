@@ -31,9 +31,7 @@
         "buildTarget",
         "sourceCommit",
         "sourceSha256",
-        "pawnCompilerVersion",
-        "compilerInputSha256",
-        "probeArtifactSha256"
+        "pawnCompilerVersion"
       ],
       "properties": {
         "runId": {
@@ -121,8 +119,7 @@
       "additionalProperties": false,
       "required": [
         "serverLog",
-        "screenshots",
-        "buildInfo"
+        "screenshots"
       ],
       "properties": {
         "serverLog": {
