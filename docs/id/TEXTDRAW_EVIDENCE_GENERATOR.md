@@ -61,13 +61,13 @@ Generator sengaja mengisi seluruh 24 verdict visual (empat pemeriksaan untuk mas
 Kemudian validasi laporan:
 
 ~~~bash
-npm run textdraw:evidence:check -- report.json --evidence-root evidence/samp-037
+npm run textdraw:evidence:check -- evidence/samp-037/report.json --evidence-root evidence/samp-037
 ~~~
 
 Untuk mewajibkan seluruh 24 verdict manual bernilai pass:
 
 ~~~bash
-npm run textdraw:evidence:check -- report.json --evidence-root evidence/samp-037 --require-visual-pass
+npm run textdraw:evidence:check -- evidence/samp-037/report.json --evidence-root evidence/samp-037 --require-visual-pass
 ~~~
 
 Validator memeriksa ulang hash serta korelasi laporan/log. Laporan yang valid secara struktural tetapi review visualnya masih pending bukan hasil konformansi. Laporan hanya berlaku untuk kombinasi runtime dan client yang tercatat; ulangi proses secara terpisah untuk setiap build server SA-MP/open.mp dan versi/platform client.
