@@ -41,7 +41,9 @@ function createReport() {
       buildTarget: target,
       sourceCommit: reportSha,
       sourceSha256: probeSha,
-      pawnCompilerVersion: "3.10.11"
+      pawnCompilerVersion: "3.10.11",
+      compilerInputSha256: artifactSha,
+      probeArtifactSha256: "d".repeat(64)
     },
     environment: {
       runtime: "samp",
@@ -52,6 +54,7 @@ function createReport() {
     },
     artifacts: {
       serverLog: { path: "server.log", sha256: artifactSha },
+      buildInfo: { path: "build-info.txt", sha256: artifactSha },
       screenshots: [
         { id: "full-screen", path: "screenshots/full-screen.png", sha256: artifactSha }
       ]
