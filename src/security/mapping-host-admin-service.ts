@@ -245,9 +245,11 @@ function freezeTextDrawRevision(
   scope: MappingTemplateScope,
   expectedLayoutId?: string
 ): TextDrawLayoutRevision {
-  const layout = validateTextDrawLayout(revision?.layout).layout;
+  if (!revision || typeof revision !== "object") {
+    fail("TextDraw revision history returned a missing revision.", "HOST_ADMIN_TEXTDRAW_RESULT_INVALID");
+  }
+  const layout = validateTextDrawLayout(revision.layout).layout;
   if (
-    !revision ||
     revision.serverInstanceId !== scope.serverInstanceId ||
     layout.projectId !== scope.projectId ||
     (expectedLayoutId !== undefined && layout.layoutId !== expectedLayoutId) ||
@@ -787,7 +789,15 @@ export class TrustedMappingHostAdminService {
     ) {
       fail("TextDraw revision input is invalid.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
     }
-    const layout = validateTextDrawLayout(input.layout).layout;
+    let layout: TextDrawLayout;
+    try {
+      layout = validateTextDrawLayout(input.layout).layout;
+    } catch (error) {
+      if (error instanceof SampAiError && error.code === "TEXTDRAW_LAYOUT_INVALID") {
+        fail(error.message, "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+      }
+      throw error;
+    }
     if (layout.layoutId !== layoutId || layout.projectId !== scope.projectId) {
       fail("TextDraw layout ID and project must match the authenticated route scope.", "HOST_ADMIN_TEXTDRAW_SCOPE_MISMATCH");
     }
