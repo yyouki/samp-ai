@@ -72,4 +72,42 @@ Row revision tidak pernah ditimpa atau dihapus. Untuk memulihkan desain lama, mu
 
 Store memeriksa bentuk data, konsistensi project/layout, scope query server/project secara persis, integritas konten, idempotency, serta urutan parent linear. Host tetap harus mengautentikasi actor manusia dan mengotorisasi akses ke server/project sebelum memanggil store. createdBy adalah metadata audit dari host tepercaya, bukan mekanisme autentikasi.
 
-PR ini hanya menyediakan komponen penyimpanan dan migration. Belum ada route dashboard untuk save/load, wiring permission actor, review/approval, konversi native SA-MP/open.mp, negosiasi capability adapter, atau pemanggilan TextDraw pada server aktif. Editor browser saat ini tetap lokal sampai integrasi host yang terotorisasi dibuat pada tahap terpisah.
+## API host-admin dengan pemeriksaan permission
+
+Service host-admin kini menyediakan route terautentikasi dengan scope persis di atas store ini. Hubungkan store dan authorizer permission khusus ke komposisi `TrustedMappingHostAdminService` yang sudah ada:
+
+~~~ts
+import {
+  PostgresActorPermissionResolver,
+  PostgresTextDrawLayoutRevisionStore,
+  ScopedMappingTemplatePermissionAuthorizer,
+  TrustedMappingHostAdminService
+} from "samp-ai";
+
+const actorPermissions = new PostgresActorPermissionResolver(pool);
+const textDrawHistory = new PostgresTextDrawLayoutRevisionStore(pool);
+const textDrawAuthorizer = new ScopedMappingTemplatePermissionAuthorizer(
+  actorPermissions,
+  "textdraw.manage"
+);
+
+const hostAdminService = new TrustedMappingHostAdminService({
+  ...existingHostAdminPorts,
+  textDrawHistory,
+  textDrawAuthorizer
+});
+~~~
+
+Scoped authorizer bawaan mengharapkan `principal.subject` merupakan actor ID stabil yang dipakai permission store. Jika identity provider menggunakan subject eksternal yang berbeda, injeksikan implementasi `HostAdminTextDrawAuthorizer` yang memetakan subject tersebut ke actor ID internal sebelum memeriksa grant server/project yang tepat.
+
+Route yang tersedia:
+
+- `GET /v1/host-admin/servers/{server}/projects/{project}/textdraw/layouts?limit=100` — revision terbaru setiap layout.
+- `GET .../textdraw/layouts/{layoutId}` — revision terbaru satu layout.
+- `GET .../textdraw/layouts/{layoutId}/revisions?limit=100` — riwayat immutable dengan batas.
+- `GET .../textdraw/revisions/{revisionId}` — revision tertentu dan parent-nya.
+- `POST .../textdraw/layouts/{layoutId}/revisions` — menambahkan revision baru.
+
+Body POST hanya menerima `sourceRequestId`, `parentRevisionId` opsional, dan `layout`. Layout ID harus sama dengan route dan project ID-nya harus sama dengan scope URL. Server instance dan `createdBy` diambil dari route/principal terautentikasi; browser tidak dapat mengatur kedua nilai tersebut. Host authenticator menerima `csrfRequired: true` untuk route POST dan wajib menegakkan kebijakan same-origin/CSRF yang dikonfigurasi. Setiap route memeriksa ulang grant khusus `textdraw.manage` pada project yang tepat. Parent yang sudah kedaluwarsa menghasilkan konflik HTTP 409; muat ulang head terbaru sebelum mencoba lagi.
+
+API ini hanya membaca dan menyimpan layout immutable. API belum membuat elemen TextDraw native SA-MP/open.mp, menegosiasikan capability adapter, meminta approval, atau memutasi server live. Editor browser masih lokal sampai integrasi dashboard berikutnya menghubungkan kontrol save/load/riwayat ke route tersebut.
