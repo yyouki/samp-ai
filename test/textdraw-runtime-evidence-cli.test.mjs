@@ -63,7 +63,7 @@ function createBuildInfo() {
     "SA-MP TextDraw probe artifact SHA-256: " + "a".repeat(64),
     "open.mp TextDraw probe compiler input SHA-256: " + "b".repeat(64),
     "open.mp TextDraw probe artifact SHA-256: " + "c".repeat(64)
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
 }
 
 function commonArguments(root) {
