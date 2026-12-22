@@ -50,6 +50,11 @@ export interface TextDrawNativeAdapterCapabilities {
  * box, not a portable encoding of TextDrawCreate plus TextDrawTextSize.
  */
 export interface TextDrawNativeGeometryResolver {
+  /** Optional one-time context check before any element geometry is resolved. */
+  assertCompatible?(
+    layout: TextDrawLayout,
+    capabilities: TextDrawNativeAdapterCapabilities
+  ): void;
   resolve(
     layout: TextDrawLayout,
     element: TextDrawLayoutElement
@@ -330,6 +335,8 @@ export function compileTextDrawLayout(
       "TEXTDRAW_NATIVE_ELEMENT_LIMIT_EXCEEDED"
     );
   }
+
+  geometryResolver.assertCompatible?.(layout, capabilities);
 
   const elements = layout.elements.map((element): NativeTextDrawElementPlan => {
     assertElementCapabilities(capabilities, element);
