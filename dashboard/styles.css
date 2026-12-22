@@ -216,3 +216,20 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
 /* Bounded local TextDraw undo/redo controls. */
 .textdraw-editor-actions #textdraw-undo:disabled,
 .textdraw-editor-actions #textdraw-redo:disabled { opacity:.45; cursor:not-allowed; }
+
+/* Authenticated TextDraw revision persistence controls. */
+.textdraw-persistence-panel { display:grid; gap:12px; margin:0 0 18px; padding:15px; border:1px solid var(--border); border-radius:12px; background:#111d30; }
+.textdraw-persistence-panel .section-heading { margin:0; }
+.textdraw-persistence-panel h4 { margin:0 0 5px; }
+.textdraw-persistence-panel .muted { margin:0; }
+.textdraw-persistence-controls { display:flex; flex-wrap:wrap; align-items:end; gap:9px; }
+.textdraw-persistence-controls label { display:grid; flex:1 1 210px; min-width:180px; gap:6px; color:var(--muted); font-size:.76rem; font-weight:650; }
+.textdraw-persistence-controls select { width:100%; min-height:38px; min-width:0; border:1px solid var(--border); border-radius:8px; padding:8px 9px; background:#0b1423; color:var(--text); font:inherit; }
+.textdraw-persistence-controls .button, .textdraw-persistence-panel > .button { min-height:38px; padding:8px 11px; font-size:.76rem; }
+.textdraw-persistence-controls .button:disabled, .textdraw-persistence-panel > .button:disabled { opacity:.45; cursor:not-allowed; }
+.textdraw-persistence-status { margin:0; color:var(--muted); font-size:.78rem; line-height:1.5; overflow-wrap:anywhere; }
+.textdraw-revision-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.textdraw-revision-comparison > div { display:grid; min-width:0; gap:7px; }
+.textdraw-revision-comparison h5 { margin:0; color:var(--muted); font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; }
+.textdraw-revision-comparison pre { max-height:300px; overflow:auto; margin:0; padding:10px; border:1px solid var(--border); border-radius:8px; background:#091321; color:var(--text); font: .7rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media (max-width:760px) { .textdraw-revision-comparison { grid-template-columns:minmax(0,1fr); } }
