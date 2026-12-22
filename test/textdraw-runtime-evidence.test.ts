@@ -230,3 +230,15 @@ test("checked-in evidence template and generated report match the versioned JSON
     }, "TextDraw runtime evidence")
   );
 });
+
+
+test("retains compatibility with earlier version-one reports without CI build provenance", () => {
+  const legacy = createReport();
+  Reflect.deleteProperty(legacy.probe, "compilerInputSha256");
+  Reflect.deleteProperty(legacy.probe, "probeArtifactSha256");
+  Reflect.deleteProperty(legacy.artifacts, "buildInfo");
+  Reflect.deleteProperty(legacy.artifacts, "compilerInput");
+  Reflect.deleteProperty(legacy.artifacts, "probeBinary");
+  const result = validate(legacy);
+  assert.equal(result.valid, true, result.errors.join("\\n"));
+});
