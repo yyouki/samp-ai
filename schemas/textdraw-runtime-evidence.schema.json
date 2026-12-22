@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://samp-ai.dev/schemas/textdraw-runtime-evidence.schema.json",
+  "$id": "urn:samp-ai:schema:textdraw-runtime-evidence:1",
   "title": "SAMP.AI Native TextDraw Runtime Evidence",
   "description": "A versioned operator report that binds one six-case TextDraw probe run to a specific runtime, client, server log, and screenshot artifacts. Structural validity does not imply visual conformance.",
   "type": "object",
@@ -41,7 +41,7 @@
         "ownerPlayerId": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 1003
+          "maximum": 65535
         },
         "buildTarget": {
           "enum": [
