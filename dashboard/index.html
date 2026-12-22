@@ -81,8 +81,9 @@
         <p id="textdraw-viewport-assessment" class="textdraw-viewport-assessment" role="status" aria-live="polite">Reference canvas: 640 × 480.</p>
       </div>
       <div id="textdraw-viewport-shell" class="textdraw-viewport-shell">
-        <div class="textdraw-reference-frame"><canvas id="textdraw-preview-canvas" width="640" height="480" aria-label="Approximate TextDraw layout preview on a 640 by 480 reference canvas"></canvas></div>
+        <div class="textdraw-reference-frame"><canvas id="textdraw-preview-canvas" width="640" height="480" tabindex="0" aria-label="Interactive approximate TextDraw layout canvas. Use pointer drag to move, resize handles to change bounds, or arrow keys to nudge the selected element." aria-describedby="textdraw-canvas-help"></canvas></div>
       </div>
+      <p id="textdraw-canvas-help" class="textdraw-canvas-help">Drag an element to move it. Drag a square handle to resize it. Focus the canvas and use arrow keys to move the selected element by 1 unit; hold Shift to move it by 10 units.</p>
       <p class="muted preview-disclaimer">This is a browser schematic, not an exact SA-MP/open.mp renderer. Font metrics, glyph rasterization, native alignment anchors, TextDrawTextSize behavior, box origin, and client-specific rules may differ.</p>
       <section id="textdraw-element-inspector" class="textdraw-element-inspector" aria-live="polite" hidden><div class="section-heading"><h4>Selected element</h4></div><div id="textdraw-element-details" class="textdraw-editor-details"></div></section>
     </section>

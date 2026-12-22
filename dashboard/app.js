@@ -1,4 +1,4 @@
-import { addTextDrawElement, assessTextDrawViewport, drawTextDrawLayout, removeTextDrawElement, serializeTextDrawLayout, updateTextDrawElement, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
+import { addTextDrawElement, assessTextDrawViewport, drawTextDrawLayout, getTextDrawResizeHandle, hitTestTextDrawElement, moveTextDrawElement, removeTextDrawElement, resizeTextDrawElement, serializeTextDrawLayout, updateTextDrawElement, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
 
 const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]')?.content || "__Host-samp-ai-csrf";
 const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
@@ -26,7 +26,8 @@ const state = {
   sceneRequestId: 0,
   textDrawLayout: null,
   textDrawWarnings: [],
-  selectedTextDrawElementId: null
+  selectedTextDrawElementId: null,
+  textDrawGesture: null
 };
 
 class ApiError extends Error {
@@ -1048,6 +1049,123 @@ function exportTextDrawJson() {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+
+function textDrawCanvasPoint(event, canvas) {
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return null;
+  return {
+    x: Math.max(0, Math.min(640, (event.clientX - bounds.left) * 640 / bounds.width)),
+    y: Math.max(0, Math.min(480, (event.clientY - bounds.top) * 480 / bounds.height))
+  };
+}
+
+function beginTextDrawCanvasGesture(event) {
+  if (!state.textDrawLayout || !event.isPrimary || event.button !== 0) return;
+  const canvas = byId("textdraw-preview-canvas");
+  const point = textDrawCanvasPoint(event, canvas);
+  if (!point) return;
+
+  const selected = state.textDrawLayout.elements.find((item) => item.elementId === state.selectedTextDrawElementId);
+  const selectedHandle = selected
+    ? getTextDrawResizeHandle(selected.rect, point.x, point.y)
+    : null;
+  const hitId = selectedHandle
+    ? selected.elementId
+    : hitTestTextDrawElement(state.textDrawLayout, point.x, point.y);
+  if (!hitId) {
+    state.selectedTextDrawElementId = null;
+    state.textDrawGesture = null;
+    renderTextDrawPreview();
+    return;
+  }
+
+  state.selectedTextDrawElementId = hitId;
+  const mode = selectedHandle ? "resize" : "move";
+  state.textDrawGesture = {
+    pointerId: event.pointerId,
+    elementId: hitId,
+    mode,
+    handle: selectedHandle,
+    startX: point.x,
+    startY: point.y,
+    startLayout: state.textDrawLayout,
+    changed: false
+  };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.focus({ preventScroll: true });
+  drawTextDrawLayout(canvas, state.textDrawLayout, hitId);
+  event.preventDefault();
+}
+
+function updateTextDrawCanvasGesture(event) {
+  const gesture = state.textDrawGesture;
+  if (!gesture || gesture.pointerId !== event.pointerId) return;
+  const point = textDrawCanvasPoint(event, byId("textdraw-preview-canvas"));
+  if (!point) return;
+  const deltaX = point.x - gesture.startX;
+  const deltaY = point.y - gesture.startY;
+  try {
+    const result = gesture.mode === "resize"
+      ? resizeTextDrawElement(gesture.startLayout, gesture.elementId, gesture.handle, deltaX, deltaY)
+      : moveTextDrawElement(gesture.startLayout, gesture.elementId, deltaX, deltaY);
+    state.textDrawLayout = result.layout;
+    state.textDrawWarnings = result.warnings;
+    gesture.changed = Math.abs(deltaX) > 0.05 || Math.abs(deltaY) > 0.05;
+    drawTextDrawLayout(byId("textdraw-preview-canvas"), state.textDrawLayout, gesture.elementId);
+  } catch (error) {
+    byId("textdraw-import-status").className = "textdraw-import-status textdraw-import-status--error";
+    byId("textdraw-import-status").textContent = error.message || "Unable to update the selected element.";
+  }
+  event.preventDefault();
+}
+
+function finishTextDrawCanvasGesture(event, cancelled = false) {
+  const gesture = state.textDrawGesture;
+  if (!gesture || gesture.pointerId !== event.pointerId) return;
+  state.textDrawGesture = null;
+  const canvas = byId("textdraw-preview-canvas");
+  if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+
+  if (cancelled) {
+    state.textDrawLayout = gesture.startLayout;
+    state.textDrawWarnings = validateTextDrawPreviewLayout(gesture.startLayout).warnings;
+    renderTextDrawPreview();
+    byId("textdraw-import-status").textContent = "Canvas interaction cancelled; the previous element bounds were restored.";
+    return;
+  }
+  if (gesture.changed) {
+    setTextDrawLayout(
+      {layout:state.textDrawLayout,warnings:state.textDrawWarnings},
+      gesture.elementId,
+      gesture.mode === "resize" ? "Resized " + gesture.elementId + "." : "Moved " + gesture.elementId + "."
+    );
+  } else {
+    renderTextDrawPreview();
+  }
+}
+
+function nudgeSelectedTextDrawElement(event) {
+  if (!state.textDrawLayout || !state.selectedTextDrawElementId) return;
+  const deltas = {
+    ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1]
+  };
+  const delta = deltas[event.key];
+  if (!delta) return;
+  event.preventDefault();
+  const step = event.shiftKey ? 10 : 1;
+  try {
+    const result = moveTextDrawElement(
+      state.textDrawLayout,
+      state.selectedTextDrawElementId,
+      delta[0] * step,
+      delta[1] * step
+    );
+    setTextDrawLayout(result, state.selectedTextDrawElementId, "Moved " + state.selectedTextDrawElementId + " by keyboard.");
+  } catch (error) {
+    byId("textdraw-import-status").textContent = error.message || "Unable to move the selected element.";
+  }
+}
+
 function updateTextDrawViewport() {
   const match=/^(\d{3,5})x(\d{3,5})$/.exec(byId("textdraw-viewport-select").value);
   if (!match) return;
@@ -1140,6 +1258,12 @@ window.addEventListener("resize", () => {
   if (state.selectedRevision) drawMappingPreview(byId("revision-preview-canvas"),state.selectedRevision.revision,state.selectedRevision.parentRevision);
   if (state.selectedScene) drawMappingScenePreview(byId("scene-preview-canvas"),state.selectedScene);
 });
+const textDrawCanvas = byId("textdraw-preview-canvas");
+textDrawCanvas.addEventListener("pointerdown", beginTextDrawCanvasGesture);
+textDrawCanvas.addEventListener("pointermove", updateTextDrawCanvasGesture);
+textDrawCanvas.addEventListener("pointerup", (event) => finishTextDrawCanvasGesture(event));
+textDrawCanvas.addEventListener("pointercancel", (event) => finishTextDrawCanvasGesture(event, true));
+textDrawCanvas.addEventListener("keydown", nudgeSelectedTextDrawElement);
 byId("textdraw-preview-button").addEventListener("click",previewTextDrawJson);
 byId("textdraw-add-text").addEventListener("click",()=>addTextDrawElementFromDashboard("text"));
 byId("textdraw-add-panel").addEventListener("click",()=>addTextDrawElementFromDashboard("panel"));

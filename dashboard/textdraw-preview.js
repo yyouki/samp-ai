@@ -94,7 +94,24 @@ export function drawTextDrawLayout(canvas,layout,selectedElementId=null) {
     }
     ctx.restore();
   }
+
   const selected=layout.elements.find((item)=>item.elementId===selectedElementId);
+  if (selected) {
+    const rect=selected.rect;
+    const handles=[
+      {id:"nw",x:rect.x,y:rect.y},{id:"n",x:rect.x+rect.width/2,y:rect.y},
+      {id:"ne",x:rect.x+rect.width,y:rect.y},{id:"e",x:rect.x+rect.width,y:rect.y+rect.height/2},
+      {id:"se",x:rect.x+rect.width,y:rect.y+rect.height},{id:"s",x:rect.x+rect.width/2,y:rect.y+rect.height},
+      {id:"sw",x:rect.x,y:rect.y+rect.height},{id:"w",x:rect.x,y:rect.y+rect.height/2}
+    ];
+    ctx.save();
+    ctx.fillStyle="#f5d28b";ctx.strokeStyle="#172338";ctx.lineWidth=1.5;
+    for (const handle of handles) {
+      ctx.fillRect(handle.x-4,handle.y-4,8,8);
+      ctx.strokeRect(handle.x-4,handle.y-4,8,8);
+    }
+    ctx.restore();
+  }
   if (selected) {ctx.save();ctx.strokeStyle="#f5d28b";ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.strokeRect(selected.rect.x,selected.rect.y,selected.rect.width,selected.rect.height);ctx.restore();}
   canvas.setAttribute("aria-label","Approximate TextDraw layout "+layout.layoutId+" on a 640 by 480 reference canvas.");
 }
@@ -190,4 +207,101 @@ export function removeTextDrawElement(layout, elementId) {
 /** Serializes a validated layout for a local JSON download or copy operation. */
 export function serializeTextDrawLayout(layout) {
   return JSON.stringify(validateTextDrawPreviewLayout(layout).layout, null, 2) + "\n";
+}
+
+
+const RESIZE_HANDLES = Object.freeze(["nw","n","ne","e","se","s","sw","w"]);
+const RESIZE_HANDLE_TOLERANCE = 10;
+const MIN_RESIZE_DIMENSION = 1;
+
+function roundCoordinate(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function clamp(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+/** Returns the top-most element covering a point in 640x480 design coordinates. */
+export function hitTestTextDrawElement(layout, x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) fail("TextDraw hit-test coordinates must be finite numbers.");
+  const source = validateTextDrawPreviewLayout(layout).layout;
+  for (let index = source.elements.length - 1; index >= 0; index -= 1) {
+    const element = source.elements[index];
+    const rect = element.rect;
+    if (x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height) {
+      return element.elementId;
+    }
+  }
+  return null;
+}
+
+/** Finds the nearest resize handle within a bounded design-space tolerance. */
+export function getTextDrawResizeHandle(rect, x, y, tolerance = RESIZE_HANDLE_TOLERANCE) {
+  if (!isRecord(rect) || ![rect.x,rect.y,rect.width,rect.height,x,y,tolerance].every(Number.isFinite) ||
+      rect.width <= 0 || rect.height <= 0 || tolerance < 0 || tolerance > 32) {
+    fail("TextDraw resize hit-test geometry is invalid.");
+  }
+  const points = [
+    {id:"nw",x:rect.x,y:rect.y},
+    {id:"n",x:rect.x+rect.width/2,y:rect.y},
+    {id:"ne",x:rect.x+rect.width,y:rect.y},
+    {id:"e",x:rect.x+rect.width,y:rect.y+rect.height/2},
+    {id:"se",x:rect.x+rect.width,y:rect.y+rect.height},
+    {id:"s",x:rect.x+rect.width/2,y:rect.y+rect.height},
+    {id:"sw",x:rect.x,y:rect.y+rect.height},
+    {id:"w",x:rect.x,y:rect.y+rect.height/2}
+  ];
+  let nearest = null;
+  let nearestDistance = tolerance * tolerance;
+  for (const point of points) {
+    const dx = x - point.x, dy = y - point.y;
+    const distance = dx * dx + dy * dy;
+    if (distance <= nearestDistance) {
+      nearest = point.id;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+/** Moves an element while clamping its estimated bounds to the reference canvas. */
+export function moveTextDrawElement(layout, elementId, deltaX, deltaY) {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) fail("TextDraw move deltas must be finite numbers.");
+  const source = validateTextDrawPreviewLayout(layout).layout;
+  const element = source.elements.find((item) => item.elementId === elementId);
+  if (!element) fail("TextDraw element was not found: " + elementId + ".");
+  const rect = element.rect;
+  const x = Math.min(640 - rect.width, Math.max(0, roundCoordinate(clamp(rect.x + deltaX, 0, 640 - rect.width))));
+  const y = Math.min(480 - rect.height, Math.max(0, roundCoordinate(clamp(rect.y + deltaY, 0, 480 - rect.height))));
+  return updateTextDrawElement(source, elementId, {rect:{x,y}});
+}
+
+/** Resizes using one of eight edge/corner handles and preserves a 1-unit minimum. */
+export function resizeTextDrawElement(layout, elementId, handle, deltaX, deltaY) {
+  if (!RESIZE_HANDLES.includes(handle)) fail("TextDraw resize handle is not supported.");
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) fail("TextDraw resize deltas must be finite numbers.");
+  const source = validateTextDrawPreviewLayout(layout).layout;
+  const element = source.elements.find((item) => item.elementId === elementId);
+  if (!element) fail("TextDraw element was not found: " + elementId + ".");
+  const rect = element.rect;
+  let left = rect.x, right = rect.x + rect.width, top = rect.y, bottom = rect.y + rect.height;
+
+  if (handle.includes("w")) left = clamp(rect.x + deltaX, 0, right - MIN_RESIZE_DIMENSION);
+  if (handle.includes("e")) right = clamp(rect.x + rect.width + deltaX, left + MIN_RESIZE_DIMENSION, 640);
+  if (handle.includes("n")) top = clamp(rect.y + deltaY, 0, bottom - MIN_RESIZE_DIMENSION);
+  if (handle.includes("s")) bottom = clamp(rect.y + rect.height + deltaY, top + MIN_RESIZE_DIMENSION, 480);
+
+  // Round both rectangle edges first so their sum cannot escape the canvas.
+  const nextLeft = clamp(roundCoordinate(left), 0, 640 - MIN_RESIZE_DIMENSION);
+  const nextTop = clamp(roundCoordinate(top), 0, 480 - MIN_RESIZE_DIMENSION);
+  const nextRight = clamp(roundCoordinate(right), nextLeft + MIN_RESIZE_DIMENSION, 640);
+  const nextBottom = clamp(roundCoordinate(bottom), nextTop + MIN_RESIZE_DIMENSION, 480);
+  const nextRect = {
+    x: nextLeft,
+    y: nextTop,
+    width: roundCoordinate(nextRight - nextLeft),
+    height: roundCoordinate(nextBottom - nextTop)
+  };
+  return updateTextDrawElement(source, elementId, {rect:nextRect});
 }
