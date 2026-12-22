@@ -457,6 +457,110 @@ test("mapping revision routes are authenticated, scoped, read-only, and bounded"
   });
 });
 
+test("TextDraw layout routes enforce host authentication, exact scope, bounded reads, and CSRF writes", async () => {
+  const harness = createHarness();
+  await withServer(harness, async (baseUrl) => {
+    const listed = await fetch(baseUrl + ROOT + "/textdraw/layouts?limit=25", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).data, [TEXTDRAW_REVISION]);
+
+    const latest = await fetch(baseUrl + ROOT + "/textdraw/layouts/hospital-hud", {
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(latest.status, 200);
+    assert.deepEqual((await latest.json()).data, TEXTDRAW_REVISION);
+
+    const revisions = await fetch(
+      baseUrl + ROOT + "/textdraw/layouts/hospital-hud/revisions?limit=40",
+      { headers: { "x-host-session": "trusted" } }
+    );
+    assert.equal(revisions.status, 200);
+    assert.deepEqual((await revisions.json()).data, [TEXTDRAW_REVISION]);
+
+    const detail = await fetch(
+      baseUrl + ROOT + "/textdraw/revisions/" + TEXTDRAW_REVISION_ID,
+      { headers: { "x-host-session": "trusted" } }
+    );
+    assert.equal(detail.status, 200);
+    assert.deepEqual((await detail.json()).data, {
+      revision: TEXTDRAW_REVISION,
+      parentRevision: null
+    });
+
+    const created = await jsonRequest(
+      baseUrl + ROOT + "/textdraw/layouts/hospital-hud/revisions",
+      "POST",
+      { sourceRequestId: "textdraw-create-0002", layout: TEXTDRAW_LAYOUT }
+    );
+    assert.equal(created.status, 201);
+    assert.equal(harness.authCalls[4]?.csrfRequired, true);
+    assert.deepEqual(harness.calls[4], {
+      method: "createTextDrawLayoutRevision",
+      args: [PRINCIPAL, { serverInstanceId: SERVER, projectId: PROJECT }, "hospital-hud", {
+        sourceRequestId: "textdraw-create-0002",
+        layout: TEXTDRAW_LAYOUT
+      }]
+    });
+
+    const excessive = await fetch(baseUrl + ROOT + "/textdraw/layouts?limit=201");
+    const unknown = await fetch(baseUrl + ROOT + "/textdraw/layouts?actorId=someone");
+    const repeated = await fetch(baseUrl + ROOT + "/textdraw/layouts?limit=5&limit=6");
+    assert.equal(excessive.status, 400);
+    assert.equal(unknown.status, 400);
+    assert.equal(repeated.status, 400);
+
+    const forgedBodies = [
+      { sourceRequestId: "textdraw-create-0003", createdBy: "forged", layout: TEXTDRAW_LAYOUT },
+      { sourceRequestId: "textdraw-create-0004", actorId: "forged", layout: TEXTDRAW_LAYOUT },
+      { sourceRequestId: "textdraw-create-0005", projectId: "other", layout: TEXTDRAW_LAYOUT },
+      { sourceRequestId: "textdraw-create-0006", layout: { ...TEXTDRAW_LAYOUT, projectId: "other" } },
+      { sourceRequestId: "short", layout: TEXTDRAW_LAYOUT }
+    ];
+    for (const body of forgedBodies) {
+      const response = await jsonRequest(
+        baseUrl + ROOT + "/textdraw/layouts/hospital-hud/revisions",
+        "POST",
+        body
+      );
+      assert.equal(response.status, 400);
+    }
+
+    const wrongLayoutId = await jsonRequest(
+      baseUrl + ROOT + "/textdraw/layouts/other-hud/revisions",
+      "POST",
+      { sourceRequestId: "textdraw-create-0007", layout: TEXTDRAW_LAYOUT }
+    );
+    assert.equal(wrongLayoutId.status, 400);
+    assert.equal(harness.calls.length, 5);
+    assert.equal(harness.authCalls.slice(0, 4).every((call) => !call.csrfRequired), true);
+  });
+
+  const denied = createHarness({ authenticated: false });
+  await withServer(denied, async (baseUrl) => {
+    const listed = await fetch(baseUrl + ROOT + "/textdraw/layouts");
+    const created = await jsonRequest(
+      baseUrl + ROOT + "/textdraw/layouts/hospital-hud/revisions",
+      "POST",
+      { sourceRequestId: "textdraw-create-0008", layout: TEXTDRAW_LAYOUT }
+    );
+    assert.equal(listed.status, 401);
+    assert.equal(created.status, 401);
+    assert.equal(denied.calls.length, 0);
+  });
+
+  const unsupported = createHarness();
+  await withServer(unsupported, async (baseUrl) => {
+    const response = await fetch(baseUrl + ROOT + "/textdraw/layouts/hospital-hud/revisions", {
+      method: "DELETE",
+      headers: { "x-host-session": "trusted" }
+    });
+    assert.equal(response.status, 405);
+    assert.equal(unsupported.authCalls.length, 0);
+  });
+});
+
 test("multi-object scene routes are authenticated, read-only, scoped, and bounded", async () => {
   const harness = createHarness();
   await withServer(harness, async (baseUrl) => {
