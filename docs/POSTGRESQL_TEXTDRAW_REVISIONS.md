@@ -72,4 +72,42 @@ Revision rows are never overwritten or deleted. To restore an older design, load
 
 The store enforces data shape, project/layout consistency, exact server/project query scope, content integrity, idempotency, and linear parent progression. The host must still authenticate the human actor and authorize access to the requested server/project before calling it. createdBy is audit metadata supplied by that trusted host; it is not an authentication mechanism.
 
-This PR supplies a storage component and migration only. It does not add dashboard save/load routes, actor permission wiring, review/approval, native SA-MP/open.mp conversion, adapter capability negotiation, or live-server TextDraw calls. The current browser editor remains local until a separately authorized host integration is implemented.
+## Permission-checked host-admin API
+
+The host-admin service now exposes authenticated, exact-scope routes over this store. Wire the store and a dedicated permission authorizer into the existing `TrustedMappingHostAdminService` composition:
+
+~~~ts
+import {
+  PostgresActorPermissionResolver,
+  PostgresTextDrawLayoutRevisionStore,
+  ScopedMappingTemplatePermissionAuthorizer,
+  TrustedMappingHostAdminService
+} from "samp-ai";
+
+const actorPermissions = new PostgresActorPermissionResolver(pool);
+const textDrawHistory = new PostgresTextDrawLayoutRevisionStore(pool);
+const textDrawAuthorizer = new ScopedMappingTemplatePermissionAuthorizer(
+  actorPermissions,
+  "textdraw.manage"
+);
+
+const hostAdminService = new TrustedMappingHostAdminService({
+  ...existingHostAdminPorts,
+  textDrawHistory,
+  textDrawAuthorizer
+});
+~~~
+
+The built-in scoped authorizer expects `principal.subject` to be the stable actor ID used by the permission store. When an identity provider uses a different external subject, inject a `HostAdminTextDrawAuthorizer` that resolves that subject to the server's stable actor ID before checking the exact server/project grants.
+
+Available routes:
+
+- `GET /v1/host-admin/servers/{server}/projects/{project}/textdraw/layouts?limit=100` — latest revision for each layout.
+- `GET .../textdraw/layouts/{layoutId}` — latest revision for one layout.
+- `GET .../textdraw/layouts/{layoutId}/revisions?limit=100` — bounded immutable history.
+- `GET .../textdraw/revisions/{revisionId}` — exact revision and its parent.
+- `POST .../textdraw/layouts/{layoutId}/revisions` — append a new revision.
+
+The POST body accepts only `sourceRequestId`, optional `parentRevisionId`, and `layout`. The layout ID must match the route and its project ID must match the URL scope. The server instance and `createdBy` are derived from the authenticated route/principal; the browser cannot set either value. The host authenticator receives `csrfRequired: true` for the POST route and must enforce its configured same-origin/CSRF policy. Every route rechecks the dedicated `textdraw.manage` grant for the exact project. A stale parent produces a conflict response (HTTP 409); reload the current head before retrying.
+
+This API only reads and stores immutable layouts. It does not create native SA-MP/open.mp TextDraw elements, negotiate adapter capabilities, request approval, or mutate a live server. The browser editor remains local until the follow-up dashboard integration wires its save/load/history controls to these routes.
