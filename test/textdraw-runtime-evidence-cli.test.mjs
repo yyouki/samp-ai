@@ -149,7 +149,7 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   // Editing report fingerprints without changing the referenced CI manifest must fail.
   const originalSourceCommit = report.probe.sourceCommit;
   report.probe.sourceCommit = "9".repeat(40);
-  await writeFile(reportPath, JSON.stringify(report, null, 2) + "\\n");
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
   const provenanceMismatch = spawnSync(
     process.execPath,
     [validatorPath, reportPath, "--evidence-root", root],
@@ -158,6 +158,7 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   assert.equal(provenanceMismatch.status, 1);
   assert.match(provenanceMismatch.stderr, /provenance does not match build-info/);
   report.probe.sourceCommit = originalSourceCommit;
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
 
   const pendingResult = spawnSync(
     process.execPath,
