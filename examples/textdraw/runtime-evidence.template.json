@@ -33,6 +33,14 @@
     "buildInfo": {
       "path": "build-info.txt",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "compilerInput": {
+      "path": "samp/textdraw_native_probe.generated.pwn",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "probeBinary": {
+      "path": "samp/textdraw_native_probe.amx",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
   "cases": [
