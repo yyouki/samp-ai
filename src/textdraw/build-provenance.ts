@@ -1,7 +1,8 @@
 export interface TextDrawPawnBuildTargetProvenance {
+  readonly compilerInputPath: string;
   readonly compilerInputSha256: string;
-  readonly artifactSha256: string;
   readonly artifactPath: string;
+  readonly artifactSha256: string;
 }
 
 export interface TextDrawPawnBuildProvenance {
@@ -62,10 +63,23 @@ export function parseTextDrawPawnBuildInfo(text: string): TextDrawPawnBuildProve
     throw new Error("Build provenance TextDraw probe source SHA-256 is invalid.");
   }
 
+  const sampCompilerInputPath = requireField("SA-MP TextDraw probe compiler input");
   const sampCompilerInputSha256 = requireField("SA-MP TextDraw probe compiler input SHA-256");
+  const sampArtifactPath = requireField("SA-MP TextDraw probe artifact");
   const sampArtifactSha256 = requireField("SA-MP TextDraw probe artifact SHA-256");
+  const openMpCompilerInputPath = requireField("open.mp TextDraw probe compiler input");
   const openMpCompilerInputSha256 = requireField("open.mp TextDraw probe compiler input SHA-256");
+  const openMpArtifactPath = requireField("open.mp TextDraw probe artifact");
   const openMpArtifactSha256 = requireField("open.mp TextDraw probe artifact SHA-256");
+
+  if (
+    sampCompilerInputPath !== "samp/textdraw_native_probe.generated.pwn" ||
+    sampArtifactPath !== "samp/textdraw_native_probe.amx" ||
+    openMpCompilerInputPath !== "openmp/textdraw_native_probe.generated.pwn" ||
+    openMpArtifactPath !== "openmp/textdraw_native_probe.amx"
+  ) {
+    throw new Error("Build provenance contains an unexpected probe source or artifact path.");
+  }
 
   for (const [label, value] of [
     ["SA-MP compiler input", sampCompilerInputSha256],
@@ -84,14 +98,16 @@ export function parseTextDrawPawnBuildInfo(text: string): TextDrawPawnBuildProve
     probeSourceSha256,
     targets: Object.freeze({
       "samp-compat": Object.freeze({
+        compilerInputPath: sampCompilerInputPath,
         compilerInputSha256: sampCompilerInputSha256,
-        artifactSha256: sampArtifactSha256,
-        artifactPath: "samp/textdraw_native_probe.amx"
+        artifactPath: sampArtifactPath,
+        artifactSha256: sampArtifactSha256
       }),
       "open.mp": Object.freeze({
+        compilerInputPath: openMpCompilerInputPath,
         compilerInputSha256: openMpCompilerInputSha256,
-        artifactSha256: openMpArtifactSha256,
-        artifactPath: "openmp/textdraw_native_probe.amx"
+        artifactPath: openMpArtifactPath,
+        artifactSha256: openMpArtifactSha256
       })
     })
   });
