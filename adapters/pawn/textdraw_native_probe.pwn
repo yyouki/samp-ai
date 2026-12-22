@@ -220,7 +220,8 @@ stock TDP_Start(playerid)
     }
 
     g_TDProbeRunSequence++;
-    format(g_TDProbeRunId, sizeof(g_TDProbeRunId), "%d-%d", GetTickCount(), g_TDProbeRunSequence);
+    new runTick = GetTickCount() & 0x7FFFFFFF;
+    format(g_TDProbeRunId, sizeof(g_TDProbeRunId), "%d-%d", runTick, g_TDProbeRunSequence);
     g_TDProbeOwner = playerid;
     for (new index = 0; index < TDP_ALIGNMENT_COUNT; index++)
     {
