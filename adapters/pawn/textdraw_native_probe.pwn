@@ -23,6 +23,13 @@ new PlayerText:g_TDProbePlayer[MAX_PLAYERS][TDP_ALIGNMENT_COUNT];
 new g_TDProbeOwner = INVALID_PLAYER_ID;
 new g_TDProbeAutoStopTimer = -1;
 
+/* Explicit native test vectors; values are also emitted to the server log. */
+new const g_TDProbeCreateX[TDP_ALIGNMENT_COUNT] = {55, 320, 585};
+new const g_TDProbeGlobalY[TDP_ALIGNMENT_COUNT] = {75, 155, 235};
+new const g_TDProbePlayerY[TDP_ALIGNMENT_COUNT] = {310, 365, 420};
+new const g_TDProbeTextSizeX[TDP_ALIGNMENT_COUNT] = {250, 95, 350};
+new const g_TDProbeTextSizeY[TDP_ALIGNMENT_COUNT] = {145, 40, 315};
+
 forward TDP_AutoStop();
 
 /* Reset all handles to their tagged invalid values before first use. */
@@ -52,17 +59,17 @@ stock Text:TDP_CreateGlobalDraw(index)
         case 0:
         {
             format(label, sizeof(label), "GLOBAL LEFT A1");
-            return TextDrawCreate(55.0, 75.0, label);
+            return TextDrawCreate(float(g_TDProbeCreateX[index]), float(g_TDProbeGlobalY[index]), label);
         }
         case 1:
         {
             format(label, sizeof(label), "GLOBAL CENTER A2");
-            return TextDrawCreate(320.0, 155.0, label);
+            return TextDrawCreate(float(g_TDProbeCreateX[index]), float(g_TDProbeGlobalY[index]), label);
         }
         case 2:
         {
             format(label, sizeof(label), "GLOBAL RIGHT A3");
-            return TextDrawCreate(585.0, 235.0, label);
+            return TextDrawCreate(float(g_TDProbeCreateX[index]), float(g_TDProbeGlobalY[index]), label);
         }
     }
     return Text:INVALID_TEXT_DRAW;
@@ -76,17 +83,17 @@ stock PlayerText:TDP_CreatePlayerDraw(playerid, index)
         case 0:
         {
             format(label, sizeof(label), "PLAYER LEFT A1");
-            return CreatePlayerTextDraw(playerid, 55.0, 310.0, label);
+            return CreatePlayerTextDraw(playerid, float(g_TDProbeCreateX[index]), float(g_TDProbePlayerY[index]), label);
         }
         case 1:
         {
             format(label, sizeof(label), "PLAYER CENTER A2");
-            return CreatePlayerTextDraw(playerid, 320.0, 365.0, label);
+            return CreatePlayerTextDraw(playerid, float(g_TDProbeCreateX[index]), float(g_TDProbePlayerY[index]), label);
         }
         case 2:
         {
             format(label, sizeof(label), "PLAYER RIGHT A3");
-            return CreatePlayerTextDraw(playerid, 585.0, 420.0, label);
+            return CreatePlayerTextDraw(playerid, float(g_TDProbeCreateX[index]), float(g_TDProbePlayerY[index]), label);
         }
     }
     return PlayerText:INVALID_TEXT_DRAW;
@@ -110,17 +117,17 @@ stock TDP_ConfigureGlobalDraw(Text:textdraw, index)
         case 0:
         {
             TextDrawAlignment(textdraw, TEXT_DRAW_ALIGN_LEFT);
-            TextDrawTextSize(textdraw, 250.0, 145.0);
+            TextDrawTextSize(textdraw, float(g_TDProbeTextSizeX[index]), float(g_TDProbeTextSizeY[index]));
         }
         case 1:
         {
             TextDrawAlignment(textdraw, TEXT_DRAW_ALIGN_CENTER);
-            TextDrawTextSize(textdraw, 95.0, 40.0);
+            TextDrawTextSize(textdraw, float(g_TDProbeTextSizeX[index]), float(g_TDProbeTextSizeY[index]));
         }
         case 2:
         {
             TextDrawAlignment(textdraw, TEXT_DRAW_ALIGN_RIGHT);
-            TextDrawTextSize(textdraw, 350.0, 315.0);
+            TextDrawTextSize(textdraw, float(g_TDProbeTextSizeX[index]), float(g_TDProbeTextSizeY[index]));
         }
     }
     return 1;
@@ -143,17 +150,17 @@ stock TDP_ConfigurePlayerDraw(playerid, PlayerText:textdraw, index)
         case 0:
         {
             PlayerTextDrawAlignment(playerid, textdraw, TEXT_DRAW_ALIGN_LEFT);
-            PlayerTextDrawTextSize(playerid, textdraw, 250.0, 145.0);
+            PlayerTextDrawTextSize(playerid, textdraw, float(g_TDProbeTextSizeX[index]), float(g_TDProbeTextSizeY[index]));
         }
         case 1:
         {
             PlayerTextDrawAlignment(playerid, textdraw, TEXT_DRAW_ALIGN_CENTER);
-            PlayerTextDrawTextSize(playerid, textdraw, 95.0, 40.0);
+            PlayerTextDrawTextSize(playerid, textdraw, float(g_TDProbeTextSizeX[index]), float(g_TDProbeTextSizeY[index]));
         }
         case 2:
         {
             PlayerTextDrawAlignment(playerid, textdraw, TEXT_DRAW_ALIGN_RIGHT);
-            PlayerTextDrawTextSize(playerid, textdraw, 350.0, 315.0);
+            PlayerTextDrawTextSize(playerid, textdraw, float(g_TDProbeTextSizeX[index]), float(g_TDProbeTextSizeY[index]));
         }
     }
     return 1;
@@ -230,8 +237,11 @@ stock TDP_Start(playerid)
         else
         {
             TDP_ConfigureGlobalDraw(g_TDProbeGlobal[index], index);
-            printf("[SAMP.AI.TDPROBE] event=created target=%s scope=global owner=%d alignment=%d handle=%d",
-                TDP_BUILD_TARGET, playerid, index + 1, _:g_TDProbeGlobal[index]);
+            printf("[SAMP.AI.TDPROBE] event=created target=%s scope=global owner=%d alignment=%d create_x=%d create_y=%d text_size_x=%d text_size_y=%d handle=%d",
+                TDP_BUILD_TARGET, playerid, index + 1,
+                g_TDProbeCreateX[index], g_TDProbeGlobalY[index],
+                g_TDProbeTextSizeX[index], g_TDProbeTextSizeY[index],
+                _:g_TDProbeGlobal[index]);
         }
 
         g_TDProbePlayer[playerid][index] = TDP_CreatePlayerDraw(playerid, index);
@@ -244,8 +254,11 @@ stock TDP_Start(playerid)
         else
         {
             TDP_ConfigurePlayerDraw(playerid, g_TDProbePlayer[playerid][index], index);
-            printf("[SAMP.AI.TDPROBE] event=created target=%s scope=player owner=%d alignment=%d handle=%d",
-                TDP_BUILD_TARGET, playerid, index + 1, _:g_TDProbePlayer[playerid][index]);
+            printf("[SAMP.AI.TDPROBE] event=created target=%s scope=player owner=%d alignment=%d create_x=%d create_y=%d text_size_x=%d text_size_y=%d handle=%d",
+                TDP_BUILD_TARGET, playerid, index + 1,
+                g_TDProbeCreateX[index], g_TDProbePlayerY[index],
+                g_TDProbeTextSizeX[index], g_TDProbeTextSizeY[index],
+                _:g_TDProbePlayer[playerid][index]);
         }
     }
 
