@@ -225,6 +225,12 @@ Migration 0016 and PostgresTextDrawLayoutRevisionStore provide append-only TextD
 
 This store is exposed through the authenticated host-admin gateway. Each route rechecks a host-injected authorizer for the exact scope and dedicated `textdraw.manage` permission. POST accepts only source request ID, optional parent revision ID, and layout; server instance is taken from the URL and `createdBy` is derived from the authenticated principal. Writes are CSRF-protected by the existing host-authentication contract. The browser panel now wires these endpoints to load/save/history/compare/restore operations. Restore appends selected historical content against the latest head. If the head changes, the API returns HTTP 409 and the dashboard keeps the user's local draft until an explicit rebase. No native SA-MP/open.mp conversion, adapter capability negotiation, approval-gated apply, or live-server TextDraw mutation is included.
 
+## TextDraw native compilation plan
+
+The core exports `compileTextDrawLayout` and a strict `TextDrawNativeAdapterCapabilities` profile. It verifies the requested global/player scope, per-scope count limits, font set, text/letter-size bounds, box/background/proportional support, and outline/shadow maximums. The output is an immutable plan with ordered elements, alignment values 1/2/3, and Pawn RGBA `0xRRGGBBAA` colors. The compiler does not execute native calls.
+
+Native coordinates are never guessed from the editor's visual `rect`. Every adapter must inject a synchronous geometry resolver for `TextDrawCreate` and `TextDrawTextSize` values because `TextDrawTextSize` has alignment-dependent coordinate semantics. Resolver outputs are range-checked. The current Pawn reference adapter does not yet implement or advertise TextDraw capability.
+
 ## Next TextDraw integration step
 
-Implement native TextDraw translation for each adapter with an explicit capability contract. Map the provider-neutral visual rectangles, font/alignment, RGBA colors, boxes, outline, and shadow into SA-MP/open.mp semantics without assuming that the 640×480 editor bounds equal native `TextDrawTextSize` coordinates. Add conformance tests for global/player limits and client-version differences. Keep native apply behind a separate approval-gated worker and audit every live operation.
+Implement and verify a separate geometry resolver for each supported runtime, starting with exact SA-MP/open.mp scripting semantics. Add conformance coverage for alignment anchors, box origin, global/player lifetime and limits, and client-version differences. Only after those adapters are proven should a separate approval-gated worker execute native create/update/destroy operations and audit every live change.

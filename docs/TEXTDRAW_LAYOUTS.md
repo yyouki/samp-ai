@@ -52,6 +52,12 @@ This is an approximate design warning, not an emulator of the game's text raster
 
 See [hospital-hud-layout.json](../examples/textdraw/hospital-hud-layout.json). It contains one background panel, a title, and one status label.
 
-## Not included yet
+## Capability-aware native compilation plan
 
-This change does not add TextDraw editing UI, persistence/revisions, adapter capability negotiation, native SA-MP/open.mp function calls, or approval/apply workflows. Those require adapter-specific mapping rules and tests before a layout can be sent to a live server.
+`compileTextDrawLayout(layout, capabilities, geometryResolver)` creates a deterministic, immutable `NativeTextDrawCompilationPlan`. It checks the selected global/player scope, per-scope element limits, text and letter-size limits, font availability, box/background/proportional features, and outline/shadow limits against the supplied adapter profile. Unsupported requirements fail explicitly; the compiler does not silently drop style or layout elements.
+
+Alignment maps to native values left = 1, center = 2, right = 3. RGBA preview colors in `#RRGGBBAA` are converted to unsigned Pawn `0xRRGGBBAA` numbers. See the official [TextDrawAlignment](https://open.mp/docs/scripting/functions/TextDrawAlignment), [TextDrawColor](https://open.mp/docs/scripting/functions/TextDrawColor), and [color representation](https://open.mp/docs/scripting/resources/colorslist) references.
+
+**Native geometry is deliberately injected.** The editor's `rect` is only an estimated visual rectangle; it is never copied into `TextDrawCreate` or `TextDrawTextSize`. The meaning of `TextDrawTextSize` coordinates changes with alignment (including the centered case), so each runtime adapter must supply a synchronous `geometryResolver.resolve(layout, element)` that returns `createX`, `createY`, `textSizeX`, and `textSizeY`. The compiler validates those values against the reference canvas and preserves element order. See the open.mp [TextDrawTextSize](https://open.mp/docs/scripting/functions/TextDrawTextSize) reference.
+
+The profile is trusted host/adapter metadata, not something a browser or AI request may assert. This PR adds the contract and plan builder only. It does not call Pawn natives, advertise TextDraw capability from the current Pawn reference adapter, submit adapter tasks, request approval, or mutate a live server. Runtime-specific geometry resolvers, native create/update/destroy operations, and conformance tests remain separate work.

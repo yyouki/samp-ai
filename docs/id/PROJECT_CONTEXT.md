@@ -71,6 +71,12 @@ Penyimpanan revision TextDraw PostgreSQL kini tersedia melalui HTTP gateway host
 
 Dashboard kini menghubungkan editor browser dengan endpoint host-admin untuk memuat layout terbaru, menyimpan revision baru, membuka riwayat terbatas, membandingkan revision dengan parent, dan memulihkan snapshot lama sebagai revision baru. Jika head server berubah, HTTP 409 mempertahankan draft lokal; pengguna harus secara eksplisit melakukan rebase terhadap revision server terbaru sebelum menyimpan. API tetap hanya menyimpan/membaca revision immutable dan belum melakukan konversi native, negosiasi capability adapter, approval, atau pemanggilan TextDraw pada server live.
 
+## Rencana kompilasi native TextDraw
+
+Core kini mengekspor `compileTextDrawLayout` dan profil ketat `TextDrawNativeAdapterCapabilities`. Compiler memeriksa scope global/player, batas jumlah elemen per scope, daftar font, batas teks/letter-size, dukungan box/background/proportional, serta maksimum outline/shadow. Output-nya adalah plan immutable dengan urutan elemen tetap, nilai alignment 1/2/3, dan warna Pawn RGBA `0xRRGGBBAA`. Compiler tidak mengeksekusi native call.
+
+Koordinat native tidak pernah ditebak dari `rect` visual editor. Setiap adapter harus menginjeksi geometry resolver sinkron untuk nilai `TextDrawCreate` dan `TextDrawTextSize`, karena semantik koordinat `TextDrawTextSize` bergantung pada alignment. Output resolver diperiksa batasnya. Pawn reference adapter saat ini belum mengimplementasikan atau mengiklankan capability TextDraw.
+
 ## Langkah TextDraw berikutnya
 
-Implementasikan konversi native TextDraw per adapter dengan kontrak capability eksplisit. Petakan rectangle visual, font/alignment, warna RGBA, box, outline, dan shadow ke semantik SA-MP/open.mp tanpa menganggap koordinat editor 640×480 sama dengan koordinat native `TextDrawTextSize`. Tambahkan conformance test untuk limit global/player dan perbedaan versi client. Operasi apply native harus tetap melalui worker terpisah yang membutuhkan approval dan audit.
+Implementasikan dan verifikasi geometry resolver terpisah untuk setiap runtime yang didukung, dimulai dari semantik scripting SA-MP/open.mp yang tepat. Tambahkan conformance test untuk alignment anchor, origin box, lifetime/limit global/player, serta perbedaan versi client. Baru setelah adapter terbukti, worker terpisah yang membutuhkan approval boleh menjalankan operasi native create/update/destroy dan mengaudit setiap perubahan live.

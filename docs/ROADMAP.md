@@ -115,7 +115,8 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [ ] Generate HUD/menu layouts.
 - [x] Add a read-only browser preview on the 640x480 canvas with selectable viewport aspect-ratio risk assessment.
 - [x] Validate design-layer element bounds, overlap warnings, and bounded element counts in the provider-neutral core.
-- [ ] Validate native conversion rules and adapter-specific TextDraw limits.
+- [x] Define a capability-aware native compilation plan with strict scope/style limits and an injected adapter geometry resolver; do not infer native TextDrawSize coordinates from editor rectangles.
+- [ ] Implement runtime-specific geometry resolvers and native TextDraw operations for adapters, with live conformance tests for global/player limits and client-version behavior.
 - [x] Add PostgreSQL-scoped immutable layout revisions with canonical hashes, idempotency, parent-chain checks, and append-only restore.
 
 **Exit condition:** a TextDraw draft can be previewed privately, approved, applied, and restored.
@@ -151,7 +152,8 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Persist layouts as immutable PostgreSQL revisions with bounded history reads and append-only restore.
 - [x] Add authenticated host-admin TextDraw layout save/load/history routes with exact-scope `textdraw.manage` authorization, CSRF-protected writes, principal-derived creator identity, and stale-parent conflict responses.
 - [x] Wire the browser TextDraw editor to host-admin save/load/history, revision comparison, restore-as-new-revision, and explicit conflict rebase.
-- [ ] Add native TextDraw translation and capability/conformance tests for each adapter; keep live apply approval-gated and auditable. Add unified audit exploration as a separate control-plane step.
+- [x] Add the pure TypeScript native compilation-plan contract and capability validation; no native calls are made by the plan builder.
+- [ ] Add adapter-specific geometry and native operation implementations with conformance tests; keep live apply approval-gated and auditable. Add unified audit exploration as a separate control-plane step.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.

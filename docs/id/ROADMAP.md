@@ -86,7 +86,8 @@ Roadmap mengutamakan satu jalur end-to-end yang aman dan dapat diuji.
 - [x] Tambahkan penyimpanan revision layout PostgreSQL immutable dengan hash canonical, idempotency, pemeriksaan parent chain, serta restore sebagai revision baru.
 - [x] Tambahkan route host-admin TextDraw terautentikasi untuk save/load/riwayat dengan otorisasi `textdraw.manage` pada scope persis, write dengan CSRF, identitas creator dari principal, dan konflik parent stale yang eksplisit.
 - [x] Hubungkan editor TextDraw browser ke save/load/riwayat host-admin, perbandingan revision, restore sebagai revision baru, dan rebase konflik secara eksplisit.
-- [ ] Tambahkan konversi native TextDraw serta conformance test capability untuk setiap adapter; live apply tetap membutuhkan approval dan audit. Eksplorasi audit terpadu dikerjakan sebagai tahap control-plane terpisah.
+- [x] Definisikan native compilation plan TypeScript berbasis capability dengan validasi scope/style dan geometry resolver adapter yang diinjeksi; koordinat native tidak ditebak dari rectangle editor.
+- [ ] Implementasikan geometry resolver dan operasi TextDraw native khusus runtime untuk setiap adapter, disertai conformance test live atas limit global/player dan perilaku versi client; live apply tetap membutuhkan approval dan audit. Eksplorasi audit terpadu dikerjakan terpisah.
 - [ ] TextDraw MVP lengkap (UI editor, native adapter, revisions/approval), project memory, adapter C++/TypeScript/Rust, conformance suite, dan extension manager.
 
 Fitur selesai bila schema/protokol, authorization, capability/fallback, failure tests, dokumentasi pengguna, serta preview/audit mutasi tersedia.

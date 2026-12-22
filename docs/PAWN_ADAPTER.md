@@ -16,7 +16,7 @@ The sample is in `adapters/pawn/samp_ai_adapter.pwn`. It uses the same authentic
 | `mapping.get_player_preview_edit_result` | Reads the editor status and last accepted transform for the matching player session and preview ID. |
 | `mapping.clear_player_preview` | Removes the preview only when player ID, connection session, and preview ID still match. |
 
-It deliberately does not advertise marker, TextDraw, global mapping deletion/update, native-world removal, or arbitrary code execution capabilities.
+It deliberately does not advertise marker, TextDraw, global mapping deletion/update, native-world removal, or arbitrary code execution capabilities. The core now provides a capability-aware TextDraw compilation-plan contract, but this Pawn reference script has no TextDraw natives wired and must not advertise TextDraw capability until a separately tested implementation is added.
 
 ## Why an external HTTPS transport is required
 
