@@ -15,9 +15,11 @@ import type {
   ApprovalReviewStatusFilter
 } from "../security/approval-review-query-service.js";
 import type {
+  HostAdminCreateTextDrawLayoutRevisionInput,
   MappingHostAdminOverviewOptions,
   TrustedMappingHostAdminService
 } from "../security/mapping-host-admin-service.js";
+import type { TextDrawLayout } from "../textdraw/layout.js";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const OPERATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
@@ -55,6 +57,11 @@ export type MappingHostAdminHttpService = Pick<
   | "getConversation"
   | "listMappingRevisions"
   | "getMappingRevision"
+  | "listTextDrawLayouts"
+  | "getTextDrawLayout"
+  | "listTextDrawLayoutRevisions"
+  | "getTextDrawLayoutRevision"
+  | "createTextDrawLayoutRevision"
   | "listMappingScenes"
   | "getMappingScene"
   | "listApprovalRequests"
@@ -138,6 +145,10 @@ type HostAdminRoute =
   | { readonly kind: "conversations"; readonly scope: MappingTemplateScope }
   | { readonly kind: "revisions"; readonly scope: MappingTemplateScope }
   | { readonly kind: "revision"; readonly scope: MappingTemplateScope; readonly revisionId: string }
+  | { readonly kind: "textDrawLayouts"; readonly scope: MappingTemplateScope }
+  | { readonly kind: "textDrawLayout"; readonly scope: MappingTemplateScope; readonly layoutId: string }
+  | { readonly kind: "textDrawLayoutRevisions"; readonly scope: MappingTemplateScope; readonly layoutId: string }
+  | { readonly kind: "textDrawRevision"; readonly scope: MappingTemplateScope; readonly revisionId: string }
   | { readonly kind: "scenes"; readonly scope: MappingTemplateScope }
   | { readonly kind: "scene"; readonly scope: MappingTemplateScope; readonly draftId: string }
   | { readonly kind: "approvals"; readonly scope: MappingTemplateScope }
@@ -194,6 +205,24 @@ function parseRoute(pathname: string): HostAdminRoute | undefined {
   }
   if (tail.length === 1 && tail[0] === "revisions") {
     return { kind: "revisions", scope };
+  }
+  if (tail.length === 2 && tail[0] === "textdraw" && tail[1] === "layouts") {
+    return { kind: "textDrawLayouts", scope };
+  }
+  const textDrawRevisionId = tail.length === 3 && tail[0] === "textdraw" && tail[1] === "revisions"
+    ? tail[2]
+    : undefined;
+  if (textDrawRevisionId && UUID_PATTERN.test(textDrawRevisionId)) {
+    return { kind: "textDrawRevision", scope, revisionId: textDrawRevisionId };
+  }
+  const textDrawLayoutId = tail.length >= 3 && tail[0] === "textdraw" && tail[1] === "layouts"
+    ? decodeIdentifier(tail[2] ?? "")
+    : undefined;
+  if (textDrawLayoutId && tail.length === 3) {
+    return { kind: "textDrawLayout", scope, layoutId: textDrawLayoutId };
+  }
+  if (textDrawLayoutId && tail.length === 4 && tail[3] === "revisions") {
+    return { kind: "textDrawLayoutRevisions", scope, layoutId: textDrawLayoutId };
   }
   if (tail.length === 1 && tail[0] === "scenes") {
     return { kind: "scenes", scope };
@@ -518,6 +547,7 @@ function statusForDomainError(error: SampAiError): number {
     code.includes("STATE_CONFLICT") ||
     code.includes("TRANSITION_INVALID") ||
     code.includes("IDEMPOTENCY_CONFLICT") ||
+    code.includes("PARENT_CONFLICT") ||
     code.includes("ALREADY_EXISTS")
   ) return 409;
 
@@ -526,6 +556,11 @@ function statusForDomainError(error: SampAiError): number {
     "APPROVAL_QUERY_INVALID",
     "APPROVAL_REJECTION_INVALID",
     "MAPPING_HOST_ADMIN_QUERY_INVALID",
+    "HOST_ADMIN_TEXTDRAW_QUERY_INVALID",
+    "HOST_ADMIN_TEXTDRAW_SCOPE_MISMATCH",
+    "TEXTDRAW_STORAGE_IDENTIFIER_INVALID",
+    "TEXTDRAW_STORAGE_CONTENT_INVALID",
+    "TEXTDRAW_STORAGE_QUERY_INVALID",
     "MAPPING_OBJECT_INVENTORY_INVALID",
     "MAPPING_OBJECT_INVENTORY_SCOPE_INVALID",
     "MAPPING_OBJECT_INVENTORY_INPUT_INVALID"
@@ -690,6 +725,7 @@ export class HttpMappingHostAdminGateway {
     const allowedMethods = route.kind === "approve" ||
       route.kind === "reject" ||
       route.kind === "reconcile" ? ["POST"] :
+      route.kind === "textDrawLayoutRevisions" ? ["GET", "POST"] :
       ["GET"];
     if (!allowedMethods.includes(request.method ?? "")) {
       this.sendJson(response, 405, {
@@ -759,6 +795,90 @@ export class HttpMappingHostAdminGateway {
         if (!data) {
           this.sendJson(response, 404, {
             error: { code: "MAPPING_REVISION_NOT_FOUND", message: "Mapping revision was not found in this project." }
+          });
+          return;
+        }
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "textDrawLayouts" && scope) {
+        assertAllowedQuery(url, ["limit"]);
+        const data = await this.service.listTextDrawLayouts(
+          principal,
+          scope,
+          getLimit(url, "limit", 100, 200)
+        );
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "textDrawLayout" && scope) {
+        assertAllowedQuery(url, []);
+        const data = await this.service.getTextDrawLayout(principal, scope, route.layoutId);
+        if (!data) {
+          this.sendJson(response, 404, {
+            error: { code: "TEXTDRAW_LAYOUT_NOT_FOUND", message: "TextDraw layout was not found in this project." }
+          });
+          return;
+        }
+        this.sendJson(response, 200, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "textDrawLayoutRevisions" && scope) {
+        if (request.method === "GET") {
+          assertAllowedQuery(url, ["limit"]);
+          const data = await this.service.listTextDrawLayoutRevisions(
+            principal,
+            scope,
+            route.layoutId,
+            getLimit(url, "limit", 100, 500)
+          );
+          this.sendJson(response, 200, { ok: true, data });
+          return;
+        }
+
+        assertAllowedQuery(url, []);
+        this.assertJsonContentType(request);
+        const body = await this.readJsonBody(request);
+        assertOnlyBodyKeys(body, ["sourceRequestId", "parentRevisionId", "layout"]);
+        if (
+          typeof body.sourceRequestId !== "string" ||
+          !OPERATION_ID_PATTERN.test(body.sourceRequestId) ||
+          (body.parentRevisionId !== undefined &&
+            (typeof body.parentRevisionId !== "string" || !UUID_PATTERN.test(body.parentRevisionId))) ||
+          !isRecord(body.layout) ||
+          body.layout.layoutId !== route.layoutId ||
+          body.layout.projectId !== scope.projectId
+        ) {
+          throw new HttpRequestError(
+            "A valid sourceRequestId and a layout matching the route's layout/project scope are required.",
+            400,
+            "HOST_ADMIN_TEXTDRAW_INPUT_INVALID"
+          );
+        }
+        const input: HostAdminCreateTextDrawLayoutRevisionInput = {
+          sourceRequestId: body.sourceRequestId,
+          ...(body.parentRevisionId === undefined ? {} : { parentRevisionId: body.parentRevisionId }),
+          layout: body.layout as unknown as TextDrawLayout
+        };
+        const data = await this.service.createTextDrawLayoutRevision(
+          principal,
+          scope,
+          route.layoutId,
+          input
+        );
+        this.sendJson(response, 201, { ok: true, data });
+        return;
+      }
+
+      if (route.kind === "textDrawRevision" && scope) {
+        assertAllowedQuery(url, []);
+        const data = await this.service.getTextDrawLayoutRevision(principal, scope, route.revisionId);
+        if (!data) {
+          this.sendJson(response, 404, {
+            error: { code: "TEXTDRAW_REVISION_NOT_FOUND", message: "TextDraw revision was not found in this project." }
           });
           return;
         }
