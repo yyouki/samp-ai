@@ -51,6 +51,10 @@ function createLog() {
   return lines.join("\n") + "\n";
 }
 
+const compilerInputBytes = Buffer.from("generated-pawn-compiler-input", "utf8");
+const probeBinaryBytes = Buffer.from("compiled-textdraw-probe-amx", "utf8");
+const fingerprint = (content) => createHash("sha256").update(content).digest("hex");
+
 function createBuildInfo() {
   return [
     "SAMP.AI Pawn build provenance",
@@ -59,11 +63,15 @@ function createBuildInfo() {
     "SA-MP target: openmultiplayer/omp-stdlib@fixture (SA-MP-compatible native surface)",
     "open.mp target: openmultiplayer/omp-stdlib@fixture",
     "TextDraw probe source SHA-256: " + "e".repeat(64),
-    "SA-MP TextDraw probe compiler input SHA-256: " + "f".repeat(64),
-    "SA-MP TextDraw probe artifact SHA-256: " + "a".repeat(64),
+    "SA-MP TextDraw probe compiler input: samp/textdraw_native_probe.generated.pwn",
+    "SA-MP TextDraw probe compiler input SHA-256: " + fingerprint(compilerInputBytes),
+    "SA-MP TextDraw probe artifact: samp/textdraw_native_probe.amx",
+    "SA-MP TextDraw probe artifact SHA-256: " + fingerprint(probeBinaryBytes),
+    "open.mp TextDraw probe compiler input: openmp/textdraw_native_probe.generated.pwn",
     "open.mp TextDraw probe compiler input SHA-256: " + "b".repeat(64),
+    "open.mp TextDraw probe artifact: openmp/textdraw_native_probe.amx",
     "open.mp TextDraw probe artifact SHA-256: " + "c".repeat(64)
-  ].join("\n") + "\n";
+  ].join("\\n") + "\\n";
 }
 
 function commonArguments(root) {
@@ -87,6 +95,7 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   const root = await mkdtemp(join(tmpdir(), "samp-ai-textdraw-evidence-"));
   t.after(async () => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "screenshots"));
+  await mkdir(join(root, "samp"));
   const logBuffer = Buffer.from(createLog(), "utf8");
   const fullScreenshot = Buffer.from("fake-image-bytes-full");
   const detailScreenshot = Buffer.from("fake-image-bytes-detail");
@@ -94,6 +103,8 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   const buildInfoBuffer = Buffer.from(createBuildInfo(), "utf8");
   await writeFile(join(root, "server.log"), logBuffer);
   await writeFile(join(root, "build-info.txt"), buildInfoBuffer);
+  await writeFile(join(root, "samp", "textdraw_native_probe.generated.pwn"), compilerInputBytes);
+  await writeFile(join(root, "samp", "textdraw_native_probe.amx"), probeBinaryBytes);
   await writeFile(join(root, "screenshots", "full-screen.png"), fullScreenshot);
   await writeFile(join(root, "screenshots", "alignment-detail.png"), detailScreenshot);
 
@@ -110,6 +121,8 @@ test("CLI creates a hash-verified report that the evidence validator accepts", a
   const hash = (content) => createHash("sha256").update(content).digest("hex");
   assert.equal(report.artifacts.serverLog.sha256, hash(logBuffer));
   assert.equal(report.artifacts.buildInfo.sha256, hash(buildInfoBuffer));
+  assert.equal(report.artifacts.compilerInput.sha256, hash(compilerInputBytes));
+  assert.equal(report.artifacts.probeBinary.sha256, hash(probeBinaryBytes));
   assert.equal(report.probe.sourceCommit, "d".repeat(40));
   assert.equal(report.probe.sourceSha256, "e".repeat(64));
   assert.equal(report.probe.compilerInputSha256, "f".repeat(64));
