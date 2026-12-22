@@ -163,6 +163,27 @@ async function main() {
   const buildInfoBuffer = await readEvidenceFile(evidenceRoot, buildInfoPath, "Build provenance");
   const buildInfoText = new TextDecoder("utf-8", { fatal: true }).decode(buildInfoBuffer);
   const buildProvenance = parseTextDrawPawnBuildInfo(buildInfoText);
+  const selectedBuildTarget = values.get("--runtime") === "samp" ? "samp-compat" : "open.mp";
+  const targetProvenance = buildProvenance.targets[selectedBuildTarget];
+  const compilerInputBuffer = await readEvidenceFile(
+    evidenceRoot,
+    targetProvenance.compilerInputPath,
+    "Generated Pawn compiler input"
+  );
+  const compilerInputSha256 = sha256(compilerInputBuffer);
+  if (compilerInputSha256 !== targetProvenance.compilerInputSha256) {
+    throw new Error("Generated Pawn compiler input does not match build-info.txt.");
+  }
+
+  const probeBinaryBuffer = await readEvidenceFile(
+    evidenceRoot,
+    targetProvenance.artifactPath,
+    "Compiled TextDraw probe"
+  );
+  const probeBinarySha256 = sha256(probeBinaryBuffer);
+  if (probeBinarySha256 !== targetProvenance.artifactSha256) {
+    throw new Error("Compiled TextDraw probe does not match build-info.txt.");
+  }
 
   const screenshots = [];
   for (const descriptor of repeated.get("--screenshot") ?? []) {
@@ -195,6 +216,14 @@ async function main() {
       sha256: sha256(buildInfoBuffer)
     },
     buildInfoText,
+    compilerInput: {
+      path: targetProvenance.compilerInputPath,
+      sha256: compilerInputSha256
+    },
+    probeBinary: {
+      path: targetProvenance.artifactPath,
+      sha256: probeBinarySha256
+    },
     screenshots,
     metadata: {
       runtime: values.get("--runtime"),
@@ -237,7 +266,8 @@ async function main() {
   console.log("Run: " + report.probe.runId + " | target: " + report.probe.buildTarget);
   console.log("Build commit: " + report.probe.sourceCommit + " | Pawn compiler: " + report.probe.pawnCompilerVersion);
   console.log("Compiler input SHA-256: " + report.probe.compilerInputSha256);
-  console.log("Probe AMX SHA-256: " + report.probe.probeArtifactSha256);
+  console.log("Compiler input: " + report.artifacts.compilerInput.path);
+  console.log("Probe artifact: " + report.artifacts.probeBinary.path + " | SHA-256: " + report.probe.probeArtifactSha256);
   console.log("Cases populated from log: " + validation.checkedCases + "/6");
   console.log("Screenshots hash-verified: " + report.artifacts.screenshots.length);
   console.log("Visual status: " + validation.visualStatus + " (human review required)");
