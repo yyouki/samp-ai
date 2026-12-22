@@ -72,6 +72,34 @@ Muat hanya pada server staging atau server uji sementara. RCON admin menjalankan
 
 Gunakan `/tdprobe_status` untuk melihat pemilik aktif dan `/tdprobe_stop` untuk cleanup. Probe juga membersihkan resource otomatis setelah 90 detik, ketika pemilik disconnect, atau ketika filterscript di-unload. Kegagalan pembuatan sebagian akan membersihkan semua handle yang berhasil dibuat.
 
-Log server memakai prefix `[SAMP.AI.TDPROBE]` dan mencatat target kompilasi, scope, kasus alignment, argumen persis `create_x`, `create_y`, `text_size_x`, dan `text_size_y`, native handle, kegagalan create, serta permintaan show. Handle create yang valid dan pemanggilan show yang selesai **tidak** membuktikan client merender layout dengan benar. Ambil screenshot pada setiap client/runtime yang diuji lalu bandingkan anchor kiri/tengah/kanan dan tepi box secara manual. Probe sengaja tidak memakai native pemeriksaan visibility open.mp versi baru yang tidak tersedia pada runtime lama yang kompatibel dengan SA-MP.
+Log server memakai prefix `[SAMP.AI.TDPROBE]` dan mencatat target kompilasi, `run_id` per eksekusi, scope, kasus alignment, argumen persis `create_x`, `create_y`, `text_size_x`, dan `text_size_y`, native handle, kegagalan create, serta permintaan show. Handle create yang valid dan pemanggilan show yang selesai **tidak** membuktikan client merender layout dengan benar. Ambil screenshot pada setiap client/runtime yang diuji lalu bandingkan anchor kiri/tengah/kanan dan tepi box secara manual. Probe sengaja tidak memakai native pemeriksaan visibility open.mp versi baru yang tidak tersedia pada runtime lama yang kompatibel dengan SA-MP.
 
 Build Pawn yang dipin mengompilasi artifact probe terpisah untuk target `samp` dan `openmp`, lalu memasukkannya ke artifact Actions `samp-ai-pawn-build` dan bundle release berversi. Kompilasi bukan hasil conformance test runtime live.
+
+
+## Laporan bukti runtime dengan korelasi run
+
+Setiap eksekusi probe sekarang memiliki `run_id` pada event log server terstruktur. Dengan begitu, laporan dapat memilih satu eksekusi secara persis meskipun log server berisi percobaan probe sebelumnya. Format laporan ditentukan di [textdraw-runtime-evidence.schema.json](../../schemas/textdraw-runtime-evidence.schema.json), dengan file awal di [runtime-evidence.template.json](../../examples/textdraw/runtime-evidence.template.json).
+
+Untuk satu eksekusi SA-MP-compatible atau open.mp:
+
+1. Salin template ke folder evidence khusus. Catat runtime/build server, versi/platform client, target build probe, source commit, versi compiler Pawn, dan SHA-256 source probe secara persis.
+2. Salin log server dan screenshot layar penuh ke folder tersebut. Pastikan screenshot cukup besar untuk memeriksa keenam elemen probe. Catat hash SHA-256 kedua file.
+3. Baca enam record `event=created` untuk `run_id` yang dipilih. Salin pasangan scope/alignment, native handle, `create_x`, `create_y`, `text_size_x`, dan `text_size_y` ke case yang sesuai. Sertakan tiga record `event=show_requested` dan event cleanup terakhir dengan metode cleanup yang benar-benar terjadi.
+4. Periksa screenshot secara manual lalu tandai visibilitas teks, alignment, box, dan clipping sebagai `pass`, `fail`, atau `not-reviewed`. Jangan menandai hasil visual lulus hanya karena native mengembalikan handle.
+
+Jalankan verifier dari root repository:
+
+```sh
+npm run textdraw:evidence:check -- evidence/samp-report.json --evidence-root evidence
+```
+
+Tambahkan `--require-visual-pass` agar laporan wajib memiliki status pass di setiap field pemeriksaan visual:
+
+```sh
+npm run textdraw:evidence:check -- evidence/samp-report.json --evidence-root evidence --require-visual-pass
+```
+
+Perintah ini memvalidasi JSON Schema, memeriksa hash SHA-256 screenshot dan log server, mencocokkan enam kasus scope/alignment dengan koordinat create dan handle pada run log yang dipilih, memeriksa ketiga show request, serta mewajibkan event cleanup yang cocok. Laporan yang valid secara struktur masih dapat memiliki `visualStatus: pending`; hanya review operator yang tercatat dapat menghasilkan `visualStatus: passed`. Laporan dan hash adalah pengemasan bukti, bukan atestasi kriptografis bahwa server atau screenshot autentik.
+
+Simpan satu laporan untuk setiap kombinasi runtime/client. Laporan SA-MP tidak memvalidasi open.mp, dan satu platform/versi client tidak membuktikan kompatibilitas platform lain.
