@@ -1082,8 +1082,29 @@ async function loadProject(showLoading = true) {
   const project = byId("project-input").value.trim();
   if (!identifierPattern.test(server) || !identifierPattern.test(project)) { setStatus("Server and project IDs must be valid identifiers (1–128 characters).", "error"); return; }
   if (state.loading) return;
+  const scopeChanged = !state.scope || state.scope.server !== server || state.scope.project !== project;
   state.loading = true;
   state.scope = { server, project };
+  if (scopeChanged) {
+    state.textDrawProjectRequestId += 1;
+    state.textDrawLayouts = [];
+    state.textDrawRevisions = [];
+    state.textDrawSelectedLayoutId = null;
+    state.textDrawSelectedRevisionId = null;
+    state.textDrawSelectedRevision = null;
+    state.textDrawBaseRevisionId = null;
+    state.textDrawConflictLatestRevision = null;
+    state.textDrawAccessible = false;
+    state.textDrawLayout = null;
+    state.textDrawWarnings = [];
+    state.selectedTextDrawElementId = null;
+    state.textDrawHistory = null;
+    state.textDrawPersistenceStatus = "Checking TextDraw storage permission for this project…";
+    state.textDrawPersistenceKind = "info";
+    byId("textdraw-revision-comparison").hidden = true;
+    renderTextDrawPreview();
+    renderTextDrawPersistence();
+  }
   byId("scope-label").textContent = server + " / " + project;
   byId("refresh-button").disabled = true;
   if (showLoading) setStatus("Loading project overview…");
@@ -1126,12 +1147,13 @@ async function loadProject(showLoading = true) {
     } catch (sceneError) {
       state.sceneError = sceneError.message || "Mapping scenes could not be loaded.";
     }
+    await refreshTextDrawLayouts(true);
     const url = new URL(window.location.href);
     url.searchParams.set("server", server);
     url.searchParams.set("project", project);
     window.history.replaceState({}, "", url);
-    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions(); renderScenes();
-    setStatus("Project overview loaded. Conversation, revision, and scene previews are read-only.", "success");
+    renderApprovals(); renderObjects(); renderDecisions(); renderConversations(); renderRevisions(); renderScenes(); renderTextDrawPersistence();
+    setStatus("Project overview loaded. Mapping history and TextDraw persistence are separate from live game-world changes.", "success");
   } catch (error) {
     state.overview = null;
     state.conversationRequestId += 1;
@@ -1308,6 +1330,7 @@ function renderTextDrawPreview() {
   if (!layout) {
     list.append(empty("No valid layout loaded."));
     renderTextDrawElementInspector(null);
+    renderTextDrawPersistence();
     return;
   }
   for (const element of layout.elements) {
@@ -1329,6 +1352,7 @@ function renderTextDrawPreview() {
   const selected = layout.elements.find((item) => item.elementId === state.selectedTextDrawElementId) || null;
   renderTextDrawElementInspector(selected);
   drawTextDrawLayout(byId("textdraw-preview-canvas"), layout, state.selectedTextDrawElementId);
+  renderTextDrawPersistence();
 }
 
 function updateTextDrawHistoryButtons() {
@@ -1589,6 +1613,11 @@ function previewTextDrawJson() {
     state.textDrawLayout=result.layout;
     state.textDrawWarnings=result.warnings;
     state.selectedTextDrawElementId=result.layout.elements[0]?.elementId||null;
+    state.textDrawBaseRevisionId = null;
+    state.textDrawConflictLatestRevision = null;
+    state.textDrawSelectedLayoutId = result.layout.layoutId;
+    state.textDrawSelectedRevision = null;
+    byId("textdraw-revision-comparison").hidden = true;
     resetTextDrawHistory(result.layout, state.selectedTextDrawElementId);
     byId("textdraw-json-input").value=serializeTextDrawLayout(result.layout);
     const warningText=result.warnings.length
@@ -1597,6 +1626,7 @@ function previewTextDrawJson() {
     byId("textdraw-import-status").className=result.warnings.length?"textdraw-import-status textdraw-import-status--warning":"textdraw-import-status textdraw-import-status--success";
     byId("textdraw-import-status").textContent="Layout "+result.layout.layoutId+" · "+result.layout.elements.length+" elements."+warningText;
     renderTextDrawPreview();
+    setTextDrawPersistenceStatus("Local draft ready. Save it as a new revision to persist it on the selected server.", "info");
   } catch(error) {
     byId("textdraw-import-status").className="textdraw-import-status textdraw-import-status--error";
     byId("textdraw-import-status").textContent=error.message||"Unable to validate this TextDraw layout.";
@@ -1675,9 +1705,34 @@ byId("textdraw-add-text").addEventListener("click",()=>addTextDrawElementFromDas
 byId("textdraw-add-panel").addEventListener("click",()=>addTextDrawElementFromDashboard("panel"));
 byId("textdraw-remove-element").addEventListener("click",removeSelectedTextDrawElement);
 byId("textdraw-export-json").addEventListener("click",exportTextDrawJson);
+byId("textdraw-refresh-server-layouts").addEventListener("click", () => void refreshTextDrawLayouts());
+byId("textdraw-server-layout-select").addEventListener("change", (event) => {
+  state.textDrawSelectedLayoutId = event.target.value || null;
+  state.textDrawRevisions = [];
+  state.textDrawSelectedRevisionId = null;
+  state.textDrawSelectedRevision = null;
+  state.textDrawConflictLatestRevision = null;
+  byId("textdraw-revision-comparison").hidden = true;
+  renderTextDrawPersistence();
+  void refreshTextDrawHistory();
+});
+byId("textdraw-load-server-layout").addEventListener("click", () => void loadLatestTextDrawLayout());
+byId("textdraw-save-server-layout").addEventListener("click", () => void saveTextDrawDraft(false));
+byId("textdraw-rebase-save").addEventListener("click", () => void saveTextDrawDraft(true));
+byId("textdraw-refresh-revisions").addEventListener("click", () => void refreshTextDrawHistory());
+byId("textdraw-revision-select").addEventListener("change", (event) => {
+  state.textDrawSelectedRevisionId = event.target.value || null;
+  state.textDrawSelectedRevision = null;
+  byId("textdraw-revision-comparison").hidden = true;
+  renderTextDrawPersistence();
+});
+byId("textdraw-load-revision").addEventListener("click", () => void loadSelectedTextDrawRevision());
+byId("textdraw-compare-revision").addEventListener("click", () => void compareSelectedTextDrawRevision());
+byId("textdraw-restore-revision").addEventListener("click", () => void restoreSelectedTextDrawRevision());
 
 byId("textdraw-file-input").addEventListener("change",(event)=>void readTextDrawFile(event.target.files?.[0]));
 byId("textdraw-viewport-select").addEventListener("change",updateTextDrawViewport);
 updateTextDrawViewport();
+renderTextDrawPersistence();
 for (const tab of document.querySelectorAll("[data-tab]")) tab.addEventListener("click", () => activateTab(tab.dataset.tab));
 void bootstrap();
