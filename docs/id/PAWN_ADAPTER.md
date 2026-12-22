@@ -103,3 +103,8 @@ npm run textdraw:evidence:check -- evidence/samp-report.json --evidence-root evi
 Perintah ini memvalidasi JSON Schema, memeriksa hash SHA-256 screenshot dan log server, mencocokkan enam kasus scope/alignment dengan koordinat create dan handle pada run log yang dipilih, memeriksa ketiga show request, serta mewajibkan event cleanup yang cocok. Laporan yang valid secara struktur masih dapat memiliki `visualStatus: pending`; hanya review operator yang tercatat dapat menghasilkan `visualStatus: passed`. Laporan dan hash adalah pengemasan bukti, bukan atestasi kriptografis bahwa server atau screenshot autentik.
 
 Simpan satu laporan untuk setiap kombinasi runtime/client. Laporan SA-MP tidak memvalidasi open.mp, dan satu platform/versi client tidak membuktikan kompatibilitas platform lain.
+
+
+## Membuat draft laporan bukti runtime
+
+Gunakan generator laporan dari log untuk mengisi draft berdasarkan satu run probe nyata, menghitung hash file bukti, dan membiarkan verdict visual tetap pending sampai direview secara manual. Ikuti panduan [TextDraw Evidence Report Generator](TEXTDRAW_EVIDENCE_GENERATOR.md). Alat ini tidak memeriksa screenshot atau menyimpulkan geometri native.

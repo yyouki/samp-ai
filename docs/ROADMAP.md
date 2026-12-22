@@ -119,6 +119,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add explicit adapter-authored native geometry binding sets, SHA-256 layout snapshot fingerprints, and exact adapter/runtime/scope/element-set checks; never infer native coordinates from editor rectangles.
 - [x] Add a separate RCON-gated Pawn TextDraw probe for global/player create, left/center/right alignment, explicit TextSize calls, bounded display, log output, and deterministic cleanup; compile it for both CI targets.
 - [x] Add run-scoped probe log correlation, a versioned evidence-report JSON Schema/template, and a verifier that checks the six global/player alignment cases, native argument/handle log matches, show requests, artifact SHA-256 hashes, and cleanup events.
+- [x] Add a log-derived evidence-report draft generator that reads one actual probe run, hashes existing screenshots/logs, validates report metadata, and leaves all visual verdicts for human review.
 - [ ] Run the probe on real SA-MP and open.mp servers and clients, capture screenshots, complete the human visual review fields, and verify box origin/alignment behavior before implementing production native operations.
 - [ ] Implement verified runtime-specific SA-MP/open.mp geometry conversion plus approval-gated native TextDraw create/show/update/destroy operations, with conformance coverage for global/player limits and client-version behavior.
 - [x] Add PostgreSQL-scoped immutable layout revisions with canonical hashes, idempotency, parent-chain checks, and append-only restore.

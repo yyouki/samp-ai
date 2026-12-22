@@ -41,6 +41,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Test TextDraw runtime evidence CLI
+        run: node --test test/textdraw-runtime-evidence-cli.test.mjs
+
       - name: Upload TypeScript build
         uses: actions/upload-artifact@v4
         with:

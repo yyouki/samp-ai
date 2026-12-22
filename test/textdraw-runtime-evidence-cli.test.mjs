@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+
+const generatorPath = resolve("scripts/create-textdraw-runtime-evidence.mjs");
+const validatorPath = resolve("scripts/validate-textdraw-runtime-evidence.mjs");
+const runId = "4321-1";
+const vectors = [
+  { scope: "global", alignment: 1, createX: 55, createY: 75, textSizeX: 250, textSizeY: 145, handle: 10 },
+  { scope: "global", alignment: 2, createX: 320, createY: 155, textSizeX: 95, textSizeY: 40, handle: 11 },
+  { scope: "global", alignment: 3, createX: 585, createY: 235, textSizeX: 350, textSizeY: 315, handle: 12 },
+  { scope: "player", alignment: 1, createX: 55, createY: 310, textSizeX: 250, textSizeY: 145, handle: 1 },
+  { scope: "player", alignment: 2, createX: 320, createY: 365, textSizeX: 95, textSizeY: 40, handle: 2 },
+  { scope: "player", alignment: 3, createX: 585, createY: 420, textSizeX: 350, textSizeY: 315, handle: 3 }
+];
+
+function createLog() {
+  const lines = [
+    "[SAMP.AI.TDPROBE] event=started target=samp-compat run_id=" + runId +
+      " owner=7 global_count=3 player_count=3 timeout_ms=90000"
+  ];
+
+  for (const item of vectors) {
+    lines.push(
+      "[SAMP.AI.TDPROBE] event=created target=samp-compat run_id=" + runId +
+      " scope=" + item.scope + " owner=7 alignment=" + item.alignment +
+      " create_x=" + item.createX + " create_y=" + item.createY +
+      " text_size_x=" + item.textSizeX + " text_size_y=" + item.textSizeY +
+      " handle=" + item.handle
+    );
+  }
+
+  for (const alignment of [1, 2, 3]) {
+    const global = vectors.find((item) => item.scope === "global" && item.alignment === alignment);
+    const player = vectors.find((item) => item.scope === "player" && item.alignment === alignment);
+    lines.push(
+      "[SAMP.AI.TDPROBE] event=show_requested target=samp-compat run_id=" + runId +
+      " owner=7 alignment=" + alignment +
+      " global_handle=" + global.handle + " player_handle=" + player.handle
+    );
+  }
+
+  lines.push(
+    "[SAMP.AI.TDPROBE] event=stopped target=samp-compat run_id=" + runId +
+      " owner=7 stopped_by=7"
+  );
+  return lines.join("\n") + "\n";
+}
+
+function commonArguments(root) {
+  return [
+    "--evidence-root", root,
+    "--log", "server.log",
+    "--run-id", runId,
+    "--runtime", "samp",
+    "--runtime-version", "SA-MP 0.3.7-R5",
+    "--server-build", "integration-test-build",
+    "--client-version", "SA-MP 0.3.7",
+    "--client-platform", "windows",
+    "--source-commit", "d".repeat(40),
+    "--source-sha256", "e".repeat(64),
+    "--pawn-compiler-version", "3.10.11",
+    "--screenshot", "full=screenshots/full-screen.png",
+    "--screenshot", "detail=screenshots/alignment-detail.png",
+    "--case-screenshot", "player-right=detail"
+  ];
+}
+
+test("CLI creates a hash-verified report that the evidence validator accepts", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-textdraw-evidence-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "screenshots"));
+  const logBuffer = Buffer.from(createLog(), "utf8");
+  const fullScreenshot = Buffer.from("fake-image-bytes-full");
+  const detailScreenshot = Buffer.from("fake-image-bytes-detail");
+
+  await writeFile(join(root, "server.log"), logBuffer);
+  await writeFile(join(root, "screenshots", "full-screen.png"), fullScreenshot);
+  await writeFile(join(root, "screenshots", "alignment-detail.png"), detailScreenshot);
+
+  const generatedOutput = execFileSync(
+    process.execPath,
+    [generatorPath, ...commonArguments(root)],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  assert.match(generatedOutput, /\[created\]/);
+  assert.match(generatedOutput, /visual status: pending/i);
+
+  const reportPath = join(root, "report.json");
+  const report = JSON.parse(await readFile(reportPath, "utf8"));
+  const hash = (content) => createHash("sha256").update(content).digest("hex");
+  assert.equal(report.artifacts.serverLog.sha256, hash(logBuffer));
+  assert.equal(report.artifacts.screenshots[0].sha256, hash(fullScreenshot));
+  assert.equal(report.artifacts.screenshots[1].sha256, hash(detailScreenshot));
+  assert.equal(report.cases.length, 6);
+  assert.equal(
+    report.cases.find((item) => item.caseId === "player-right").screenshotId,
+    "detail"
+  );
+  assert.ok(report.cases.every((item) =>
+    Object.values(item.visualReview).every((verdict) => verdict === "not-reviewed")
+  ));
+
+  const validatorResult = execFileSync(
+    process.execPath,
+    [validatorPath, reportPath, "--evidence-root", root],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  assert.match(validatorResult, /\[valid\]/);
+  assert.match(validatorResult, /Visual status: pending/);
+
+  const pendingResult = spawnSync(
+    process.execPath,
+    [validatorPath, reportPath, "--evidence-root", root, "--require-visual-pass"],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  assert.equal(pendingResult.status, 1);
+  assert.match(pendingResult.stderr, /\[review-required\]/);
+
+  for (const item of report.cases) {
+    item.visualReview.textVisible = "pass";
+    item.visualReview.alignment = "pass";
+    item.visualReview.box = "pass";
+    item.visualReview.clipping = "pass";
+  }
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
+
+  const passedResult = execFileSync(
+    process.execPath,
+    [validatorPath, reportPath, "--evidence-root", root, "--require-visual-pass"],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  assert.match(passedResult, /\[conformant\]/);
+});
+
+test("CLI rejects log paths that escape the evidence root", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-textdraw-evidence-path-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "outside.log"), createLog());
+
+  const argumentsList = commonArguments(root);
+  const logIndex = argumentsList.indexOf("--log") + 1;
+  argumentsList[logIndex] = "../outside.log";
+  const result = spawnSync(
+    process.execPath,
+    [generatorPath, ...argumentsList],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /escapes the evidence root/);
+});
