@@ -1,3 +1,5 @@
+import { parseTextDrawPawnBuildInfo } from "./build-provenance.js";
+
 export type TextDrawEvidenceRuntime = "samp" | "open.mp";
 export type TextDrawEvidenceClientPlatform = "windows" | "android" | "linux" | "other";
 export type TextDrawEvidenceScope = "global" | "player";
@@ -9,9 +11,6 @@ export interface TextDrawEvidenceDraftMetadata {
   readonly serverBuild: string;
   readonly clientVersion: string;
   readonly clientPlatform: TextDrawEvidenceClientPlatform;
-  readonly sourceCommit: string;
-  readonly sourceSha256: string;
-  readonly pawnCompilerVersion: string;
 }
 
 export interface TextDrawEvidenceDraftFile {
@@ -24,6 +23,8 @@ export interface TextDrawEvidenceDraftInput {
   readonly runId: string;
   readonly serverLogText: string;
   readonly serverLog: TextDrawEvidenceDraftFile;
+  readonly buildInfo: TextDrawEvidenceDraftFile;
+  readonly buildInfoText: string;
   readonly screenshots: readonly TextDrawEvidenceDraftFile[];
   readonly metadata: TextDrawEvidenceDraftMetadata;
   readonly capturedAt?: string;
@@ -139,16 +140,14 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
   requireText(input.serverLogText, "serverLogText");
   requireHash(input.serverLog.sha256, /^[a-f0-9]{64}$/, "Server log SHA-256");
   requireText(input.serverLog.path, "Server log path");
+  requireText(input.buildInfo.path, "Build provenance path");
+  requireHash(input.buildInfo.sha256, /^[a-f0-9]{64}$/, "Build provenance SHA-256");
+  requireText(input.buildInfoText, "Build provenance contents");
 
   const metadata = input.metadata;
   requireText(metadata.runtimeVersion, "runtimeVersion");
   requireText(metadata.serverBuild, "serverBuild");
   requireText(metadata.clientVersion, "clientVersion");
-  requireText(metadata.sourceCommit, "sourceCommit");
-  requireHash(metadata.sourceCommit, /^[a-f0-9]{40}$/, "sourceCommit");
-  requireHash(metadata.sourceSha256, /^[a-f0-9]{64}$/, "sourceSha256");
-  requireText(metadata.pawnCompilerVersion, "pawnCompilerVersion");
-
   if (metadata.runtime !== "samp" && metadata.runtime !== "open.mp") {
     throw new Error("runtime must be either samp or open.mp.");
   }
@@ -213,6 +212,10 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
       "The selected runtime does not match the log target " + buildTarget + "."
     );
   }
+
+  // Derive fingerprints from the exact CI build-info artifact, not free-form CLI values.
+  const buildProvenance = parseTextDrawPawnBuildInfo(input.buildInfoText);
+  const targetProvenance = buildProvenance.targets[buildTarget];
   if (started.fields.global_count !== "3" || started.fields.player_count !== "3") {
     throw new Error("The started event does not declare three global and three player TextDraws.");
   }
@@ -353,9 +356,11 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
       runId: input.runId,
       ownerPlayerId,
       buildTarget,
-      sourceCommit: metadata.sourceCommit,
-      sourceSha256: metadata.sourceSha256,
-      pawnCompilerVersion: metadata.pawnCompilerVersion
+      sourceCommit: buildProvenance.sourceCommit,
+      sourceSha256: buildProvenance.probeSourceSha256,
+      pawnCompilerVersion: buildProvenance.pawnCompilerVersion,
+      compilerInputSha256: targetProvenance.compilerInputSha256,
+      probeArtifactSha256: targetProvenance.artifactSha256
     },
     environment: {
       runtime: metadata.runtime,
@@ -368,6 +373,10 @@ export function createTextDrawRuntimeEvidenceDraft(input: TextDrawEvidenceDraftI
       serverLog: {
         path: input.serverLog.path,
         sha256: input.serverLog.sha256
+      },
+      buildInfo: {
+        path: input.buildInfo.path,
+        sha256: input.buildInfo.sha256
       },
       screenshots
     },
