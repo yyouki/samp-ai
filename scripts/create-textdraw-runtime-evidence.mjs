@@ -235,8 +235,8 @@ async function main() {
   console.log("Cases populated from log: " + validation.checkedCases + "/6");
   console.log("Screenshots hash-verified: " + report.artifacts.screenshots.length);
   console.log("Visual status: " + validation.visualStatus + " (human review required)");
-  console.log("Next: npm run textdraw:evidence:check -- " + outputName +
-    " --evidence-root " + values.get("--evidence-root"));
+  console.log("Next: npm run textdraw:evidence:check -- " + outputPath +
+    " --evidence-root " + evidenceRoot);
 }
 
 main().catch((error) => {
