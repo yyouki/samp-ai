@@ -121,7 +121,7 @@ compile_target() {
   : > "$generated_source"
   # Both targets use the open.mp standard include package's SA-MP-compatible
   # native surface. The runtime target changes only the output artifact name.
-  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n#define SAMP_COMPAT\n' > "$generated_source"
+  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n#define SAMP_COMPAT\n#define MIXED_SPELLINGS\n' > "$generated_source"
   cat "$SOURCE" >> "$generated_source"
 
   echo "Generated target preamble for $target:"
