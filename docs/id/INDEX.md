@@ -8,7 +8,7 @@
 |---|---|---|
 | Ringkasan proyek | [README](README.md) | [README](../../README.md) |
 | Instalasi | [SA-MP/open.mp](INSTALLATION.md) | [Installation](../INSTALLATION.md) |
-| Pawn adapter | [Panduan Pawn](PAWN_ADAPTER.md) | [Pawn Adapter](../PAWN_ADAPTER.md) |
+| Pawn adapter | [Panduan Pawn dan Probe TextDraw](PAWN_ADAPTER.md) | [Pawn Adapter](../PAWN_ADAPTER.md) |
 | Build dan release | [Panduan release](RELEASING.md) | [Releasing](../RELEASING.md) |
 | Preview editor | [Orkestrasi editor](MAPPING_PREVIEW_EDITOR.md) | [Preview Editor](../MAPPING_PREVIEW_EDITOR.md) |
 | Validasi draft mapping | [Validasi Berbasis Katalog](MAPPING_DRAFT_VALIDATION.md) | [Catalog-Backed Draft Validation](../MAPPING_DRAFT_VALIDATION.md) |
