@@ -20,10 +20,10 @@ const MAX_BINDING_ELEMENTS = 1000;
 
 export interface TextDrawNativeGeometryBinding {
   readonly elementId: string;
-  /** Exact arguments intended for TextDrawCreate(elementId-independent x, y). */
+  /** Exact create-native X argument for TextDrawCreate or PlayerTextDrawCreate, selected by scope. */
   readonly createX: number;
   readonly createY: number;
-  /** Exact arguments intended for TextDrawTextSize; semantics remain alignment-dependent. */
+  /** Exact size-native arguments for TextDrawTextSize or PlayerTextDrawTextSize; alignment semantics remain. */
   readonly textSizeX: number;
   readonly textSizeY: number;
 }
