@@ -74,3 +74,8 @@ Helper ini adalah mekanisme binding eksplisit generik, bukan algoritma geometri 
 ## Probe native
 
 Filterscript probe terpisah dijelaskan di [Panduan Pawn](PAWN_ADAPTER.md). Ini hanya utilitas pengujian: CI mengompilasinya, tetapi rendering pada server/client live tetap harus divalidasi secara manual.
+
+
+## Bukti conformance runtime
+
+Gunakan [alur bukti runtime Pawn](PAWN_ADAPTER.md#laporan-bukti-runtime-dengan-korelasi-run) setelah menjalankan probe terpisah. Validator laporan mencocokkan enam kasus alignment global/player dengan run log server yang tepat, memvalidasi hash artifact, dan merekam hasil pemeriksaan visual manual. Validator sengaja tidak membuat runtime geometry resolver dari koordinat contoh probe.

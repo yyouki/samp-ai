@@ -169,7 +169,7 @@ compile_probe_target() {
   local generated_source="$BUILD_ROOT/$target-textdraw_native_probe.pwn"
 
   mkdir -p "$target_dir"
-  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n' > "$generated_source"
+  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n#define SAMP_COMPAT\n#define MIXED_SPELLINGS\n' > "$generated_source"
   if [[ "$target" == "samp" ]]; then
     printf '#define SAMP_AI_PROBE_TARGET_SAMP_COMPAT\n' >> "$generated_source"
   else

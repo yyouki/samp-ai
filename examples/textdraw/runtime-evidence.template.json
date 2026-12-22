@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-23T00:00:00.000Z",
+  "probe": {
+    "runId": "0-1",
+    "ownerPlayerId": 0,
+    "buildTarget": "samp-compat",
+    "sourceCommit": "0000000000000000000000000000000000000000",
+    "sourceSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "pawnCompilerVersion": "3.10.11"
+  },
+  "environment": {
+    "runtime": "samp",
+    "runtimeVersion": "REPLACE_WITH_EXACT_SERVER_RUNTIME_VERSION",
+    "serverBuild": "REPLACE_WITH_SERVER_BUILD_OR_REVISION",
+    "clientVersion": "REPLACE_WITH_EXACT_CLIENT_VERSION",
+    "clientPlatform": "windows"
+  },
+  "artifacts": {
+    "serverLog": {
+      "path": "server.log",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "screenshots": [
+      {
+        "id": "full-screen",
+        "path": "screenshots/full-screen.png",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "caseId": "global-left",
+      "scope": "global",
+      "alignment": "left",
+      "native": {
+        "createX": 55,
+        "createY": 75,
+        "textSizeX": 250,
+        "textSizeY": 145,
+        "handle": 0
+      },
+      "screenshotId": "full-screen",
+      "visualReview": {
+        "textVisible": "not-reviewed",
+        "alignment": "not-reviewed",
+        "box": "not-reviewed",
+        "clipping": "not-reviewed"
+      }
+    },
+    {
+      "caseId": "global-center",
+      "scope": "global",
+      "alignment": "center",
+      "native": {
+        "createX": 320,
+        "createY": 155,
+        "textSizeX": 95,
+        "textSizeY": 40,
+        "handle": 1
+      },
+      "screenshotId": "full-screen",
+      "visualReview": {
+        "textVisible": "not-reviewed",
+        "alignment": "not-reviewed",
+        "box": "not-reviewed",
+        "clipping": "not-reviewed"
+      }
+    },
+    {
+      "caseId": "global-right",
+      "scope": "global",
+      "alignment": "right",
+      "native": {
+        "createX": 585,
+        "createY": 235,
+        "textSizeX": 350,
+        "textSizeY": 315,
+        "handle": 2
+      },
+      "screenshotId": "full-screen",
+      "visualReview": {
+        "textVisible": "not-reviewed",
+        "alignment": "not-reviewed",
+        "box": "not-reviewed",
+        "clipping": "not-reviewed"
+      }
+    },
+    {
+      "caseId": "player-left",
+      "scope": "player",
+      "alignment": "left",
+      "native": {
+        "createX": 55,
+        "createY": 310,
+        "textSizeX": 250,
+        "textSizeY": 145,
+        "handle": 0
+      },
+      "screenshotId": "full-screen",
+      "visualReview": {
+        "textVisible": "not-reviewed",
+        "alignment": "not-reviewed",
+        "box": "not-reviewed",
+        "clipping": "not-reviewed"
+      }
+    },
+    {
+      "caseId": "player-center",
+      "scope": "player",
+      "alignment": "center",
+      "native": {
+        "createX": 320,
+        "createY": 365,
+        "textSizeX": 95,
+        "textSizeY": 40,
+        "handle": 1
+      },
+      "screenshotId": "full-screen",
+      "visualReview": {
+        "textVisible": "not-reviewed",
+        "alignment": "not-reviewed",
+        "box": "not-reviewed",
+        "clipping": "not-reviewed"
+      }
+    },
+    {
+      "caseId": "player-right",
+      "scope": "player",
+      "alignment": "right",
+      "native": {
+        "createX": 585,
+        "createY": 420,
+        "textSizeX": 350,
+        "textSizeY": 315,
+        "handle": 2
+      },
+      "screenshotId": "full-screen",
+      "visualReview": {
+        "textVisible": "not-reviewed",
+        "alignment": "not-reviewed",
+        "box": "not-reviewed",
+        "clipping": "not-reviewed"
+      }
+    }
+  ],
+  "cleanup": {
+    "method": "manual_stop",
+    "confirmed": true,
+    "remainingGlobalHandles": 0,
+    "remainingPlayerHandles": 0
+  },
+  "operatorNotes": "Template only. Replace all placeholders, copy exact coordinates/handles from the matching run_id in server.log, and record screenshot checksums."
+}

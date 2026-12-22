@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:samp-ai:schema:textdraw-runtime-evidence:1",
+  "title": "SAMP.AI Native TextDraw Runtime Evidence",
+  "description": "A versioned operator report that binds one six-case TextDraw probe run to a specific runtime, client, server log, and screenshot artifacts. Structural validity does not imply visual conformance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "capturedAt",
+    "probe",
+    "environment",
+    "artifacts",
+    "cases",
+    "cleanup"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "capturedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "ownerPlayerId",
+        "buildTarget",
+        "sourceCommit",
+        "sourceSha256",
+        "pawnCompilerVersion"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[0-9]+-[0-9]+$"
+        },
+        "ownerPlayerId": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "buildTarget": {
+          "enum": [
+            "samp-compat",
+            "open.mp"
+          ]
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "pawnCompilerVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime",
+        "runtimeVersion",
+        "serverBuild",
+        "clientVersion",
+        "clientPlatform"
+      ],
+      "properties": {
+        "runtime": {
+          "enum": [
+            "samp",
+            "open.mp"
+          ]
+        },
+        "runtimeVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serverBuild": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "clientVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clientPlatform": {
+          "enum": [
+            "windows",
+            "android",
+            "linux",
+            "other"
+          ]
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "serverLog",
+        "screenshots"
+      ],
+      "properties": {
+        "serverLog": {
+          "$ref": "#/$defs/evidenceFile"
+        },
+        "screenshots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "path",
+              "sha256"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+              },
+              "path": {
+                "$ref": "#/$defs/relativePath"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caseId",
+          "scope",
+          "alignment",
+          "native",
+          "screenshotId",
+          "visualReview"
+        ],
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^(global|player)-(left|center|right)$"
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "player"
+            ]
+          },
+          "alignment": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "native": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "createX",
+              "createY",
+              "textSizeX",
+              "textSizeY",
+              "handle"
+            ],
+            "properties": {
+              "createX": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 640
+              },
+              "createY": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 480
+              },
+              "textSizeX": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 640
+              },
+              "textSizeY": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 480
+              },
+              "handle": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              }
+            }
+          },
+          "screenshotId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "visualReview": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "textVisible",
+              "alignment",
+              "box",
+              "clipping"
+            ],
+            "properties": {
+              "textVisible": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not-reviewed"
+                ]
+              },
+              "alignment": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not-reviewed"
+                ]
+              },
+              "box": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not-reviewed"
+                ]
+              },
+              "clipping": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not-reviewed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "cleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "confirmed",
+        "remainingGlobalHandles",
+        "remainingPlayerHandles"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "manual_stop",
+            "auto_timeout",
+            "owner_disconnect",
+            "filterscript_unload"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "remainingGlobalHandles": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "remainingPlayerHandles": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    },
+    "operatorNotes": {
+      "type": "string",
+      "maxLength": 4000
+    }
+  },
+  "$defs": {
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$"
+    },
+    "evidenceFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    }
+  }
+}

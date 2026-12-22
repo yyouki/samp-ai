@@ -74,3 +74,8 @@ The helper is a generic explicit-binding mechanism, not a verified automatic SA-
 ## Native probe
 
 The standalone probe filterscript is documented in [Pawn Adapter](PAWN_ADAPTER.md). It is a test utility only: CI compiles it, but live server/client rendering still requires manual validation.
+
+
+## Runtime conformance evidence
+
+Use the [Pawn runtime evidence workflow](PAWN_ADAPTER.md#run-correlated-runtime-evidence-reports) after loading the standalone probe. The report validator checks the six global/player alignment cases against the exact server-log run, validates artifact hashes, and records manual visual verdicts. It deliberately does not derive a runtime geometry resolver from the probe's sample coordinates.
