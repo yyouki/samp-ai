@@ -148,12 +148,15 @@ export function validateTextDrawRuntimeEvidence(
     });
   }
 
-  const runId = probe.runId;
-  const ownerPlayerId = probe.ownerPlayerId;
-  const buildTarget = probe.buildTarget;
-  const sourceCommit = probe.sourceCommit;
-  const sourceSha256 = probe.sourceSha256;
-  const runtime = environment.runtime;
+  const probeRecord = probe as Record<string, unknown>;
+  const environmentRecord = environment as Record<string, unknown>;
+  const artifactsRecord = artifacts as Record<string, unknown>;
+  const runId = probeRecord.runId;
+  const ownerPlayerId = probeRecord.ownerPlayerId;
+  const buildTarget = probeRecord.buildTarget;
+  const sourceCommit = probeRecord.sourceCommit;
+  const sourceSha256 = probeRecord.sourceSha256;
+  const runtime = environmentRecord.runtime;
 
   if (
     typeof runId !== "string" ||
@@ -176,7 +179,7 @@ export function validateTextDrawRuntimeEvidence(
     errors.push("Runtime family does not match the probe build target.");
   }
 
-  const screenshots = artifacts.screenshots;
+  const screenshots = artifactsRecord.screenshots;
   const screenshotIds = new Set<string>();
   if (!Array.isArray(screenshots) || screenshots.length < 1) {
     errors.push("At least one screenshot artifact is required.");
@@ -399,9 +402,9 @@ export function validateTextDrawRuntimeEvidence(
     }
   }
 
-  const cleanup = isRecord(value.cleanup) ? value.cleanup : undefined;
-  const cleanupEventName = typeof cleanup?.method === "string"
-    ? CLEANUP_EVENT_BY_METHOD[cleanup.method]
+  const cleanupRecord = isRecord(value.cleanup) ? value.cleanup : undefined;
+  const cleanupEventName = typeof cleanupRecord?.method === "string"
+    ? CLEANUP_EVENT_BY_METHOD[cleanupRecord.method]
     : undefined;
   const cleanupEvents = matchingRunEvents.filter((event) =>
     event.event === "stopped" ||
