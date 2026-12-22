@@ -1100,6 +1100,10 @@ async function loadProject(showLoading = true) {
   const project = byId("project-input").value.trim();
   if (!identifierPattern.test(server) || !identifierPattern.test(project)) { setStatus("Server and project IDs must be valid identifiers (1–128 characters).", "error"); return; }
   if (state.loading) return;
+  if (state.textDrawPersistenceBusy) {
+    setStatus("Finish the current TextDraw server operation before switching project scope.", "error");
+    return;
+  }
   const scopeChanged = !state.scope || state.scope.server !== server || state.scope.project !== project;
   state.loading = true;
   state.scope = { server, project };
