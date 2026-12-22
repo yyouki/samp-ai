@@ -252,3 +252,8 @@ npm run textdraw:evidence:check -- evidence/samp-report.json --evidence-root evi
 The command validates the JSON Schema, verifies screenshot and server-log SHA-256 values, checks that the six scope/alignment cases match the exact create coordinates and handles in the selected log run, checks all three show requests, and requires a matching cleanup event. A structurally valid report may still have `visualStatus: pending`; only an operator's recorded review can produce `visualStatus: passed`. A report and its hashes are evidence packaging, not cryptographic attestation that the server or screenshot is authentic.
 
 Keep one report per runtime/client combination. A SA-MP report does not validate open.mp, and one client platform/version does not establish compatibility with another.
+
+
+## Generate a runtime evidence draft
+
+Use the log-derived report generator to populate a draft from one real probe run, calculate evidence-file hashes, and leave visual verdicts pending for manual review. Follow [TextDraw Evidence Report Generator](TEXTDRAW_EVIDENCE_GENERATOR.md). The tool does not inspect screenshots or infer native geometry.
