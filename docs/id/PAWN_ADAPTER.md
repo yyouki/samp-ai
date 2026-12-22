@@ -2,7 +2,7 @@
 
 > **Bahasa:** [Indonesia](PAWN_ADAPTER.md) | [English](../PAWN_ADAPTER.md) · [Indeks](INDEX.md)
 
-Statusnya reference filterscript. Kontrak TypeScript dicakup CI; Pawn source harus berhasil dikompilasi dan tetap memerlukan live test pada server.
+Statusnya reference filterscript. Source Pawn dan probe TextDraw terpisah dikompilasi di CI menggunakan toolchain Pawn yang dipin. Keduanya tetap memerlukan pengujian live pada kombinasi server/plugin/client yang dituju. Adapter bukan implementasi production-ready, dan probe hanya utilitas pengujian opsional.
 
 ## Sembilan action
 
@@ -63,3 +63,15 @@ Semua task player harus cocok dengan player_session_id dan preview_id aktif. Sat
 - Registry hanya berlaku selama filterscript aktif dan menyimpan maksimum 400 objek. Saat reload, registry hilang sementara global object mungkin masih ada. Host dapat meminta adopsi ulang setelah verifikasi snapshot. Setelah full game-server restart, native object tidak lagi ada; action ini tidak membuat ulang object dan runtime ID tersimpan tidak boleh dianggap tahan restart.
 - Pencocokan model/transform menggunakan toleransi 0,5 untuk setiap komponen koordinat/rotasi floating-point. Ini bukan bukti kepemilikan kriptografis jika script lain menghapus lalu membuat objek identik dengan handle yang sama. Adopsi adalah pemeriksaan konsistensi terjaga, bukan bukti siapa yang membuat atau memiliki object secara eksklusif. Hindari script lain mengubah/mengelola objek tersebut dan tetap sediakan manual reconciliation.
 - Core dapat menggunakan `enqueueApprovedApplyAndTrack` secara opsional untuk mencatat pembuatan object ke PostgreSQL inventory. Adoption, destroy, dan restore tetap merupakan action adapter yang membutuhkan orkestrasi host eksplisit untuk transisi inventory dan rekonsiliasi.
+
+## Probe native TextDraw terpisah
+
+Filterscript opsional `adapters/pawn/textdraw_native_probe.pwn` merupakan probe khusus pengujian. File ini terpisah dari `samp_ai_adapter.pwn` dan tidak diiklankan sebagai capability adapter SAMP.AI.
+
+Muat hanya pada server staging atau server uji sementara. RCON admin menjalankannya dengan `/tdprobe`. Probe membuat tiga TextDraw global dan tiga player TextDraw untuk menguji alignment 1/2/3, dengan argumen eksplisit ke `TextDrawCreate` / `CreatePlayerTextDraw` dan `TextDrawTextSize` / `PlayerTextDrawTextSize`. TextDraw global hanya ditampilkan kepada admin yang menjalankan probe; `TextDrawShowForAll` tidak pernah dipanggil. Saat aktif, probe memakai tiga slot global dan tiga slot player untuk admin tersebut.
+
+Gunakan `/tdprobe_status` untuk melihat pemilik aktif dan `/tdprobe_stop` untuk cleanup. Probe juga membersihkan resource otomatis setelah 90 detik, ketika pemilik disconnect, atau ketika filterscript di-unload. Kegagalan pembuatan sebagian akan membersihkan semua handle yang berhasil dibuat.
+
+Log server memakai prefix `[SAMP.AI.TDPROBE]` dan mencatat target kompilasi, scope, kasus alignment, native handle, kegagalan create, serta permintaan show. Handle create yang valid dan pemanggilan show yang selesai **tidak** membuktikan client merender layout dengan benar. Ambil screenshot pada setiap client/runtime yang diuji lalu bandingkan anchor kiri/tengah/kanan dan tepi box secara manual. Probe sengaja tidak memakai native pemeriksaan visibility open.mp versi baru yang tidak tersedia pada runtime lama yang kompatibel dengan SA-MP.
+
+Build Pawn yang dipin mengompilasi artifact probe terpisah untuk target `samp` dan `openmp`, lalu memasukkannya ke artifact Actions `samp-ai-pawn-build` dan bundle release berversi. Kompilasi bukan hasil conformance test runtime live.
