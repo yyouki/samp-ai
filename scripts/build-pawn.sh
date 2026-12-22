@@ -203,6 +203,7 @@ Source commit: ${GITHUB_SHA:-local}
 Pawn compiler: openmultiplayer/compiler v$PAWN_COMPILER_VERSION
 SA-MP target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA (SA-MP-compatible native surface)
 open.mp target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA
+TextDraw probe artifacts: $OUTPUT_DIR/{samp,openmp}/textdraw_native_probe.amx (opt-in test filterscript)
 HTTPS include: https_samp $HTTPS_SAMP_VERSION
 JSON include: pawn-json-parser@$JSON_PARSER_SHA
 EOF
