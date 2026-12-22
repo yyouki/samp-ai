@@ -203,11 +203,12 @@ export function validateTextDrawRuntimeEvidence(
     }
   }
 
+  const serverLogArtifact = artifactsRecord.serverLog;
   if (
-    !isRecord(artifacts.serverLog) ||
-    typeof artifacts.serverLog.path !== "string" ||
-    typeof artifacts.serverLog.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(artifacts.serverLog.sha256)
+    !isRecord(serverLogArtifact) ||
+    typeof serverLogArtifact.path !== "string" ||
+    typeof serverLogArtifact.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(serverLogArtifact.sha256)
   ) {
     errors.push("Server log artifact must contain a relative path and lowercase SHA-256.");
   }
