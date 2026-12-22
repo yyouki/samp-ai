@@ -276,12 +276,18 @@ async function loadLatestTextDrawLayout() {
 }
 async function getSelectedTextDrawRevision() {
   const revisionId = state.textDrawSelectedRevisionId;
-  if (!revisionId || !state.textDrawAccessible) return null;
+  const layoutId = state.textDrawSelectedLayoutId;
+  const scope = state.scope ? { ...state.scope } : null;
+  const requestId = state.textDrawProjectRequestId;
+  if (!revisionId || !layoutId || !scope || !state.textDrawAccessible) return null;
   if (state.textDrawSelectedRevision?.revision?.revisionId === revisionId) return state.textDrawSelectedRevision;
   const result = await api(basePath() + "/textdraw/revisions/" + encodeURIComponent(revisionId));
+  if (!currentTextDrawScopeMatches(scope) || requestId !== state.textDrawProjectRequestId ||
+    state.textDrawSelectedRevisionId !== revisionId || state.textDrawSelectedLayoutId !== layoutId) return null;
   if (!result || result.revision?.revisionId !== revisionId ||
-    result.revision.layout?.projectId !== state.scope?.project) {
-    throw new Error("The host returned an invalid TextDraw revision detail.");
+    result.revision.layout?.projectId !== scope.project ||
+    result.revision.layout?.layoutId !== layoutId) {
+    throw new Error("The host returned a TextDraw revision outside the selected layout/project scope.");
   }
   state.textDrawSelectedRevision = result;
   return result;
@@ -346,7 +352,15 @@ async function refreshConflictLatest(layoutId) {
   try {
     const latest = await api(textDrawBasePath(layoutId));
     state.textDrawConflictLatestRevision = latest;
-    state.textDrawPersistenceStatus = "The server head changed. Review the latest revision, then explicitly rebase your local draft before saving.";
+    if (state.textDrawLayout && latest.layout?.layoutId === state.textDrawLayout.layoutId) {
+      const headings = byId("textdraw-revision-comparison").querySelectorAll("h5");
+      if (headings[0]) headings[0].textContent = "Latest server head";
+      if (headings[1]) headings[1].textContent = "Local draft (not saved)";
+      byId("textdraw-parent-revision-json").textContent = JSON.stringify(latest.layout, null, 2);
+      byId("textdraw-selected-revision-json").textContent = JSON.stringify(state.textDrawLayout, null, 2);
+      byId("textdraw-revision-comparison").hidden = false;
+    }
+    state.textDrawPersistenceStatus = "The server head changed. Compare the latest server version with your local draft, then explicitly rebase before saving.";
   } catch (error) {
     if (error.status === 404) {
       state.textDrawConflictLatestRevision = null;
