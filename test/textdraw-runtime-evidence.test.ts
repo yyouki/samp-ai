@@ -129,7 +129,7 @@ test("accepts a complete six-case report correlated to the exact probe run log",
 
 test("rejects native arguments that differ from the server log", () => {
   const report = createReport();
-  report.cases[0]!.native.createX = 56;
+  report.cases[0]!.native.createX = 320;
   const result = validate(report);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((error) => error.includes("do not match the server log")));
