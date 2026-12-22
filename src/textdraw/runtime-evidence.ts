@@ -161,7 +161,7 @@ export function validateTextDrawRuntimeEvidence(
   if (
     typeof runId !== "string" ||
     !/^\d+-\d+$/.test(runId) ||
-    !isSafeIntegerInRange(ownerPlayerId, 0, 1003) ||
+    !isSafeIntegerInRange(ownerPlayerId, 0, 65535) ||
     (buildTarget !== "samp-compat" && buildTarget !== "open.mp") ||
     typeof sourceCommit !== "string" ||
     !/^[a-f0-9]{40}$/.test(sourceCommit) ||
