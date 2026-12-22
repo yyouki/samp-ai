@@ -139,14 +139,32 @@ async function main() {
     const buildInfoText = new TextDecoder("utf-8", { fatal: true }).decode(buildInfoBuffer);
     const provenance = parseTextDrawPawnBuildInfo(buildInfoText);
     const target = provenance.targets[report.probe.buildTarget];
+    const compilerInputBuffer = await verifyEvidenceFile(
+      evidenceRoot,
+      report.artifacts.compilerInput,
+      "Generated Pawn compiler input"
+    );
+    const probeBinaryBuffer = await verifyEvidenceFile(
+      evidenceRoot,
+      report.artifacts.probeBinary,
+      "Compiled TextDraw probe"
+    );
+    const compilerInputSha256 = createHash("sha256").update(compilerInputBuffer).digest("hex");
+    const probeArtifactSha256 = createHash("sha256").update(probeBinaryBuffer).digest("hex");
     const mismatches = [];
     if (report.probe.sourceCommit !== provenance.sourceCommit) mismatches.push("sourceCommit");
     if (report.probe.sourceSha256 !== provenance.probeSourceSha256) mismatches.push("sourceSha256");
     if (report.probe.pawnCompilerVersion !== provenance.pawnCompilerVersion) mismatches.push("pawnCompilerVersion");
     if (report.probe.compilerInputSha256 !== target.compilerInputSha256) mismatches.push("compilerInputSha256");
     if (report.probe.probeArtifactSha256 !== target.artifactSha256) mismatches.push("probeArtifactSha256");
+    if (report.artifacts.compilerInput.path !== target.compilerInputPath) mismatches.push("compilerInput.path");
+    if (report.artifacts.compilerInput.sha256 !== compilerInputSha256) mismatches.push("compilerInput.sha256");
+    if (compilerInputSha256 !== target.compilerInputSha256) mismatches.push("compilerInput file hash");
+    if (report.artifacts.probeBinary.path !== target.artifactPath) mismatches.push("probeBinary.path");
+    if (report.artifacts.probeBinary.sha256 !== probeArtifactSha256) mismatches.push("probeBinary.sha256");
+    if (probeArtifactSha256 !== target.artifactSha256) mismatches.push("probeBinary file hash");
     if (mismatches.length > 0) {
-      throw new Error("Report probe provenance does not match build-info.txt: " + mismatches.join(", ") + ".");
+      throw new Error("Report probe provenance does not match build-info.txt or its files: " + mismatches.join(", ") + ".");
     }
   }
 
