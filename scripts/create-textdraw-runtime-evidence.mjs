@@ -7,6 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { createTextDrawRuntimeEvidenceDraft } from "../dist/src/textdraw/runtime-evidence-draft.js";
 import { validateTextDrawRuntimeEvidence } from "../dist/src/textdraw/runtime-evidence.js";
+import { parseTextDrawPawnBuildInfo } from "../dist/src/textdraw/build-provenance.js";
 
 const SCRIPT_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = resolve(SCRIPT_DIRECTORY, "../schemas/textdraw-runtime-evidence.schema.json");
@@ -19,8 +20,7 @@ function printUsage() {
     "  npm run textdraw:evidence:create -- --evidence-root <directory> --log <relative-path> --run-id <id>",
     "    --runtime <samp|open.mp> --runtime-version <version> --server-build <build>",
     "    --client-version <version> --client-platform <windows|android|linux|other>",
-    "    --source-commit <40-char-sha> --source-sha256 <64-char-sha>",
-    "    --pawn-compiler-version <version> --screenshot <id=relative-path> [options]",
+    "    --build-info <relative-path> --screenshot <id=relative-path> [options]",
     "",
     "Options:",
     "  --screenshot <id=relative-path>       Repeat for each captured screenshot (1-12).",
@@ -41,15 +41,13 @@ function parseArguments(argv) {
   const valueOptions = new Set([
     "--evidence-root",
     "--log",
+    "--build-info",
     "--run-id",
     "--runtime",
     "--runtime-version",
     "--server-build",
     "--client-version",
     "--client-platform",
-    "--source-commit",
-    "--source-sha256",
-    "--pawn-compiler-version",
     "--captured-at",
     "--output"
   ]);
@@ -81,15 +79,13 @@ function parseArguments(argv) {
   const required = [
     "--evidence-root",
     "--log",
+    "--build-info",
     "--run-id",
     "--runtime",
     "--runtime-version",
     "--server-build",
     "--client-version",
-    "--client-platform",
-    "--source-commit",
-    "--source-sha256",
-    "--pawn-compiler-version"
+    "--client-platform"
   ];
   for (const option of required) {
     if (!values.has(option)) throw new Error("Missing required option: " + option);
@@ -163,6 +159,11 @@ async function main() {
   const logBuffer = await readEvidenceFile(evidenceRoot, logPath, "Server log");
   const serverLogText = new TextDecoder("utf-8", { fatal: true }).decode(logBuffer);
 
+  const buildInfoPath = values.get("--build-info");
+  const buildInfoBuffer = await readEvidenceFile(evidenceRoot, buildInfoPath, "Build provenance");
+  const buildInfoText = new TextDecoder("utf-8", { fatal: true }).decode(buildInfoBuffer);
+  const buildProvenance = parseTextDrawPawnBuildInfo(buildInfoText);
+
   const screenshots = [];
   for (const descriptor of repeated.get("--screenshot") ?? []) {
     const [id, path] = parseKeyValue(descriptor, "--screenshot");
@@ -189,16 +190,18 @@ async function main() {
       path: logPath,
       sha256: sha256(logBuffer)
     },
+    buildInfo: {
+      path: buildInfoPath,
+      sha256: sha256(buildInfoBuffer)
+    },
+    buildInfoText,
     screenshots,
     metadata: {
       runtime: values.get("--runtime"),
       runtimeVersion: values.get("--runtime-version"),
       serverBuild: values.get("--server-build"),
       clientVersion: values.get("--client-version"),
-      clientPlatform: values.get("--client-platform"),
-      sourceCommit: values.get("--source-commit"),
-      sourceSha256: values.get("--source-sha256"),
-      pawnCompilerVersion: values.get("--pawn-compiler-version")
+      clientPlatform: values.get("--client-platform")
     },
     capturedAt: values.get("--captured-at"),
     caseScreenshotIds
@@ -232,6 +235,9 @@ async function main() {
 
   console.log("[created] " + outputPath);
   console.log("Run: " + report.probe.runId + " | target: " + report.probe.buildTarget);
+  console.log("Build commit: " + report.probe.sourceCommit + " | Pawn compiler: " + report.probe.pawnCompilerVersion);
+  console.log("Compiler input SHA-256: " + report.probe.compilerInputSha256);
+  console.log("Probe AMX SHA-256: " + report.probe.probeArtifactSha256);
   console.log("Cases populated from log: " + validation.checkedCases + "/6");
   console.log("Screenshots hash-verified: " + report.artifacts.screenshots.length);
   console.log("Visual status: " + validation.visualStatus + " (human review required)");
