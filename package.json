@@ -14,7 +14,8 @@
     "test:postgres": "tsx --test test/postgres-live-integration.test.ts",
     "test:watch": "tsx --test --watch test/*.test.ts",
     "dashboard:check": "node --check dashboard/app.js && node scripts/check-dashboard.mjs",
-    "docs:check": "node scripts/check-doc-links.mjs"
+    "docs:check": "node scripts/check-doc-links.mjs",
+    "textdraw:evidence:check": "npm run build && node scripts/validate-textdraw-runtime-evidence.mjs"
   },
   "dependencies": {
     "ajv": "^8.17.1",
