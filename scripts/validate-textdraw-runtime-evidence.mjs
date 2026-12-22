@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { validateTextDrawRuntimeEvidence } from "../dist/src/textdraw/runtime-evidence.js";
+import { parseTextDrawPawnBuildInfo } from "../dist/src/textdraw/build-provenance.js";
 
 const SCRIPT_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = resolve(SCRIPT_DIRECTORY, "../schemas/textdraw-runtime-evidence.schema.json");
@@ -128,6 +129,26 @@ async function main() {
     "Server log"
   );
   const serverLogText = serverLogBuffer.toString("utf8");
+
+  if (report.artifacts.buildInfo) {
+    const buildInfoBuffer = await verifyEvidenceFile(
+      evidenceRoot,
+      report.artifacts.buildInfo,
+      "Build provenance"
+    );
+    const buildInfoText = new TextDecoder("utf-8", { fatal: true }).decode(buildInfoBuffer);
+    const provenance = parseTextDrawPawnBuildInfo(buildInfoText);
+    const target = provenance.targets[report.probe.buildTarget];
+    const mismatches = [];
+    if (report.probe.sourceCommit !== provenance.sourceCommit) mismatches.push("sourceCommit");
+    if (report.probe.sourceSha256 !== provenance.probeSourceSha256) mismatches.push("sourceSha256");
+    if (report.probe.pawnCompilerVersion !== provenance.pawnCompilerVersion) mismatches.push("pawnCompilerVersion");
+    if (report.probe.compilerInputSha256 !== target.compilerInputSha256) mismatches.push("compilerInputSha256");
+    if (report.probe.probeArtifactSha256 !== target.artifactSha256) mismatches.push("probeArtifactSha256");
+    if (mismatches.length > 0) {
+      throw new Error("Report probe provenance does not match build-info.txt: " + mismatches.join(", ") + ".");
+    }
+  }
 
   for (const screenshot of report.artifacts.screenshots) {
     await verifyEvidenceFile(evidenceRoot, screenshot, "Screenshot " + screenshot.id);
