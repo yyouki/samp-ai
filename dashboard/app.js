@@ -28,7 +28,19 @@ const state = {
   textDrawWarnings: [],
   selectedTextDrawElementId: null,
   textDrawGesture: null,
-  textDrawHistory: null
+  textDrawHistory: null,
+  textDrawLayouts: [],
+  textDrawRevisions: [],
+  textDrawSelectedLayoutId: null,
+  textDrawSelectedRevisionId: null,
+  textDrawSelectedRevision: null,
+  textDrawBaseRevisionId: null,
+  textDrawConflictLatestRevision: null,
+  textDrawPersistenceStatus: "Choose an authorized project to check TextDraw storage access.",
+  textDrawPersistenceKind: "info",
+  textDrawAccessible: false,
+  textDrawPersistenceBusy: false,
+  textDrawProjectRequestId: 0
 };
 
 class ApiError extends Error {
@@ -88,6 +100,350 @@ function empty(message) { return node("p", "empty-state", message); }
 function basePath() {
   if (!state.scope) throw new Error("Select a server and project first.");
   return "/v1/host-admin/servers/" + encodeURIComponent(state.scope.server) + "/projects/" + encodeURIComponent(state.scope.project);
+}
+
+const textDrawBasePath = (layoutId) => basePath() + "/textdraw/layouts/" + encodeURIComponent(layoutId);
+function currentTextDrawScopeMatches(scope) {
+  return Boolean(state.scope && state.scope.server === scope.server && state.scope.project === scope.project);
+}
+function setTextDrawPersistenceStatus(message, kind = "info") {
+  state.textDrawPersistenceStatus = message;
+  state.textDrawPersistenceKind = kind;
+  renderTextDrawPersistence();
+}
+function textDrawRevisionLabel(revision) {
+  const created = date(revision.createdAt);
+  return created + " · " + revision.revisionId.slice(0, 8);
+}
+function renderTextDrawPersistence() {
+  const layoutSelect = byId("textdraw-server-layout-select");
+  const revisionSelect = byId("textdraw-revision-select");
+  const layoutIds = new Set(state.textDrawLayouts.map((item) => item.layout?.layoutId).filter(Boolean));
+  const currentLayoutId = state.textDrawLayout?.layoutId;
+  const preferredLayoutId = state.textDrawSelectedLayoutId || currentLayoutId || state.textDrawLayouts[0]?.layout?.layoutId || "";
+  layoutSelect.replaceChildren();
+  if (!state.scope) {
+    layoutSelect.append(new Option("Load a project first", ""));
+  } else if (state.textDrawLayouts.length === 0 && !currentLayoutId) {
+    layoutSelect.append(new Option(state.textDrawAccessible ? "No saved layouts yet" : "TextDraw storage unavailable", ""));
+  } else {
+    for (const item of state.textDrawLayouts) {
+      layoutSelect.append(new Option(item.layout.layoutId + " · " + date(item.createdAt), item.layout.layoutId));
+    }
+    if (currentLayoutId && !layoutIds.has(currentLayoutId)) {
+      layoutSelect.append(new Option(currentLayoutId + " · local draft", currentLayoutId));
+    }
+  }
+  if (preferredLayoutId) layoutSelect.value = preferredLayoutId;
+  state.textDrawSelectedLayoutId = layoutSelect.value || null;
+
+  revisionSelect.replaceChildren();
+  if (state.textDrawRevisions.length === 0) {
+    revisionSelect.append(new Option("No revisions loaded", ""));
+  } else {
+    for (const revision of state.textDrawRevisions) {
+      revisionSelect.append(new Option(textDrawRevisionLabel(revision), revision.revisionId));
+    }
+    revisionSelect.value = state.textDrawSelectedRevisionId || state.textDrawRevisions[0].revisionId;
+    state.textDrawSelectedRevisionId = revisionSelect.value || null;
+  }
+
+  const scoped = Boolean(state.scope);
+  const accessible = state.textDrawAccessible;
+  const busy = state.textDrawPersistenceBusy;
+  byId("textdraw-refresh-server-layouts").disabled = !scoped || busy;
+  byId("textdraw-server-layout-select").disabled = !scoped || !accessible || busy || (state.textDrawLayouts.length === 0 && !currentLayoutId);
+  byId("textdraw-load-server-layout").disabled = !accessible || !state.textDrawSelectedLayoutId || !layoutIds.has(state.textDrawSelectedLayoutId) || busy;
+  byId("textdraw-save-server-layout").disabled = !accessible || !state.textDrawLayout || !state.textDrawSelectedLayoutId ||
+    state.textDrawLayout.layoutId !== state.textDrawSelectedLayoutId || state.textDrawLayout.projectId !== state.scope?.project || busy;
+  byId("textdraw-revision-select").disabled = !accessible || state.textDrawRevisions.length === 0 || busy;
+  byId("textdraw-refresh-revisions").disabled = !accessible || !state.textDrawSelectedLayoutId || busy;
+  byId("textdraw-load-revision").disabled = !accessible || !state.textDrawSelectedRevisionId || busy;
+  byId("textdraw-compare-revision").disabled = !accessible || !state.textDrawSelectedRevisionId || busy;
+  byId("textdraw-restore-revision").disabled = !accessible || !state.textDrawSelectedRevisionId || busy;
+  byId("textdraw-rebase-save").hidden = !state.textDrawConflictLatestRevision;
+  byId("textdraw-rebase-save").disabled = !accessible || !state.textDrawLayout || !state.textDrawConflictLatestRevision || busy;
+  const status = byId("textdraw-persistence-status");
+  status.className = "textdraw-persistence-status textdraw-import-status--" + state.textDrawPersistenceKind;
+  status.textContent = state.textDrawPersistenceStatus;
+}
+async function refreshTextDrawLayouts(quiet = false) {
+  if (!state.scope) return;
+  const scope = { ...state.scope };
+  const requestId = state.textDrawProjectRequestId;
+  state.textDrawPersistenceBusy = true;
+  renderTextDrawPersistence();
+  try {
+    const layouts = await api(basePath() + "/textdraw/layouts?limit=100");
+    if (!currentTextDrawScopeMatches(scope) || requestId !== state.textDrawProjectRequestId) return;
+    if (!Array.isArray(layouts) || layouts.length > 100 || layouts.some((item) =>
+      !item || !item.layout || typeof item.layout.layoutId !== "string" ||
+      item.layout.projectId !== scope.project || typeof item.revisionId !== "string"
+    )) throw new Error("The host returned an invalid TextDraw layout list.");
+    state.textDrawLayouts = layouts;
+    state.textDrawAccessible = true;
+    const available = new Set(layouts.map((item) => item.layout.layoutId));
+    if (!available.has(state.textDrawSelectedLayoutId)) {
+      state.textDrawSelectedLayoutId = state.textDrawLayout?.layoutId ||
+        layouts[0]?.layout?.layoutId || null;
+    }
+    state.textDrawPersistenceStatus = quiet
+      ? layouts.length + " saved TextDraw layout(s) available."
+      : "Loaded " + layouts.length + " saved TextDraw layout(s) for this project.";
+    state.textDrawPersistenceKind = "success";
+    renderTextDrawPersistence();
+    if (state.textDrawSelectedLayoutId) await refreshTextDrawHistory(true);
+  } catch (error) {
+    if (!currentTextDrawScopeMatches(scope) || requestId !== state.textDrawProjectRequestId) return;
+    state.textDrawAccessible = false;
+    state.textDrawLayouts = [];
+    state.textDrawRevisions = [];
+    state.textDrawSelectedRevision = null;
+    state.textDrawPersistenceStatus = error.message || "TextDraw storage access is unavailable.";
+    state.textDrawPersistenceKind = "error";
+  } finally {
+    if (currentTextDrawScopeMatches(scope) && requestId === state.textDrawProjectRequestId) {
+      state.textDrawPersistenceBusy = false;
+      renderTextDrawPersistence();
+    }
+  }
+}
+async function refreshTextDrawHistory(quiet = false) {
+  const layoutId = state.textDrawSelectedLayoutId;
+  if (!state.scope || !layoutId || !state.textDrawAccessible) return;
+  const scope = { ...state.scope };
+  const requestId = state.textDrawProjectRequestId;
+  try {
+    const revisions = await api(textDrawBasePath(layoutId) + "/revisions?limit=100");
+    if (!currentTextDrawScopeMatches(scope) || requestId !== state.textDrawProjectRequestId ||
+      state.textDrawSelectedLayoutId !== layoutId) return;
+    if (!Array.isArray(revisions) || revisions.length > 100 ||
+      revisions.some((item) => !item || item.layout?.layoutId !== layoutId || item.layout?.projectId !== scope.project)) {
+      throw new Error("The host returned invalid TextDraw revision history.");
+    }
+    state.textDrawRevisions = revisions;
+    if (!revisions.some((item) => item.revisionId === state.textDrawSelectedRevisionId)) {
+      state.textDrawSelectedRevisionId = revisions[0]?.revisionId || null;
+      state.textDrawSelectedRevision = null;
+    }
+    if (!quiet) setTextDrawPersistenceStatus("Loaded " + revisions.length + " revision(s) for " + layoutId + ".", "success");
+    else renderTextDrawPersistence();
+  } catch (error) {
+    if (!currentTextDrawScopeMatches(scope) || requestId !== state.textDrawProjectRequestId) return;
+    state.textDrawRevisions = [];
+    state.textDrawSelectedRevision = null;
+    setTextDrawPersistenceStatus(error.message || "Unable to load TextDraw revision history.", "error");
+  }
+}
+function installServerTextDrawRevision(revision, message) {
+  if (!revision || !revision.layout || typeof revision.revisionId !== "string") {
+    throw new Error("The host returned an invalid TextDraw revision.");
+  }
+  const validated = validateTextDrawPreviewLayout(revision.layout);
+  state.textDrawLayout = validated.layout;
+  state.textDrawWarnings = validated.warnings;
+  state.selectedTextDrawElementId = validated.layout.elements[0]?.elementId || null;
+  state.textDrawBaseRevisionId = revision.revisionId;
+  state.textDrawConflictLatestRevision = null;
+  resetTextDrawHistory(validated.layout, state.selectedTextDrawElementId);
+  byId("textdraw-json-input").value = serializeTextDrawLayout(validated.layout);
+  byId("textdraw-import-status").className = validated.warnings.length
+    ? "textdraw-import-status textdraw-import-status--warning"
+    : "textdraw-import-status textdraw-import-status--success";
+  byId("textdraw-import-status").textContent = message;
+  renderTextDrawPreview();
+}
+async function loadLatestTextDrawLayout() {
+  const layoutId = state.textDrawSelectedLayoutId;
+  if (!layoutId || !state.textDrawAccessible) return;
+  state.textDrawPersistenceBusy = true;
+  renderTextDrawPersistence();
+  try {
+    const revision = await api(textDrawBasePath(layoutId));
+    if (revision.layout?.layoutId !== layoutId || revision.layout?.projectId !== state.scope?.project) {
+      throw new Error("The host returned a TextDraw layout outside the selected project.");
+    }
+    installServerTextDrawRevision(revision, "Loaded latest server revision " + revision.revisionId + ".");
+    state.textDrawSelectedRevisionId = revision.revisionId;
+    await refreshTextDrawHistory(true);
+    setTextDrawPersistenceStatus("Loaded latest revision for " + layoutId + ". Your edits can now be saved as a new revision.", "success");
+  } catch (error) {
+    setTextDrawPersistenceStatus(error.message || "Unable to load the latest TextDraw layout.", "error");
+  } finally {
+    state.textDrawPersistenceBusy = false;
+    renderTextDrawPersistence();
+  }
+}
+async function getSelectedTextDrawRevision() {
+  const revisionId = state.textDrawSelectedRevisionId;
+  if (!revisionId || !state.textDrawAccessible) return null;
+  if (state.textDrawSelectedRevision?.revision?.revisionId === revisionId) return state.textDrawSelectedRevision;
+  const result = await api(basePath() + "/textdraw/revisions/" + encodeURIComponent(revisionId));
+  if (!result || result.revision?.revisionId !== revisionId ||
+    result.revision.layout?.projectId !== state.scope?.project) {
+    throw new Error("The host returned an invalid TextDraw revision detail.");
+  }
+  state.textDrawSelectedRevision = result;
+  return result;
+}
+async function loadSelectedTextDrawRevision() {
+  state.textDrawPersistenceBusy = true;
+  renderTextDrawPersistence();
+  try {
+    const detail = await getSelectedTextDrawRevision();
+    if (!detail) return;
+    const latest = state.textDrawLayouts.find((item) => item.layout.layoutId === detail.revision.layout.layoutId);
+    const isLatest = latest?.revisionId === detail.revision.revisionId;
+    installServerTextDrawRevision(detail.revision, isLatest
+      ? "Loaded the latest saved revision."
+      : "Loaded a historical snapshot for inspection. Use Restore as new revision to restore it without rewriting history.");
+    if (!isLatest) state.textDrawBaseRevisionId = null;
+    state.textDrawSelectedLayoutId = detail.revision.layout.layoutId;
+    renderTextDrawPersistence();
+  } catch (error) {
+    setTextDrawPersistenceStatus(error.message || "Unable to load the selected TextDraw revision.", "error");
+  } finally {
+    state.textDrawPersistenceBusy = false;
+    renderTextDrawPersistence();
+  }
+}
+async function compareSelectedTextDrawRevision() {
+  state.textDrawPersistenceBusy = true;
+  renderTextDrawPersistence();
+  try {
+    const detail = await getSelectedTextDrawRevision();
+    if (!detail) return;
+    if (!detail.parentRevision) {
+      byId("textdraw-revision-comparison").hidden = true;
+      setTextDrawPersistenceStatus("This is the first revision; it has no parent to compare.", "info");
+      return;
+    }
+    byId("textdraw-parent-revision-json").textContent = JSON.stringify(detail.parentRevision.layout, null, 2);
+    byId("textdraw-selected-revision-json").textContent = JSON.stringify(detail.revision.layout, null, 2);
+    byId("textdraw-revision-comparison").hidden = false;
+    setTextDrawPersistenceStatus("Showing the immutable selected revision beside its parent.", "success");
+  } catch (error) {
+    setTextDrawPersistenceStatus(error.message || "Unable to compare TextDraw revisions.", "error");
+  } finally {
+    state.textDrawPersistenceBusy = false;
+    renderTextDrawPersistence();
+  }
+}
+function newTextDrawRequestId() {
+  return "textdraw-" + crypto.randomUUID();
+}
+async function appendTextDrawRevision(layout, parentRevisionId) {
+  return api(textDrawBasePath(layout.layoutId) + "/revisions", {
+    method: "POST",
+    body: JSON.stringify({
+      sourceRequestId: newTextDrawRequestId(),
+      ...(parentRevisionId ? { parentRevisionId } : {}),
+      layout
+    })
+  });
+}
+async function refreshConflictLatest(layoutId) {
+  try {
+    const latest = await api(textDrawBasePath(layoutId));
+    state.textDrawConflictLatestRevision = latest;
+    state.textDrawPersistenceStatus = "The server head changed. Review the latest revision, then explicitly rebase your local draft before saving.";
+  } catch (error) {
+    if (error.status === 404) {
+      state.textDrawConflictLatestRevision = null;
+      state.textDrawPersistenceStatus = "The server reports a revision conflict. Refresh the layout list before retrying.";
+    } else {
+      state.textDrawPersistenceStatus = error.message || "The latest server revision could not be loaded.";
+    }
+  }
+  state.textDrawPersistenceKind = "error";
+  await refreshTextDrawHistory(true);
+  renderTextDrawPersistence();
+}
+async function saveTextDrawDraft(rebase = false) {
+  const layout = state.textDrawLayout;
+  const layoutId = state.textDrawSelectedLayoutId;
+  if (!layout || !layoutId || layout.layoutId !== layoutId || layout.projectId !== state.scope?.project) {
+    setTextDrawPersistenceStatus("The editor layout must match the selected server layout and project.", "error");
+    return;
+  }
+  if (state.textDrawPersistenceBusy || !state.textDrawAccessible) return;
+  state.textDrawPersistenceBusy = true;
+  renderTextDrawPersistence();
+  try {
+    let parentRevisionId = state.textDrawBaseRevisionId;
+    if (rebase) {
+      const latest = state.textDrawConflictLatestRevision || await api(textDrawBasePath(layoutId));
+      if (!latest?.revisionId || latest.layout?.layoutId !== layoutId) {
+        throw new Error("Reload the latest server revision before rebasing this draft.");
+      }
+      if (!window.confirm("Save your current local draft as a new revision after server revision " + latest.revisionId + "? The server layout will not be overwritten.")) return;
+      parentRevisionId = latest.revisionId;
+    } else if (!parentRevisionId) {
+      try {
+        const latest = await api(textDrawBasePath(layoutId));
+        if (latest?.revisionId) {
+          state.textDrawConflictLatestRevision = latest;
+          await refreshTextDrawHistory(true);
+          throw new ApiError("This layout already has server history. Load the latest revision, compare your draft, or explicitly rebase before saving.", 409);
+        }
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+    const created = await appendTextDrawRevision(layout, parentRevisionId);
+    installServerTextDrawRevision(created, "Saved new immutable revision " + created.revisionId + ".");
+    state.textDrawSelectedLayoutId = layoutId;
+    state.textDrawConflictLatestRevision = null;
+    await refreshTextDrawLayouts(true);
+    state.textDrawSelectedLayoutId = layoutId;
+    await refreshTextDrawHistory(true);
+    state.textDrawSelectedRevisionId = created.revisionId;
+    setTextDrawPersistenceStatus("Saved revision " + created.revisionId + ". The game server has not been changed.", "success");
+  } catch (error) {
+    if (error.status === 409) {
+      await refreshConflictLatest(layoutId);
+      setTextDrawPersistenceStatus("Save rejected because the stored head is newer. Your local draft is preserved; inspect the latest revision and explicitly rebase to append it.", "error");
+    } else {
+      setTextDrawPersistenceStatus(error.message || "Unable to save the TextDraw revision.", "error");
+    }
+  } finally {
+    state.textDrawPersistenceBusy = false;
+    renderTextDrawPersistence();
+  }
+}
+async function restoreSelectedTextDrawRevision() {
+  if (!state.textDrawSelectedRevisionId || !state.textDrawAccessible || state.textDrawPersistenceBusy) return;
+  state.textDrawPersistenceBusy = true;
+  renderTextDrawPersistence();
+  try {
+    const detail = await getSelectedTextDrawRevision();
+    if (!detail) return;
+    const layout = detail.revision.layout;
+    const latest = await api(textDrawBasePath(layout.layoutId));
+    if (!latest?.revisionId || latest.layout?.layoutId !== layout.layoutId) {
+      throw new Error("The latest server head could not be verified. No restore was written.");
+    }
+    if (!window.confirm("Restore revision " + detail.revision.revisionId + " as a new revision after " + latest.revisionId + "? Existing revision history will remain unchanged.")) return;
+    const created = await appendTextDrawRevision(layout, latest.revisionId);
+    installServerTextDrawRevision(created, "Restored " + detail.revision.revisionId + " as new revision " + created.revisionId + ".");
+    state.textDrawSelectedLayoutId = layout.layoutId;
+    state.textDrawSelectedRevisionId = created.revisionId;
+    await refreshTextDrawLayouts(true);
+    state.textDrawSelectedLayoutId = layout.layoutId;
+    await refreshTextDrawHistory(true);
+    state.textDrawSelectedRevisionId = created.revisionId;
+    setTextDrawPersistenceStatus("Restore appended as revision " + created.revisionId + ". The live game server is unchanged.", "success");
+  } catch (error) {
+    if (error.status === 409) {
+      await refreshConflictLatest(state.textDrawSelectedLayoutId || "");
+      setTextDrawPersistenceStatus("Restore was not written because the server head changed. Refresh history and retry against the current head.", "error");
+    } else {
+      setTextDrawPersistenceStatus(error.message || "Unable to restore the selected TextDraw revision.", "error");
+    }
+  } finally {
+    state.textDrawPersistenceBusy = false;
+    renderTextDrawPersistence();
+  }
 }
 
 function renderApprovals() {
