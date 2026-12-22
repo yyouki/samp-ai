@@ -104,8 +104,9 @@ const TEXTDRAW_LAYOUT = {
     style: {
       font: 1,
       alignment: "left",
-      letterSize: { x: 0.25, y: 1 },
+      letterSize: { width: 0.25, height: 1 },
       textColor: "#ffffffff",
+      backgroundColor: "#00000000",
       useBox: false,
       boxColor: "#00000080",
       proportional: true,
