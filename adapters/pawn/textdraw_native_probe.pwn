@@ -22,6 +22,8 @@ new PlayerText:g_TDProbePlayer[MAX_PLAYERS][TDP_ALIGNMENT_COUNT];
 
 new g_TDProbeOwner = INVALID_PLAYER_ID;
 new g_TDProbeAutoStopTimer = -1;
+new g_TDProbeRunId[48];
+new g_TDProbeRunSequence;
 
 /* Explicit native test vectors; values are also emitted to the server log. */
 new const g_TDProbeCreateX[TDP_ALIGNMENT_COUNT] = {55, 320, 585};
@@ -217,6 +219,8 @@ stock TDP_Start(playerid)
         return 0;
     }
 
+    g_TDProbeRunSequence++;
+    format(g_TDProbeRunId, sizeof(g_TDProbeRunId), "%d-%d", GetTickCount(), g_TDProbeRunSequence);
     g_TDProbeOwner = playerid;
     for (new index = 0; index < TDP_ALIGNMENT_COUNT; index++)
     {
@@ -231,14 +235,14 @@ stock TDP_Start(playerid)
         if (g_TDProbeGlobal[index] == Text:INVALID_TEXT_DRAW)
         {
             failures++;
-            printf("[SAMP.AI.TDPROBE] event=create_failed target=%s scope=global owner=%d alignment=%d",
-                TDP_BUILD_TARGET, playerid, index + 1);
+            printf("[SAMP.AI.TDPROBE] event=create_failed target=%s run_id=%s scope=global owner=%d alignment=%d",
+                TDP_BUILD_TARGET, g_TDProbeRunId, playerid, index + 1);
         }
         else
         {
             TDP_ConfigureGlobalDraw(g_TDProbeGlobal[index], index);
-            printf("[SAMP.AI.TDPROBE] event=created target=%s scope=global owner=%d alignment=%d create_x=%d create_y=%d text_size_x=%d text_size_y=%d handle=%d",
-                TDP_BUILD_TARGET, playerid, index + 1,
+            printf("[SAMP.AI.TDPROBE] event=created target=%s run_id=%s scope=global owner=%d alignment=%d create_x=%d create_y=%d text_size_x=%d text_size_y=%d handle=%d",
+                TDP_BUILD_TARGET, g_TDProbeRunId, playerid, index + 1,
                 g_TDProbeCreateX[index], g_TDProbeGlobalY[index],
                 g_TDProbeTextSizeX[index], g_TDProbeTextSizeY[index],
                 _:g_TDProbeGlobal[index]);
@@ -248,14 +252,14 @@ stock TDP_Start(playerid)
         if (g_TDProbePlayer[playerid][index] == PlayerText:INVALID_TEXT_DRAW)
         {
             failures++;
-            printf("[SAMP.AI.TDPROBE] event=create_failed target=%s scope=player owner=%d alignment=%d",
-                TDP_BUILD_TARGET, playerid, index + 1);
+            printf("[SAMP.AI.TDPROBE] event=create_failed target=%s run_id=%s scope=player owner=%d alignment=%d",
+                TDP_BUILD_TARGET, g_TDProbeRunId, playerid, index + 1);
         }
         else
         {
             TDP_ConfigurePlayerDraw(playerid, g_TDProbePlayer[playerid][index], index);
-            printf("[SAMP.AI.TDPROBE] event=created target=%s scope=player owner=%d alignment=%d create_x=%d create_y=%d text_size_x=%d text_size_y=%d handle=%d",
-                TDP_BUILD_TARGET, playerid, index + 1,
+            printf("[SAMP.AI.TDPROBE] event=created target=%s run_id=%s scope=player owner=%d alignment=%d create_x=%d create_y=%d text_size_x=%d text_size_y=%d handle=%d",
+                TDP_BUILD_TARGET, g_TDProbeRunId, playerid, index + 1,
                 g_TDProbeCreateX[index], g_TDProbePlayerY[index],
                 g_TDProbeTextSizeX[index], g_TDProbeTextSizeY[index],
                 _:g_TDProbePlayer[playerid][index]);
@@ -264,10 +268,12 @@ stock TDP_Start(playerid)
 
     if (failures > 0)
     {
+        new failedRunId[48];
+        format(failedRunId, sizeof(failedRunId), "%s", g_TDProbeRunId);
         TDP_Cleanup();
         SendClientMessage(playerid, 0xE05A5AFF, "[TDProbe] Pembuatan native gagal. Semua handle yang berhasil dibuat sudah dibersihkan.");
-        printf("[SAMP.AI.TDPROBE] event=aborted target=%s owner=%d create_failures=%d",
-            TDP_BUILD_TARGET, playerid, failures);
+        printf("[SAMP.AI.TDPROBE] event=aborted target=%s run_id=%s owner=%d create_failures=%d",
+            TDP_BUILD_TARGET, failedRunId, playerid, failures);
         return 0;
     }
 
@@ -277,8 +283,9 @@ stock TDP_Start(playerid)
         TextDrawShowForPlayer(playerid, g_TDProbeGlobal[index]);
         PlayerTextDrawShow(playerid, g_TDProbePlayer[playerid][index]);
 
-        printf("[SAMP.AI.TDPROBE] event=show_requested target=%s owner=%d alignment=%d global_handle=%d player_handle=%d",
+        printf("[SAMP.AI.TDPROBE] event=show_requested target=%s run_id=%s owner=%d alignment=%d global_handle=%d player_handle=%d",
             TDP_BUILD_TARGET,
+            g_TDProbeRunId,
             playerid,
             index + 1,
             _:g_TDProbeGlobal[index],
@@ -289,8 +296,8 @@ stock TDP_Start(playerid)
     g_TDProbeAutoStopTimer = SetTimer("TDP_AutoStop", TDP_AUTO_STOP_MS, false);
     SendClientMessage(playerid, 0x60D090FF, "[TDProbe] 3 global + 3 player TextDraw dibuat dan show diminta hanya untuk Anda.");
     SendClientMessage(playerid, 0x60D090FF, "[TDProbe] Periksa hasil visual, lalu jalankan /tdprobe_stop. Cleanup otomatis dalam 90 detik.");
-    printf("[SAMP.AI.TDPROBE] event=started target=%s owner=%d global_count=3 player_count=3 timeout_ms=%d",
-        TDP_BUILD_TARGET, playerid, TDP_AUTO_STOP_MS);
+    printf("[SAMP.AI.TDPROBE] event=started target=%s run_id=%s owner=%d global_count=3 player_count=3 timeout_ms=%d",
+        TDP_BUILD_TARGET, g_TDProbeRunId, playerid, TDP_AUTO_STOP_MS);
     return 1;
 }
 
@@ -309,13 +316,15 @@ stock TDP_Stop(playerid)
     }
 
     new owner = g_TDProbeOwner;
+    new stoppedRunId[48];
+    format(stoppedRunId, sizeof(stoppedRunId), "%s", g_TDProbeRunId);
     TDP_Cleanup();
     if (IsPlayerConnected(owner))
     {
         SendClientMessage(owner, 0x60D090FF, "[TDProbe] Semua TextDraw probe sudah dibersihkan.");
     }
-    printf("[SAMP.AI.TDPROBE] event=stopped target=%s owner=%d stopped_by=%d",
-        TDP_BUILD_TARGET, owner, playerid);
+    printf("[SAMP.AI.TDPROBE] event=stopped target=%s run_id=%s owner=%d stopped_by=%d",
+        TDP_BUILD_TARGET, stoppedRunId, owner, playerid);
     return 1;
 }
 
@@ -325,12 +334,15 @@ public TDP_AutoStop()
     if (g_TDProbeOwner == INVALID_PLAYER_ID) return 1;
 
     new owner = g_TDProbeOwner;
+    new stoppedRunId[48];
+    format(stoppedRunId, sizeof(stoppedRunId), "%s", g_TDProbeRunId);
     TDP_Cleanup();
     if (IsPlayerConnected(owner))
     {
         SendClientMessage(owner, 0x60D090FF, "[TDProbe] Waktu habis; semua TextDraw probe dibersihkan otomatis.");
     }
-    printf("[SAMP.AI.TDPROBE] event=auto_stopped target=%s owner=%d", TDP_BUILD_TARGET, owner);
+    printf("[SAMP.AI.TDPROBE] event=auto_stopped target=%s run_id=%s owner=%d",
+        TDP_BUILD_TARGET, stoppedRunId, owner);
     return 1;
 }
 
@@ -345,7 +357,15 @@ public OnFilterScriptInit()
 
 public OnFilterScriptExit()
 {
+    new owner = g_TDProbeOwner;
+    new stoppedRunId[48];
+    format(stoppedRunId, sizeof(stoppedRunId), "%s", g_TDProbeRunId);
     TDP_Cleanup();
+    if (owner != INVALID_PLAYER_ID && stoppedRunId[0] != EOS)
+    {
+        printf("[SAMP.AI.TDPROBE] event=unloaded target=%s run_id=%s owner=%d",
+            TDP_BUILD_TARGET, stoppedRunId, owner);
+    }
     print("[SAMP.AI] TextDraw native probe unloaded; tracked global TextDraws were cleaned up.");
     return 1;
 }
@@ -356,8 +376,11 @@ public OnPlayerDisconnect(playerid, reason)
     if (g_TDProbeOwner == playerid)
     {
         /* PlayerTextDraws are also destroyed automatically on disconnect by the runtime. */
+        new stoppedRunId[48];
+        format(stoppedRunId, sizeof(stoppedRunId), "%s", g_TDProbeRunId);
         TDP_Cleanup();
-        printf("[SAMP.AI.TDPROBE] event=owner_disconnected target=%s owner=%d", TDP_BUILD_TARGET, playerid);
+        printf("[SAMP.AI.TDPROBE] event=owner_disconnected target=%s run_id=%s owner=%d",
+            TDP_BUILD_TARGET, stoppedRunId, playerid);
     }
     return 1;
 }
