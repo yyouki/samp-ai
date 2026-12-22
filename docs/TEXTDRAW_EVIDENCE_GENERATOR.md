@@ -61,13 +61,13 @@ The generator deliberately initializes all 24 visual verdicts (four checks for e
 Then validate the report:
 
 ~~~bash
-npm run textdraw:evidence:check -- report.json --evidence-root evidence/samp-037
+npm run textdraw:evidence:check -- evidence/samp-037/report.json --evidence-root evidence/samp-037
 ~~~
 
 To require all 24 human verdicts to be pass:
 
 ~~~bash
-npm run textdraw:evidence:check -- report.json --evidence-root evidence/samp-037 --require-visual-pass
+npm run textdraw:evidence:check -- evidence/samp-037/report.json --evidence-root evidence/samp-037 --require-visual-pass
 ~~~
 
 The validator checks the hashes and the report/log correlation again. A structurally valid report with visual review still pending is not a conformance result. A report applies only to its recorded runtime and client combination; repeat the process independently for each SA-MP/open.mp server build and client platform/version.
