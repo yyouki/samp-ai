@@ -221,6 +221,34 @@ Load it only on a disposable or staging server. An RCON administrator starts it 
 
 Use `/tdprobe_status` to inspect the active owner and `/tdprobe_stop` to clean up. The probe also cleans up after 90 seconds, when its owner disconnects, or when the filterscript unloads. Partial creation failures trigger cleanup of every handle that was created successfully.
 
-Server logs use the `[SAMP.AI.TDPROBE]` prefix and record the compile target, scope, alignment case, exact `create_x`, `create_y`, `text_size_x`, and `text_size_y` arguments, native handle, create failures, and show requests. A successful create handle and a completed show call do **not** prove that the client rendered the layout correctly. Capture a screenshot on each tested client/runtime and compare the left/center/right anchors and box edges manually. The probe intentionally avoids the newer open.mp visibility-query natives that are not available in older SA-MP-compatible runtimes.
+Server logs use the `[SAMP.AI.TDPROBE]` prefix and record the compile target, a per-run `run_id`, scope, alignment case, exact `create_x`, `create_y`, `text_size_x`, and `text_size_y` arguments, native handle, create failures, and show requests. A successful create handle and a completed show call do **not** prove that the client rendered the layout correctly. Capture a screenshot on each tested client/runtime and compare the left/center/right anchors and box edges manually. The probe intentionally avoids the newer open.mp visibility-query natives that are not available in older SA-MP-compatible runtimes.
 
 The pinned Pawn build compiles separate `samp` and `openmp` probe artifacts and includes them in the `samp-ai-pawn-build` Actions artifact and versioned release bundle. Compilation is not a live runtime conformance result.
+
+
+## Run-correlated runtime evidence reports
+
+Every probe run now gets a `run_id` in its structured server-log events. This lets a report select one exact run even when the server log contains older probe attempts. The report format is defined in [textdraw-runtime-evidence.schema.json](../schemas/textdraw-runtime-evidence.schema.json), and a starting file is available at [runtime-evidence.template.json](../examples/textdraw/runtime-evidence.template.json).
+
+For one SA-MP-compatible or open.mp run:
+
+1. Copy the template into a dedicated evidence folder. Record the exact server runtime/build, client version/platform, probe build target, source commit, Pawn compiler version, and probe source SHA-256.
+2. Copy the server log and a full-screen screenshot into that folder. Keep the screenshot large enough to inspect all six probe elements. Record SHA-256 hashes for both files.
+3. Read the six `event=created` records for the selected `run_id`. Copy each scope/alignment pair, native handle, `create_x`, `create_y`, `text_size_x`, and `text_size_y` into the matching report case. Add the corresponding `event=show_requested` records and the final cleanup event by recording the actual cleanup method.
+4. Review the screenshot manually and mark text visibility, alignment, box, and clipping as `pass`, `fail`, or `not-reviewed`. Do not mark a visual result as pass merely because a native returned a handle.
+
+Run the verifier from the repository root:
+
+```sh
+npm run textdraw:evidence:check -- evidence/samp-report.json --evidence-root evidence
+```
+
+Add `--require-visual-pass` when the report must contain a pass for every visual review field:
+
+```sh
+npm run textdraw:evidence:check -- evidence/samp-report.json --evidence-root evidence --require-visual-pass
+```
+
+The command validates the JSON Schema, verifies screenshot and server-log SHA-256 values, checks that the six scope/alignment cases match the exact create coordinates and handles in the selected log run, checks all three show requests, and requires a matching cleanup event. A structurally valid report may still have `visualStatus: pending`; only an operator's recorded review can produce `visualStatus: passed`. A report and its hashes are evidence packaging, not cryptographic attestation that the server or screenshot is authentic.
+
+Keep one report per runtime/client combination. A SA-MP report does not validate open.mp, and one client platform/version does not establish compatibility with another.
