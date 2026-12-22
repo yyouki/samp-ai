@@ -102,15 +102,15 @@ stock PlayerText:TDP_CreatePlayerDraw(playerid, index)
 /* Alignment is set before TextSize so the runtime receives the intended call order. */
 stock TDP_ConfigureGlobalDraw(Text:textdraw, index)
 {
-    TextDrawFont(textdraw, 1);
+    TextDrawFont(textdraw, TEXT_DRAW_FONT_1);
     TextDrawLetterSize(textdraw, 0.22, 1.10);
     TextDrawColor(textdraw, 0xFFFFFFFF);
     TextDrawBackgroundColor(textdraw, 0x000000FF);
     TextDrawBoxColor(textdraw, 0x203040C0);
-    TextDrawUseBox(textdraw, 1);
+    TextDrawUseBox(textdraw, true);
     TextDrawSetOutline(textdraw, 1);
     TextDrawSetShadow(textdraw, 0);
-    TextDrawSetProportional(textdraw, 1);
+    TextDrawSetProportional(textdraw, true);
 
     switch (index)
     {
@@ -135,15 +135,15 @@ stock TDP_ConfigureGlobalDraw(Text:textdraw, index)
 
 stock TDP_ConfigurePlayerDraw(playerid, PlayerText:textdraw, index)
 {
-    PlayerTextDrawFont(playerid, textdraw, 1);
+    PlayerTextDrawFont(playerid, textdraw, TEXT_DRAW_FONT_1);
     PlayerTextDrawLetterSize(playerid, textdraw, 0.22, 1.10);
     PlayerTextDrawColor(playerid, textdraw, 0xFFFFFFFF);
     PlayerTextDrawBackgroundColor(playerid, textdraw, 0x000000FF);
     PlayerTextDrawBoxColor(playerid, textdraw, 0x304020C0);
-    PlayerTextDrawUseBox(playerid, textdraw, 1);
+    PlayerTextDrawUseBox(playerid, textdraw, true);
     PlayerTextDrawSetOutline(playerid, textdraw, 1);
     PlayerTextDrawSetShadow(playerid, textdraw, 0);
-    PlayerTextDrawSetProportional(playerid, textdraw, 1);
+    PlayerTextDrawSetProportional(playerid, textdraw, true);
 
     switch (index)
     {
