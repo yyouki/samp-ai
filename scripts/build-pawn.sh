@@ -121,7 +121,7 @@ compile_target() {
   : > "$generated_source"
   # Both targets use the open.mp standard include package's SA-MP-compatible
   # native surface. The runtime target changes only the output artifact name.
-  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n' > "$generated_source"
+  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n#define SAMP_COMPAT\n#define MIXED_SPELLINGS\n' > "$generated_source"
   cat "$SOURCE" >> "$generated_source"
 
   echo "Generated target preamble for $target:"
@@ -155,6 +155,47 @@ compile_target() {
 compile_target "samp" "$INCLUDE_ROOT/openmp" "samp"
 compile_target "openmp" "$INCLUDE_ROOT/openmp" "openmp"
 
+PROBE_SOURCE="$ROOT_DIR/adapters/pawn/textdraw_native_probe.pwn"
+if [[ ! -f "$PROBE_SOURCE" ]]; then
+  echo "::error::TextDraw native probe source not found: $PROBE_SOURCE"
+  exit 1
+fi
+
+compile_probe_target() {
+  local target="$1"
+  local includes="$2"
+  local target_dir="$OUTPUT_DIR/$target"
+  local output="$target_dir/textdraw_native_probe.amx"
+  local generated_source="$BUILD_ROOT/$target-textdraw_native_probe.pwn"
+
+  mkdir -p "$target_dir"
+  printf '#define OPEN_MP_NO_WRAPPER_WARNING\n#define SAMP_AI_OPEN_MP\n' > "$generated_source"
+  if [[ "$target" == "samp" ]]; then
+    printf '#define SAMP_AI_PROBE_TARGET_SAMP_COMPAT\n' >> "$generated_source"
+  else
+    printf '#define SAMP_AI_PROBE_TARGET_OPEN_MP\n' >> "$generated_source"
+  fi
+  cat "$PROBE_SOURCE" >> "$generated_source"
+
+  echo "Compiling standalone TextDraw native probe for $target..."
+  "$PAWNCC" \
+    "-i$includes" \
+    "-i$INCLUDE_ROOT" \
+    -d0 \
+    -O2 \
+    -Z \
+    "-o$output" \
+    "$generated_source"
+
+  if [[ ! -s "$output" ]]; then
+    echo "::error::Compiler did not produce $output"
+    exit 1
+  fi
+  echo "Built $output ($(stat -c '%s' "$output") bytes)"
+}
+
+compile_probe_target "samp" "$INCLUDE_ROOT/openmp"
+compile_probe_target "openmp" "$INCLUDE_ROOT/openmp"
 
 cat > "$OUTPUT_DIR/build-info.txt" <<EOF
 SAMP.AI Pawn build provenance
@@ -162,6 +203,7 @@ Source commit: ${GITHUB_SHA:-local}
 Pawn compiler: openmultiplayer/compiler v$PAWN_COMPILER_VERSION
 SA-MP target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA (SA-MP-compatible native surface)
 open.mp target: openmultiplayer/omp-stdlib@$OMP_STDLIB_SHA
+TextDraw probe artifacts: $OUTPUT_DIR/{samp,openmp}/textdraw_native_probe.amx (opt-in test filterscript)
 HTTPS include: https_samp $HTTPS_SAMP_VERSION
 JSON include: pawn-json-parser@$JSON_PARSER_SHA
 EOF

@@ -190,6 +190,7 @@ jobs:
           cp README.md "$STAGE/samp-ai/"
           cp -R schemas "$STAGE/samp-ai/"
           cp adapters/pawn/samp_ai_adapter.pwn adapters/pawn/samp_ai_adapter.example.json "$STAGE/samp-ai/adapters/pawn/source/"
+          cp adapters/pawn/textdraw_native_probe.pwn "$STAGE/samp-ai/adapters/pawn/source/"
           cp -R docs "$STAGE/samp-ai/"
           cp scripts/build-pawn.sh "$STAGE/samp-ai/"
 
@@ -199,6 +200,7 @@ jobs:
           Build: GitHub Actions
           Pawn targets: SA-MP and open.mp
           Compiled Pawn artifacts: adapters/pawn/build/
+          Standalone TextDraw probe: adapters/pawn/build/{samp,openmp}/textdraw_native_probe.amx
           TypeScript output: dist/
           This is a reference integration bundle, not a complete hosted AI application.
           EOF

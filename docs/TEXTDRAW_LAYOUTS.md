@@ -69,3 +69,8 @@ The profile is trusted host/adapter metadata, not something a browser or AI requ
 `fingerprintTextDrawLayout(layout)` returns the SHA-256 fingerprint of the complete normalized layout snapshot. The resolver checks this fingerprint, adapter ID, runtime, layout/project IDs, scope, and exact element-ID set before resolving any geometry. A text, style, or editor-rect change therefore requires a new binding set. The fingerprint is a stale-snapshot guard, not an authorization credential; binding data must come from trusted host/adapter configuration.
 
 The helper is a generic explicit-binding mechanism, not a verified automatic SA-MP or open.mp geometry algorithm. In particular, it does not calculate alignment-dependent TextDrawTextSize semantics or infer box origins. Adapter maintainers must provide and test the four native arguments for every element. No Pawn native is called and no live server is changed.
+
+
+## Native probe
+
+The standalone probe filterscript is documented in [Pawn Adapter](PAWN_ADAPTER.md). It is a test utility only: CI compiles it, but live server/client rendering still requires manual validation.

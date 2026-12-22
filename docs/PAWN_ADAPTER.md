@@ -1,6 +1,6 @@
 # Pawn Adapter (reference integration)
 
-**Status:** reference filterscript; the TypeScript action contracts are covered by CI, but the Pawn file has not yet been compiled against a real server/plugin combination or live-tested. Treat it as an integration starter, not a production-ready adapter.
+**Status:** the reference adapter and standalone TextDraw probe are compiled in CI with the pinned Pawn toolchain. Neither has been validated against every real server/plugin/client combination or live-tested here. Treat the adapter as an integration starter and the probe as an opt-in test utility, not as a production-ready TextDraw implementation.
 
 The sample is in `adapters/pawn/samp_ai_adapter.pwn`. It uses the same authenticated task routes as the TypeScript gateway and executes nine allowlisted actions:
 
@@ -212,3 +212,15 @@ For a production adapter, add a recoverable mapping-object index, bounded per-ti
 ## GitHub Actions build
 
 The repository workflow compiles this filterscript as separate SA-MP and open.mp targets using the pinned toolchain in `scripts/build-pawn.sh`. Download the successful workflow artifact `samp-ai-pawn-build` for temporary builds, or use the versioned files attached to a GitHub Release. Compilation is not a substitute for live runtime testing. See [Build and GitHub Releases](RELEASING.md) and [Installation](INSTALLATION.md).
+
+## Standalone TextDraw native probe
+
+The optional filterscript `adapters/pawn/textdraw_native_probe.pwn` is a test-only probe. It is separate from `samp_ai_adapter.pwn` and is not advertised as a SAMP.AI adapter capability.
+
+Load it only on a disposable or staging server. An RCON administrator starts it with `/tdprobe`. It creates three global TextDraws and three player TextDraws covering alignment values 1/2/3, with explicit `TextDrawCreate` / `CreatePlayerTextDraw` and `TextDrawTextSize` / `PlayerTextDrawTextSize` arguments. Global draws are shown only to the invoking administrator; `TextDrawShowForAll` is never called. The test consumes three global slots and three player slots for that administrator while active.
+
+Use `/tdprobe_status` to inspect the active owner and `/tdprobe_stop` to clean up. The probe also cleans up after 90 seconds, when its owner disconnects, or when the filterscript unloads. Partial creation failures trigger cleanup of every handle that was created successfully.
+
+Server logs use the `[SAMP.AI.TDPROBE]` prefix and record the compile target, scope, alignment case, exact `create_x`, `create_y`, `text_size_x`, and `text_size_y` arguments, native handle, create failures, and show requests. A successful create handle and a completed show call do **not** prove that the client rendered the layout correctly. Capture a screenshot on each tested client/runtime and compare the left/center/right anchors and box edges manually. The probe intentionally avoids the newer open.mp visibility-query natives that are not available in older SA-MP-compatible runtimes.
+
+The pinned Pawn build compiles separate `samp` and `openmp` probe artifacts and includes them in the `samp-ai-pawn-build` Actions artifact and versioned release bundle. Compilation is not a live runtime conformance result.
