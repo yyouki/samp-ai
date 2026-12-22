@@ -654,6 +654,15 @@ export class TrustedMappingHostAdminService {
     ) {
       fail("An authenticated host principal is required for TextDraw administration.", "HOST_ADMIN_SCOPE_IDENTITY_REQUIRED");
     }
+    if (
+      !scope ||
+      typeof scope.serverInstanceId !== "string" ||
+      !HOST_ADMIN_IDENTIFIER_PATTERN.test(scope.serverInstanceId) ||
+      typeof scope.projectId !== "string" ||
+      !HOST_ADMIN_IDENTIFIER_PATTERN.test(scope.projectId)
+    ) {
+      fail("TextDraw administration requires an exact valid server/project scope.", "HOST_ADMIN_TEXTDRAW_QUERY_INVALID");
+    }
     if (!this.ports.textDrawHistory) {
       fail("TextDraw layout history is not configured on this host.", "HOST_ADMIN_TEXTDRAW_HISTORY_UNAVAILABLE");
     }
