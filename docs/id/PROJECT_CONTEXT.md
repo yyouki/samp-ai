@@ -58,3 +58,8 @@ Tab preview TextDraw kini menyediakan editor elemen lokal di browser. Pengguna y
 ## Interaksi canvas TextDraw
 
 Editor TextDraw lokal kini mendukung manipulasi langsung pada canvas referensi: hit-test urutan terbalik memilih elemen paling atas saat tumpang tindih, drag pointer memindahkan elemen, delapan handle sisi/sudut mengubah ukuran, dan tombol panah menggeser elemen terpilih satu unit desain (Shift + panah memakai sepuluh unit). Operasi geser/resize menjaga batas dalam canvas 640x480, ukuran minimum satu unit, dan mempertahankan layout sumber immutable. Pembatalan pointer mengembalikan layout awal. Semua operasi tetap lokal dan belum disimpan atau diterapkan ke server.
+
+
+## Riwayat undo/redo TextDraw
+
+Editor browser menyimpan timeline terbatas hingga 100 snapshot immutable secara default (dapat dikonfigurasi hingga 500). Edit properti valid yang disimpan, penambahan/penghapusan elemen, penyelesaian drag/resize pointer, dan keyboard nudge dicatat; nilai form sementara yang tidak valid dan preview pointer saat drag tidak dicatat. Undo/redo memulihkan isi layout sekaligus elemen yang dipilih, pencatatan setelah undo memotong cabang redo, snapshot identik dilewati, dan impor layout baru mereset riwayat. Ctrl/Cmd+Z untuk undo, Ctrl+Y atau Ctrl/Cmd+Shift+Z untuk redo ketika fokus tidak berada pada input form dan panel TextDraw aktif. Timeline hanya berada di memori dan hilang saat reload atau impor baru; tidak memakai localStorage maupun penyimpanan server.

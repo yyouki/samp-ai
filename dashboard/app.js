@@ -1,4 +1,4 @@
-import { addTextDrawElement, assessTextDrawViewport, drawTextDrawLayout, getTextDrawResizeHandle, hitTestTextDrawElement, moveTextDrawElement, removeTextDrawElement, resizeTextDrawElement, serializeTextDrawLayout, updateTextDrawElement, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
+import { addTextDrawElement, assessTextDrawViewport, createTextDrawHistory, drawTextDrawLayout, getTextDrawResizeHandle, hitTestTextDrawElement, moveTextDrawElement, removeTextDrawElement, resizeTextDrawElement, serializeTextDrawLayout, updateTextDrawElement, validateTextDrawPreviewLayout } from "./textdraw-preview.js";
 
 const csrfCookieName = document.querySelector('meta[name="samp-ai-csrf-cookie"]')?.content || "__Host-samp-ai-csrf";
 const csrfHeaderName = document.querySelector('meta[name="samp-ai-csrf-header"]')?.content || "x-samp-ai-csrf";
@@ -27,7 +27,8 @@ const state = {
   textDrawLayout: null,
   textDrawWarnings: [],
   selectedTextDrawElementId: null,
-  textDrawGesture: null
+  textDrawGesture: null,
+  textDrawHistory: null
 };
 
 class ApiError extends Error {
@@ -974,10 +975,23 @@ function renderTextDrawPreview() {
   drawTextDrawLayout(byId("textdraw-preview-canvas"), layout, state.selectedTextDrawElementId);
 }
 
+function updateTextDrawHistoryButtons() {
+  const history = state.textDrawHistory;
+  byId("textdraw-undo").disabled = !history?.canUndo;
+  byId("textdraw-redo").disabled = !history?.canRedo;
+}
+
+function resetTextDrawHistory(layout, selectedElementId) {
+  state.textDrawHistory = createTextDrawHistory(layout, selectedElementId);
+  updateTextDrawHistoryButtons();
+}
+
 function setTextDrawLayout(result, selectedElementId, message) {
   state.textDrawLayout = result.layout;
   state.textDrawWarnings = result.warnings;
   state.selectedTextDrawElementId = selectedElementId;
+  if (!state.textDrawHistory) resetTextDrawHistory(result.layout, selectedElementId);
+  else state.textDrawHistory.record(result.layout, selectedElementId);
   byId("textdraw-json-input").value = serializeTextDrawLayout(result.layout);
   byId("textdraw-import-status").className = result.warnings.length
     ? "textdraw-import-status textdraw-import-status--warning"
@@ -985,7 +999,39 @@ function setTextDrawLayout(result, selectedElementId, message) {
   byId("textdraw-import-status").textContent = message + (result.warnings.length
     ? " " + result.warnings.length + " layout warning(s): " + result.warnings.map((item) => item.message).join(" ")
     : " Validation passed with no layout warnings.");
+  updateTextDrawHistoryButtons();
   renderTextDrawPreview();
+}
+
+function restoreTextDrawHistory(direction) {
+  if (!state.textDrawHistory || !state.textDrawLayout) return;
+  const snapshot = state.textDrawHistory[direction]();
+  if (!snapshot) return;
+  const validation = validateTextDrawPreviewLayout(snapshot.layout);
+  state.textDrawLayout = validation.layout;
+  state.textDrawWarnings = validation.warnings;
+  state.selectedTextDrawElementId = snapshot.selectedElementId;
+  byId("textdraw-json-input").value = serializeTextDrawLayout(validation.layout);
+  byId("textdraw-import-status").className = "textdraw-import-status textdraw-import-status--success";
+  byId("textdraw-import-status").textContent = direction === "undo" ? "Undid the last TextDraw edit." : "Redid the TextDraw edit.";
+  updateTextDrawHistoryButtons();
+  renderTextDrawPreview();
+}
+
+function undoTextDrawEdit() { restoreTextDrawHistory("undo"); }
+function redoTextDrawEdit() { restoreTextDrawHistory("redo"); }
+
+function handleTextDrawHistoryShortcut(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  if (byId("panel-textdraw").hidden || !state.textDrawHistory) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+  const key = event.key.toLowerCase();
+  const isUndo = key === "z" && !event.shiftKey;
+  const isRedo = key === "y" || (key === "z" && event.shiftKey);
+  if (!isUndo && !isRedo) return;
+  event.preventDefault();
+  if (isUndo) undoTextDrawEdit();
+  else redoTextDrawEdit();
 }
 
 function previewTextDrawEdits(form, element) {
@@ -1187,6 +1233,7 @@ function previewTextDrawJson() {
     state.textDrawLayout=result.layout;
     state.textDrawWarnings=result.warnings;
     state.selectedTextDrawElementId=result.layout.elements[0]?.elementId||null;
+    resetTextDrawHistory(result.layout, state.selectedTextDrawElementId);
     byId("textdraw-json-input").value=serializeTextDrawLayout(result.layout);
     const warningText=result.warnings.length
       ? " Validated with "+result.warnings.length+" warning(s): "+result.warnings.map((item)=>item.message).join(" ")
@@ -1264,6 +1311,9 @@ textDrawCanvas.addEventListener("pointermove", updateTextDrawCanvasGesture);
 textDrawCanvas.addEventListener("pointerup", (event) => finishTextDrawCanvasGesture(event));
 textDrawCanvas.addEventListener("pointercancel", (event) => finishTextDrawCanvasGesture(event, true));
 textDrawCanvas.addEventListener("keydown", nudgeSelectedTextDrawElement);
+byId("textdraw-undo").addEventListener("click", undoTextDrawEdit);
+byId("textdraw-redo").addEventListener("click", redoTextDrawEdit);
+document.addEventListener("keydown", handleTextDrawHistoryShortcut);
 byId("textdraw-preview-button").addEventListener("click",previewTextDrawJson);
 byId("textdraw-add-text").addEventListener("click",()=>addTextDrawElementFromDashboard("text"));
 byId("textdraw-add-panel").addEventListener("click",()=>addTextDrawElementFromDashboard("panel"));

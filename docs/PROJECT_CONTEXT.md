@@ -212,3 +212,8 @@ The TextDraw preview tab now includes a browser-local element editor. Authorized
 ## TextDraw canvas interaction
 
 The browser-local TextDraw editor now supports direct manipulation on the reference canvas: reverse-order hit testing selects the top-most overlapping element, pointer dragging moves it, eight edge/corner handles resize it, and arrow keys nudge the selected item by one design unit (Shift + arrow uses ten). Move/resize operations clamp bounds to the 640x480 reference canvas, keep a one-unit minimum size, and preserve immutable source layouts. Pointer cancellation restores the starting layout. These operations remain local and are not persisted or applied to a server.
+
+
+## TextDraw undo/redo history
+
+The browser editor keeps a bounded timeline of up to 100 immutable snapshots by default (configurable up to 500). Successful saved property edits, element additions/removals, pointer drag/resize completions, and keyboard nudges are recorded; invalid intermediate form values and live pointer previews are not. Undo/redo restores both layout content and selected element, recording after undo truncates the redo branch, duplicate snapshots are skipped, and importing a new layout resets history. Ctrl/Cmd+Z undoes, Ctrl+Y or Ctrl/Cmd+Shift+Z redoes when focus is outside editable form controls and the TextDraw panel is active. The timeline is memory-only and is cleared by reload or a new import; no localStorage or server persistence is used.
