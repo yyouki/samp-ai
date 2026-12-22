@@ -29,12 +29,14 @@ import {
   PostgresMappingServerObjectInventoryStore,
   PostgresHostAdminSessionStore,
   PostgresHostAdminSessionAuthenticator,
+  PostgresTextDrawLayoutRevisionStore,
   ProtocolValidator,
   createDefaultSchemaValidator,
   type AdapterTaskResult,
   type MappingDraftContent,
   type ApprovalReceipt,
-  type AuditEvent
+  type AuditEvent,
+  type TextDrawLayout
 } from "../src/index.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -140,6 +142,9 @@ async function createIntegrationContext(
     );
     await pool.query(
       readFileSync(resolve(process.cwd(), "migrations/0015_host_admin_sessions.sql"), "utf8")
+    );
+    await pool.query(
+      readFileSync(resolve(process.cwd(), "migrations/0016_textdraw_layout_revisions.sql"), "utf8")
     );
 
     const adapters = new AdapterRegistry(
@@ -251,11 +256,11 @@ test("live PostgreSQL migrations create the task and worker-operation tables", {
     const result = await context.pool.query(
       "SELECT table_name FROM information_schema.tables " +
       "WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
-      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_restart_events"]]
+      [["samp_ai_adapter_tasks", "samp_ai_adapter_operations", "samp_ai_adapters", "samp_ai_adapter_credentials", "samp_ai_textdraw_layout_revisions", "samp_ai_mapping_draft_revisions", "samp_ai_mapping_approval_requests", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_actor_permission_grants", "samp_ai_actor_permission_events", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_templates", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_template_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_restart_events"]]
     );
     assert.deepEqual(
       result.rows.map((row) => row.table_name).sort(),
-      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_restart_events"].sort()
+      ["samp_ai_adapter_credentials", "samp_ai_adapter_operations", "samp_ai_adapter_tasks", "samp_ai_adapters", "samp_ai_textdraw_layout_revisions", "samp_ai_audit_events", "samp_ai_mapping_approval_decisions", "samp_ai_mapping_approval_requests", "samp_ai_mapping_draft_revisions", "samp_ai_actor_permission_events", "samp_ai_actor_permission_grants", "samp_ai_autonomy_policies", "samp_ai_autonomy_policy_events", "samp_ai_provider_usage_policy_events", "samp_ai_mapping_template_events", "samp_ai_mapping_template_revisions", "samp_ai_mapping_template_state", "samp_ai_mapping_templates", "samp_ai_mapping_server_object_events", "samp_ai_mapping_server_objects", "samp_ai_mapping_server_restart_events"].sort()
     );
   } finally {
     await context.dispose();
@@ -3073,6 +3078,151 @@ test("live PostgreSQL token-based logout rolls back revocation when its audit in
       "DROP TRIGGER fail_host_admin_session_event_insert ON samp_ai_host_admin_session_events"
     );
     await context.pool.query("DROP FUNCTION fail_host_admin_session_event_insert()");
+  } finally {
+    await context.dispose();
+  }
+});
+
+
+
+function makeTextDrawLayout(text: string): TextDrawLayout {
+  return {
+    layoutId: "hospital-hud",
+    projectId: "hospital",
+    scope: "player",
+    elements: [{
+      elementId: "status",
+      role: "text",
+      rect: { x: 10, y: 10, width: 160, height: 28 },
+      text,
+      style: {
+        font: 1,
+        alignment: "left",
+        letterSize: { width: 0.2, height: 1 },
+        textColor: "#ffffffff",
+        backgroundColor: "#000000ff",
+        boxColor: "#00000000",
+        useBox: false,
+        proportional: true,
+        outline: 0,
+        shadow: 0
+      }
+    }]
+  };
+}
+
+test("live PostgreSQL TextDraw revisions preserve scope, integrity, idempotency, and linear history", {
+  skip: !databaseUrl
+}, async () => {
+  const context = await createIntegrationContext();
+  try {
+    const store = new PostgresTextDrawLayoutRevisionStore(context.pool);
+    const first = await store.createRevision({
+      serverInstanceId: "textdraw-live-server",
+      sourceRequestId: "textdraw-create-0001",
+      createdBy: "reviewer-1",
+      layout: makeTextDrawLayout("Power systems online")
+    });
+
+    assert.equal(first.layout.layoutId, "hospital-hud");
+    assert.equal(first.layout.projectId, "hospital");
+    assert.match(first.contentHash, /^[0-9a-f]{64}$/);
+    assert.equal(first.parentRevisionId, undefined);
+    assert.ok(Object.isFrozen(first.layout));
+    assert.equal((await store.createRevision({
+      serverInstanceId: "textdraw-live-server",
+      sourceRequestId: "textdraw-create-0001",
+      createdBy: "reviewer-1",
+      layout: makeTextDrawLayout("Power systems online")
+    })).revisionId, first.revisionId);
+
+    await assert.rejects(
+      () => store.createRevision({
+        serverInstanceId: "textdraw-live-server",
+        sourceRequestId: "textdraw-create-0001",
+        createdBy: "reviewer-1",
+        layout: makeTextDrawLayout("Different content")
+      }),
+      hasErrorCode("TEXTDRAW_REVISION_IDEMPOTENCY_CONFLICT")
+    );
+
+    const second = await store.createRevision({
+      serverInstanceId: "textdraw-live-server",
+      sourceRequestId: "textdraw-edit-0002",
+      createdBy: "reviewer-1",
+      layout: makeTextDrawLayout("Systems online"),
+      parentRevisionId: first.revisionId
+    });
+    assert.equal(second.parentRevisionId, first.revisionId);
+
+    await assert.rejects(
+      () => store.createRevision({
+        serverInstanceId: "textdraw-live-server",
+        sourceRequestId: "textdraw-stale-parent-0003",
+        createdBy: "reviewer-1",
+        layout: makeTextDrawLayout("Stale branch"),
+        parentRevisionId: first.revisionId
+      }),
+      hasErrorCode("TEXTDRAW_STORAGE_PARENT_CONFLICT")
+    );
+
+    const competing = await Promise.allSettled([
+      store.createRevision({
+        serverInstanceId: "textdraw-live-server",
+        sourceRequestId: "textdraw-concurrent-a-0004",
+        createdBy: "reviewer-a",
+        layout: makeTextDrawLayout("Concurrent A"),
+        parentRevisionId: second.revisionId
+      }),
+      store.createRevision({
+        serverInstanceId: "textdraw-live-server",
+        sourceRequestId: "textdraw-concurrent-b-0005",
+        createdBy: "reviewer-b",
+        layout: makeTextDrawLayout("Concurrent B"),
+        parentRevisionId: second.revisionId
+      })
+    ]);
+    const winners = competing.filter((result) => result.status === "fulfilled");
+    assert.equal(winners.length, 1);
+    assert.equal(competing.filter((result) => result.status === "rejected").length, 1);
+    const winner = (winners[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof store.createRevision>>>).value;
+
+    const restored = await store.createRevision({
+      serverInstanceId: "textdraw-live-server",
+      sourceRequestId: "textdraw-restore-0006",
+      createdBy: "reviewer-1",
+      layout: first.layout,
+      parentRevisionId: winner.revisionId
+    });
+    assert.notEqual(restored.revisionId, first.revisionId);
+    assert.equal(restored.layout.elements[0]?.text, "Power systems online");
+    assert.equal(restored.parentRevisionId, winner.revisionId);
+
+    assert.equal((await store.getRevision("textdraw-live-server", "hospital", first.revisionId))?.revisionId, first.revisionId);
+    assert.equal(await store.getRevision("other-server", "hospital", first.revisionId), undefined);
+    assert.equal(await store.getRevision("textdraw-live-server", "other-project", first.revisionId), undefined);
+    assert.equal((await store.getLatestRevision("textdraw-live-server", "hospital", "hospital-hud"))?.revisionId, restored.revisionId);
+    assert.equal((await store.listLatestLayouts("textdraw-live-server", "hospital")).length, 1);
+    assert.equal((await store.listRevisions("textdraw-live-server", "hospital", "hospital-hud", 100)).length, 4);
+
+    await assert.rejects(
+      () => context.pool.query(
+        "UPDATE samp_ai_textdraw_layout_revisions SET created_by = 'tampered' WHERE revision_id = $1::uuid",
+        [first.revisionId]
+      ),
+      /TextDraw layout revisions are immutable/
+    );
+    await assert.rejects(
+      () => context.pool.query(
+        "DELETE FROM samp_ai_textdraw_layout_revisions WHERE revision_id = $1::uuid",
+        [first.revisionId]
+      ),
+      /TextDraw layout revisions are immutable/
+    );
+    await assert.rejects(
+      () => context.pool.query("TRUNCATE samp_ai_textdraw_layout_revisions"),
+      /TextDraw layout revisions are immutable/
+    );
   } finally {
     await context.dispose();
   }

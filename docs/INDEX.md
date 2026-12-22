@@ -18,6 +18,7 @@
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | TextDraw layout contract | [Screen-Space Layouts and Validation](TEXTDRAW_LAYOUTS.md) |
 | TextDraw visual preview and editor | [Browser Preview, Local Editor, Canvas Interaction, and Undo/Redo](TEXTDRAW_PREVIEW.md) |
+| TextDraw persistence | [PostgreSQL Layout Revisions](POSTGRESQL_TEXTDRAW_REVISIONS.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
 | PostgreSQL task queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) |
 | Durable worker operations | [Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) |

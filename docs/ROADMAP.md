@@ -116,7 +116,7 @@ This roadmap prioritizes a safe, testable end-to-end path before adding more ada
 - [x] Add a read-only browser preview on the 640x480 canvas with selectable viewport aspect-ratio risk assessment.
 - [x] Validate design-layer element bounds, overlap warnings, and bounded element counts in the provider-neutral core.
 - [ ] Validate native conversion rules and adapter-specific TextDraw limits.
-- [ ] Add revisions and rollback.
+- [x] Add PostgreSQL-scoped immutable layout revisions with canonical hashes, idempotency, parent-chain checks, and append-only restore.
 
 **Exit condition:** a TextDraw draft can be previewed privately, approved, applied, and restored.
 
@@ -148,7 +148,8 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Add a local-only TextDraw element editor for geometry/style, real-time validation, add/remove controls, and JSON export.
 - [x] Add direct canvas selection, drag movement, eight-handle resizing, and keyboard nudging on the 640x480 design plane.
 - [x] Add a bounded local undo/redo timeline for geometry, text/style edits, and element add/remove operations.
-- [ ] Add layout persistence/revisions, native adapter translation, and unified audit exploration.
+- [x] Persist layouts as immutable PostgreSQL revisions with bounded history reads and append-only restore.
+- [ ] Add permission-checked dashboard save/load and revision comparison, native adapter translation, and unified audit exploration.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.

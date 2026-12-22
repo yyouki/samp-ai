@@ -18,6 +18,7 @@
 | Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
 | Kontrak layout TextDraw | [Layout Screen-Space dan Validasi](TEXTDRAW_LAYOUTS.md) | [TextDraw Layouts](../TEXTDRAW_LAYOUTS.md) |
 | Preview dan editor visual TextDraw | [Preview, Editor Lokal, Interaksi Canvas, dan Undo/Redo](TEXTDRAW_PREVIEW.md) | [TextDraw Visual Preview](../TEXTDRAW_PREVIEW.md) |
+| Penyimpanan revision TextDraw | [Revision Layout PostgreSQL](POSTGRESQL_TEXTDRAW_REVISIONS.md) | [PostgreSQL TextDraw Revisions](../POSTGRESQL_TEXTDRAW_REVISIONS.md) |
 | Penyimpanan task queue | [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) | [Task Queue Storage](../TASK_QUEUE_STORAGE.md) |
 | PostgreSQL queue | [PostgreSQL Task Queue](POSTGRESQL_TASK_QUEUE.md) | [PostgreSQL Task Queue](../POSTGRESQL_TASK_QUEUE.md) |
 | Worker operation ledger | [Durable Worker Operation Ledger](WORKER_OPERATION_LEDGER.md) | [Worker Operation Ledger](../WORKER_OPERATION_LEDGER.md) |
