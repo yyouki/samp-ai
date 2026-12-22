@@ -55,6 +55,8 @@ function createReport() {
     artifacts: {
       serverLog: { path: "server.log", sha256: artifactSha },
       buildInfo: { path: "build-info.txt", sha256: artifactSha },
+      compilerInput: { path: "samp/textdraw_native_probe.generated.pwn", sha256: artifactSha },
+      probeBinary: { path: "samp/textdraw_native_probe.amx", sha256: "d".repeat(64) },
       screenshots: [
         { id: "full-screen", path: "screenshots/full-screen.png", sha256: artifactSha }
       ]
