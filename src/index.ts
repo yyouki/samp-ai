@@ -41,6 +41,7 @@ export * from "./mapping/preview-edit-orchestrator.js";
 export * from "./mapping/layout-planner.js";
 export * from "./textdraw/layout.js";
 export * from "./textdraw/native-translation.js";
+export * from "./textdraw/native-geometry-bindings.js";
 
 export * from "./agent/provider-usage-budget.js";
 export * from "./security/provider-usage-budget-admin-service.js";
