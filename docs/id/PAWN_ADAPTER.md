@@ -18,7 +18,7 @@ Statusnya reference filterscript. Kontrak TypeScript dicakup CI; Pawn source har
 | mapping.begin_player_preview_edit | Membuka native editor pada preview yang cocok. |
 | mapping.get_player_preview_edit_result | Membaca status editor dan transform terakhir. |
 
-Adapter tidak mengiklankan marker, TextDraw, mapping inspection/update, native-world removal, atau arbitrary code execution.
+Adapter tidak mengiklankan marker, TextDraw, mapping inspection/update, native-world removal, atau arbitrary code execution. Core kini menyediakan kontrak native compilation plan TextDraw berbasis capability, tetapi script reference Pawn ini belum menghubungkan native TextDraw apa pun dan tidak boleh mengiklankan capability tersebut sebelum implementasi terpisah diuji.
 
 ## Dependency
 
