@@ -239,6 +239,9 @@ test("retains compatibility with earlier version-one reports without CI build pr
   Reflect.deleteProperty(legacy.artifacts, "buildInfo");
   Reflect.deleteProperty(legacy.artifacts, "compilerInput");
   Reflect.deleteProperty(legacy.artifacts, "probeBinary");
+  assert.doesNotThrow(() =>
+    evidenceSchemaValidator.assert(evidenceSchema.$id, legacy, "Legacy TextDraw runtime evidence")
+  );
   const result = validate(legacy);
   assert.equal(result.valid, true, result.errors.join("\\n"));
 });
