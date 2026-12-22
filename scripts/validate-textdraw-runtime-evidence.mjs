@@ -16,7 +16,7 @@ function printUsage() {
     "Usage:",
     "  npm run textdraw:evidence:check -- <report.json> [--evidence-root <directory>] [--require-visual-pass]",
     "",
-    "The evidence root contains the server log and screenshot files referenced by the report.",
+    "The evidence root contains all server log, build-info, generated compiler input, AMX, and screenshot files referenced by the report.",
     "A structurally valid report can still have visualStatus=pending until a human reviews its screenshots."
   ].join("\n"));
 }
