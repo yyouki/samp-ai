@@ -91,6 +91,38 @@ const SCENE_DETAIL = {
 };
 const PRINCIPAL: TrustedRequestPrincipal = { subject: "reviewer-01" };
 const ROOT = "/v1/host-admin/servers/" + SERVER + "/projects/" + PROJECT;
+const TEXTDRAW_REVISION_ID = "c4a3f4a7-6cb2-4ac9-b2c7-ae3db75a8d90";
+const TEXTDRAW_LAYOUT = {
+  layoutId: "hospital-hud",
+  projectId: PROJECT,
+  scope: "player",
+  elements: [{
+    elementId: "header",
+    role: "text",
+    rect: { x: 10, y: 10, width: 240, height: 30 },
+    text: "Hospital",
+    style: {
+      font: 1,
+      alignment: "left",
+      letterSize: { x: 0.25, y: 1 },
+      textColor: "#ffffffff",
+      useBox: false,
+      boxColor: "#00000080",
+      proportional: true,
+      outline: 0,
+      shadow: 0
+    }
+  }]
+};
+const TEXTDRAW_REVISION = {
+  serverInstanceId: SERVER,
+  revisionId: TEXTDRAW_REVISION_ID,
+  sourceRequestId: "textdraw-save-0001",
+  contentHash: "c".repeat(64),
+  createdBy: PRINCIPAL.subject,
+  createdAt: "2026-12-22T00:00:00.000Z",
+  layout: TEXTDRAW_LAYOUT
+};
 
 function createHarness(options: {
   readonly authenticated?: boolean;
@@ -138,6 +170,33 @@ function createHarness(options: {
       return revisionId === REVISION_ID
         ? { revision: REVISION, parentRevision: PARENT_REVISION } as never
         : undefined;
+    },
+    async listTextDrawLayouts(principal, scope, limit) {
+      calls.push({ method: "textDrawLayouts", args: [principal, scope, limit] });
+      return [TEXTDRAW_REVISION] as never;
+    },
+    async getTextDrawLayout(principal, scope, layoutId) {
+      calls.push({ method: "textDrawLayout", args: [principal, scope, layoutId] });
+      return layoutId === TEXTDRAW_LAYOUT.layoutId ? TEXTDRAW_REVISION as never : undefined;
+    },
+    async listTextDrawLayoutRevisions(principal, scope, layoutId, limit) {
+      calls.push({ method: "textDrawLayoutRevisions", args: [principal, scope, layoutId, limit] });
+      return layoutId === TEXTDRAW_LAYOUT.layoutId ? [TEXTDRAW_REVISION] as never : [];
+    },
+    async getTextDrawLayoutRevision(principal, scope, revisionId) {
+      calls.push({ method: "textDrawRevision", args: [principal, scope, revisionId] });
+      return revisionId === TEXTDRAW_REVISION_ID
+        ? { revision: TEXTDRAW_REVISION, parentRevision: null } as never
+        : undefined;
+    },
+    async createTextDrawLayoutRevision(principal, scope, layoutId, input) {
+      calls.push({ method: "createTextDrawLayoutRevision", args: [principal, scope, layoutId, input] });
+      return {
+        ...TEXTDRAW_REVISION,
+        sourceRequestId: input.sourceRequestId,
+        createdBy: principal.subject,
+        layout: input.layout
+      } as never;
     },
     async listMappingScenes(principal, scope, limit) {
       calls.push({ method: "scenes", args: [principal, scope, limit] });
