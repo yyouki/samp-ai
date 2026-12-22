@@ -63,3 +63,14 @@ Editor TextDraw lokal kini mendukung manipulasi langsung pada canvas referensi: 
 ## Riwayat undo/redo TextDraw
 
 Editor browser menyimpan timeline terbatas hingga 100 snapshot immutable secara default (dapat dikonfigurasi hingga 500). Edit properti valid yang disimpan, penambahan/penghapusan elemen, penyelesaian drag/resize pointer, dan keyboard nudge dicatat; nilai form sementara yang tidak valid dan preview pointer saat drag tidak dicatat. Undo/redo memulihkan isi layout sekaligus elemen yang dipilih, pencatatan setelah undo memotong cabang redo, snapshot identik dilewati, dan impor layout baru mereset riwayat. Ctrl/Cmd+Z untuk undo, Ctrl+Y atau Ctrl/Cmd+Shift+Z untuk redo ketika fokus tidak berada pada input form dan panel TextDraw aktif. Timeline hanya berada di memori dan hilang saat reload atau impor baru; tidak memakai localStorage maupun penyimpanan server.
+
+
+## API host-admin TextDraw
+
+Penyimpanan revision TextDraw PostgreSQL kini tersedia melalui HTTP gateway host-admin yang terautentikasi. Setiap request memeriksa ulang authorizer host untuk scope server/project yang tepat dan permission khusus `textdraw.manage`. Route GET menyediakan daftar layout terbaru, detail layout, riwayat revision, serta revision dan parent-nya. Route POST hanya menerima source request ID, parent revision opsional, dan layout; server ID berasal dari URL dan `createdBy` berasal dari principal host yang terautentikasi. Host authenticator harus menegakkan CSRF untuk POST. Konflik parent stale dikembalikan sebagai HTTP 409; klien harus memuat ulang head terbaru, bukan menimpa riwayat.
+
+Batas saat ini: editor browser belum dihubungkan ke route tersebut. API ini hanya menyimpan/membaca revision immutable; belum melakukan konversi native, negosiasi capability adapter, approval, atau pemanggilan TextDraw pada server live.
+
+## Langkah TextDraw berikutnya
+
+Hubungkan editor browser lokal dengan endpoint save/load/riwayat host-admin. Tambahkan pemuatan layout terbaru, riwayat terbatas, perbandingan parent, restore dengan membuat revision baru dari konten lama terhadap head terkini, serta penanganan HTTP 409 yang memuat ulang head sebelum penyimpanan ulang.

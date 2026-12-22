@@ -149,7 +149,8 @@ The protocol and conformance tests should lead; additional adapters should not i
 - [x] Add direct canvas selection, drag movement, eight-handle resizing, and keyboard nudging on the 640x480 design plane.
 - [x] Add a bounded local undo/redo timeline for geometry, text/style edits, and element add/remove operations.
 - [x] Persist layouts as immutable PostgreSQL revisions with bounded history reads and append-only restore.
-- [ ] Add permission-checked dashboard save/load and revision comparison, native adapter translation, and unified audit exploration.
+- [x] Add authenticated host-admin TextDraw layout save/load/history routes with exact-scope `textdraw.manage` authorization, CSRF-protected writes, principal-derived creator identity, and stale-parent conflict responses.
+- [ ] Wire the browser TextDraw editor to host-admin save/load/history, revision comparison, restore-as-new-revision, and conflict reload; add native adapter translation and unified audit exploration as separate steps.
 - [ ] Dynamic skill and typed-tool registry that is not limited to mapping/TextDraw.
 - [ ] AI-generated declarative skill candidates, mock evaluation runner, package diff, and maintainer review flow.
 - [ ] Extension manager and manifest format for community skills, tools, adapters, providers, catalogs, and UI components.
