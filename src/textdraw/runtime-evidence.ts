@@ -166,9 +166,13 @@ export function validateTextDrawRuntimeEvidence(
     typeof sourceCommit !== "string" ||
     !/^[a-f0-9]{40}$/.test(sourceCommit) ||
     typeof sourceSha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(sourceSha256)
+    !/^[a-f0-9]{64}$/.test(sourceSha256) ||
+    typeof probeRecord.compilerInputSha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(probeRecord.compilerInputSha256) ||
+    typeof probeRecord.probeArtifactSha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(probeRecord.probeArtifactSha256)
   ) {
-    errors.push("Probe metadata contains an invalid run ID, owner, build target, or source fingerprint.");
+    errors.push("Probe metadata contains an invalid run ID, owner, build target, or build fingerprint.");
   }
 
   if (
@@ -211,6 +215,16 @@ export function validateTextDrawRuntimeEvidence(
     !/^[a-f0-9]{64}$/.test(serverLogArtifact.sha256)
   ) {
     errors.push("Server log artifact must contain a relative path and lowercase SHA-256.");
+  }
+
+  const buildInfoArtifact = artifactsRecord.buildInfo;
+  if (
+    !isRecord(buildInfoArtifact) ||
+    typeof buildInfoArtifact.path !== "string" ||
+    typeof buildInfoArtifact.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(buildInfoArtifact.sha256)
+  ) {
+    errors.push("Build provenance artifact must contain a relative path and lowercase SHA-256.");
   }
 
   const caseKeys = new Set<string>();
