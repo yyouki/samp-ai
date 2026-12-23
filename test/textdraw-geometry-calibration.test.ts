@@ -185,6 +185,31 @@ test("rejects measurements outside the screenshot viewport", () => {
   );
 });
 
+test("rejects pixel measurements outside the actual game viewport even when inside the screenshot", () => {
+  const measurements = createMeasurements();
+  // This coordinate is inside the full image but outside the viewport's left edge.
+  measurements.cases[0]!.textBoundsPx.left = 90;
+  assert.throws(
+    () => analyzeTextDrawGeometryCalibration(
+      createReport(), measurements, reportHash, measurementHash
+    ),
+    /textBoundsPx extends outside the game viewport/
+  );
+});
+
+test("rejects generated 1x1 placeholder rectangles before fitting", () => {
+  const measurements = createMeasurements();
+  measurements.cases[0]!.textBoundsPx = {
+    left: 100, top: 80, width: 1, height: 1
+  };
+  assert.throws(
+    () => analyzeTextDrawGeometryCalibration(
+      createReport(), measurements, reportHash, measurementHash
+    ),
+    /still contains placeholder bounds; manually measure/
+  );
+});
+
 test("keeps incomplete visual reviews diagnostic-only", () => {
   const report = createReport();
   report.cases[4]!.visualReview.box = "not-reviewed";
