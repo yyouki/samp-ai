@@ -90,7 +90,7 @@ Hash memeriksa integritas dan konsistensi file, bukan bukti kriptografis bahwa s
 
 Analyzer kalibrasi mengubah enam kasus screenshot yang **diukur secara manual** menjadi kandidat transformasi affine. Alat ini tidak memeriksa piksel secara otomatis dan tidak membuat production resolver. Measurement set terikat pada byte persis dari satu evidence report; report tersebut harus lolos pemeriksaan schema, log, screenshot, manifest build, generated source, dan hash AMX.
 
-Salin [geometry-measurements.template.json](../examples/textdraw/geometry-measurements.template.json) ke folder evidence sebagai \`measurements.json\`. Ganti setiap placeholder dengan hasil pengukuran dari screenshot yang cocok:
+Salin [geometry-measurements.template.json](../../examples/textdraw/geometry-measurements.template.json) ke folder evidence sebagai \`measurements.json\`. Ganti setiap placeholder dengan hasil pengukuran dari screenshot yang cocok:
 
 - \`screenshotWidth\` dan \`screenshotHeight\`: dimensi penuh screenshot dalam piksel.
 - \`gameViewportPx\`: area viewport game yang terlihat di dalam screenshot. Nilai left/top boleh bukan nol saat screenshot memuat border atau letterbox.
