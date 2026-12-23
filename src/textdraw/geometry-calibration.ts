@@ -205,6 +205,29 @@ function assertRectInside(
   }
 }
 
+function assertRectInsideViewport(
+  rectangle: TextDrawPixelRect,
+  viewport: TextDrawPixelRect,
+  label: string
+): void {
+  const epsilon = 0.001;
+  if (
+    rectangle.left < viewport.left - epsilon ||
+    rectangle.top < viewport.top - epsilon ||
+    rectangle.left + rectangle.width > viewport.left + viewport.width + epsilon ||
+    rectangle.top + rectangle.height > viewport.top + viewport.height + epsilon
+  ) {
+    throw new Error(label + " extends outside the game viewport.");
+  }
+}
+
+function assertMeasuredRect(rectangle: TextDrawPixelRect, label: string): void {
+  // The generator uses 1x1 rectangles as explicit placeholders, never real measurements.
+  if (rectangle.width <= 1 || rectangle.height <= 1) {
+    throw new Error(label + " still contains placeholder bounds; manually measure the screenshot rectangle.");
+  }
+}
+
 function median(values: readonly number[]): number {
   const sorted = [...values].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
@@ -319,6 +342,10 @@ function assertMeasurementSet(value: unknown): TextDrawGeometryMeasurementSet {
     const boxBoundsPx = readPixelRect(entry.boxBoundsPx, caseId + ".boxBoundsPx");
     assertRectInside(textBoundsPx, screenshotWidth, screenshotHeight, caseId + ".textBoundsPx");
     assertRectInside(boxBoundsPx, screenshotWidth, screenshotHeight, caseId + ".boxBoundsPx");
+    assertRectInsideViewport(textBoundsPx, gameViewportPx, caseId + ".textBoundsPx");
+    assertRectInsideViewport(boxBoundsPx, gameViewportPx, caseId + ".boxBoundsPx");
+    assertMeasuredRect(textBoundsPx, caseId + ".textBoundsPx");
+    assertMeasuredRect(boxBoundsPx, caseId + ".boxBoundsPx");
     return Object.freeze({
       caseId: caseId as TextDrawGeometryCaseId,
       screenshotId: requireText(screenshotId, caseId + ".screenshotId"),

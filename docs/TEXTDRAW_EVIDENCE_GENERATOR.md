@@ -147,6 +147,8 @@ The calibration analyzer reads the PNG IHDR dimensions from every screenshot ref
 
 The calibration path therefore requires PNG screenshots for the six measured cases. It does not rescale screenshots, infer dimensions from the measurement JSON, or silently accept mismatched screenshot mappings.
 
+Every measured text and box rectangle must fit inside the declared game viewport, not merely inside the full screenshot. The analyzer rejects the generator's 1×1 placeholder rectangles (or any rectangle with a width or height of one pixel or less) so an untouched template cannot be mistaken for measured data.
+
 
 ## Compare SA-MP and open.mp calibration candidates
 

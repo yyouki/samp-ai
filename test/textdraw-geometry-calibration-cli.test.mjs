@@ -19,7 +19,7 @@ const vectors = [
   { caseId: "global-right", scope: "global", alignment: "right", createX: 585, createY: 235, textSizeX: 350, textSizeY: 315, handle: 12 },
   { caseId: "player-left", scope: "player", alignment: "left", createX: 55, createY: 310, textSizeX: 250, textSizeY: 145, handle: 1 },
   { caseId: "player-center", scope: "player", alignment: "center", createX: 320, createY: 365, textSizeX: 95, textSizeY: 40, handle: 2 },
-  { caseId: "player-right", scope: "player", alignment: "right", createX: 585, createY: 420, textSizeX: 350, textSizeY: 315, handle: 3 }
+  { caseId: "player-right", scope: "player", alignment: "right", createX: 585, createY: 400, textSizeX: 350, textSizeY: 315, handle: 3 }
 ];
 
 const hash = (content) => createHash("sha256").update(content).digest("hex");
@@ -368,6 +368,42 @@ test("measurement template CLI rejects screenshot bytes that are not a PNG", asy
   assert.match(result.stderr, /must be a PNG with an IHDR header/);
 });
 
+
+test("CLI rejects pixel bounds outside the game viewport but inside the screenshot", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-outside-viewport-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
+  measurements.cases[0].textBoundsPx.left = 90; // Screenshot starts at 0; game viewport starts at 100.
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\n");
+
+  const result = spawnSync(process.execPath, [
+    cliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--measurements", measurementsPath
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /textBoundsPx extends outside the game viewport/);
+});
+
+test("CLI rejects untouched 1x1 template placeholders before fitting", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-placeholders-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
+  measurements.cases[0].textBoundsPx = { left: 100, top: 80, width: 1, height: 1 };
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\n");
+
+  const result = spawnSync(process.execPath, [
+    cliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--measurements", measurementsPath
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /still contains placeholder bounds; manually measure/);
+});
 
 test("CLI rejects measurement dimensions that differ from the actual PNG screenshot", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-png-dimensions-"));
