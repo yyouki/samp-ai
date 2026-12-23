@@ -50,6 +50,12 @@ jobs:
       - name: Test TextDraw runtime conformance CLI
         run: node --test test/textdraw-runtime-conformance-cli.test.mjs
 
+      - name: Check TextDraw visual measurement studio
+        run: npm run textdraw:geometry:studio:check
+
+      - name: Test TextDraw visual measurement studio
+        run: node --test test/textdraw-measurement-studio.test.mjs
+
       - name: Upload TypeScript build
         uses: actions/upload-artifact@v4
         with:
