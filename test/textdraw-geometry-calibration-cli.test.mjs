@@ -369,6 +369,42 @@ test("measurement template CLI rejects screenshot bytes that are not a PNG", asy
 });
 
 
+test("CLI rejects pixel bounds outside the game viewport but inside the screenshot", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-outside-viewport-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
+  measurements.cases[0].textBoundsPx.left = 90; // Screenshot starts at 0; game viewport starts at 100.
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\\n");
+
+  const result = spawnSync(process.execPath, [
+    cliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--measurements", measurementsPath
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /textBoundsPx extends outside the game viewport/);
+});
+
+test("CLI rejects untouched 1x1 template placeholders before fitting", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-placeholders-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
+  measurements.cases[0].textBoundsPx = { left: 100, top: 80, width: 1, height: 1 };
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\\n");
+
+  const result = spawnSync(process.execPath, [
+    cliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--measurements", measurementsPath
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /still contains placeholder bounds; manually measure/);
+});
+
 test("CLI rejects measurement dimensions that differ from the actual PNG screenshot", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-png-dimensions-"));
   t.after(async () => rm(root, { recursive: true, force: true }));
