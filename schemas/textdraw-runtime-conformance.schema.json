@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:samp-ai:schema:textdraw-runtime-conformance:1",
+  "title": "SAMP.AI TextDraw cross-runtime conformance comparison",
+  "description": "A diagnostic comparison of independently measured SA-MP and open.mp geometry candidates. It is never a production resolver.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "comparisonId", "calibrations", "sharedClientContext", "modelComparisons", "boxOffsetComparisons", "assessment"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "comparisonId": { "type": "string", "pattern": "^textdraw-runtime-conformance-[a-f0-9]{12}-[a-f0-9]{12}$" },
+    "calibrations": {
+      "type": "object", "additionalProperties": false, "required": ["samp", "openMp"],
+      "properties": {
+        "samp": { "$ref": "#/$defs/calibrationRef" },
+        "openMp": { "$ref": "#/$defs/calibrationRef" }
+      }
+    },
+    "sharedClientContext": {
+      "type": "object", "additionalProperties": false,
+      "required": ["clientVersion", "clientPlatform", "screenshotWidth", "screenshotHeight", "gameViewportPx"],
+      "properties": {
+        "clientVersion": { "type": "string", "minLength": 1 },
+        "clientPlatform": { "type": "string", "minLength": 1 },
+        "screenshotWidth": { "type": "integer", "minimum": 1, "maximum": 32768 },
+        "screenshotHeight": { "type": "integer", "minimum": 1, "maximum": 32768 },
+        "gameViewportPx": { "$ref": "#/$defs/rect" }
+      }
+    },
+    "modelComparisons": {
+      "type": "object", "additionalProperties": false,
+      "required": ["createX", "createY", "textSizeX", "textSizeY"],
+      "properties": {
+        "createX": { "$ref": "#/$defs/modelComparison" },
+        "createY": { "$ref": "#/$defs/modelComparison" },
+        "textSizeX": { "$ref": "#/$defs/modelComparison" },
+        "textSizeY": { "$ref": "#/$defs/modelComparison" }
+      }
+    },
+    "boxOffsetComparisons": {
+      "type": "object", "additionalProperties": false, "required": ["left", "center", "right"],
+      "properties": {
+        "left": { "$ref": "#/$defs/offsetComparison" },
+        "center": { "$ref": "#/$defs/offsetComparison" },
+        "right": { "$ref": "#/$defs/offsetComparison" }
+      }
+    },
+    "assessment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "thresholds", "blockers", "requiresIndependentReview", "productionEnabled"],
+      "properties": {
+        "status": { "enum": ["comparable", "divergent", "blocked"] },
+        "thresholds": {
+          "type": "object", "additionalProperties": false,
+          "required": ["maxSlopeDifferencePercent", "maxInterceptDifferenceNativeUnits", "maxBoxOffsetDifferenceReferenceUnits"],
+          "properties": {
+            "maxSlopeDifferencePercent": { "type": "number", "exclusiveMinimum": 0 },
+            "maxInterceptDifferenceNativeUnits": { "type": "number", "exclusiveMinimum": 0 },
+            "maxBoxOffsetDifferenceReferenceUnits": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "blockers": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "requiresIndependentReview": { "const": true },
+        "productionEnabled": { "const": false }
+      }
+    }
+  },
+  "$defs": {
+    "calibrationRef": {
+      "type": "object", "additionalProperties": false,
+      "required": ["calibrationId", "evidenceReportSha256", "measurementSetSha256", "runtimeVersion", "serverBuild"],
+      "properties": {
+        "calibrationId": { "type": "string", "pattern": "^textdraw-geometry-[a-f0-9]{12}$" },
+        "evidenceReportSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "measurementSetSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "runtimeVersion": { "type": "string", "minLength": 1 },
+        "serverBuild": { "type": "string", "minLength": 1 }
+      }
+    },
+    "rect": {
+      "type": "object", "additionalProperties": false, "required": ["left", "top", "width", "height"],
+      "properties": {
+        "left": { "type": "number", "minimum": 0 },
+        "top": { "type": "number", "minimum": 0 },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "modelComparison": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sampSlope", "openMpSlope", "slopeDifferencePercent", "sampIntercept", "openMpIntercept", "interceptDifferenceNativeUnits", "passesThresholds"],
+      "properties": {
+        "sampSlope": { "type": "number", "exclusiveMinimum": 0 },
+        "openMpSlope": { "type": "number", "exclusiveMinimum": 0 },
+        "slopeDifferencePercent": { "type": "number", "minimum": 0 },
+        "sampIntercept": { "type": "number" },
+        "openMpIntercept": { "type": "number" },
+        "interceptDifferenceNativeUnits": { "type": "number", "minimum": 0 },
+        "passesThresholds": { "type": "boolean" }
+      }
+    },
+    "offsetComparison": {
+      "type": "object", "additionalProperties": false,
+      "required": ["xDifferenceReferenceUnits", "yDifferenceReferenceUnits", "passesThresholds"],
+      "properties": {
+        "xDifferenceReferenceUnits": { "type": "number", "minimum": 0 },
+        "yDifferenceReferenceUnits": { "type": "number", "minimum": 0 },
+        "passesThresholds": { "type": "boolean" }
+      }
+    }
+  }
+}
