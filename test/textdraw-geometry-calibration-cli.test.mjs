@@ -350,11 +350,19 @@ test("measurement template CLI rejects screenshot bytes that are not a PNG", asy
   t.after(async () => rm(root, { recursive: true, force: true }));
   await prepareEvidence(root);
 
+  // Replace the PNG fixture and keep the evidence descriptor hash consistent.
+  const invalidScreenshotBytes = Buffer.from("not a PNG image");
+  await writeFile(join(root, "screenshots", "full.png"), invalidScreenshotBytes);
+  const report = JSON.parse(await readFile(join(root, reportPath), "utf8"));
+  report.artifacts.screenshots[0].sha256 = hash(invalidScreenshotBytes);
+  await writeFile(join(root, reportPath), JSON.stringify(report, null, 2) + "\n");
+
   const result = spawnSync(process.execPath, [
     measurementCliPath,
     "--evidence-root", root,
     "--report", reportPath,
-    "--viewport", "0,0,1280,960"
+    "--viewport", "0,0,1280,960",
+    "--output", "generated-measurements.json"
   ], { cwd: process.cwd(), encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /must be a PNG with an IHDR header/);
