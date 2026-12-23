@@ -502,6 +502,12 @@ export function analyzeTextDrawGeometryCalibration(
     if (!evidence.screenshotIds.has(measuredCase.screenshotId)) {
       throw new Error("Measurement " + expectedCaseId + " references an unknown screenshot ID.");
     }
+    if (measuredCase.screenshotId !== nativeCase.screenshotId) {
+      throw new Error(
+        "Measurement " + expectedCaseId +
+        " references a different screenshot from its runtime evidence case."
+      );
+    }
 
     const xAnchorFraction = nativeCase.alignment === "left"
       ? 0

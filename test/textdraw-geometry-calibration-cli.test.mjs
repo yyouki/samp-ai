@@ -178,7 +178,7 @@ async function prepareEvidence(root) {
   await mkdir(join(root, "samp"));
   const logBytes = Buffer.from(createLog());
   const buildInfoBytes = Buffer.from(createBuildInfo());
-  const screenshotBytes = Buffer.from("synthetic screenshot content");
+  const screenshotBytes = createPng(screenshotWidth, screenshotHeight);
   await writeFile(join(root, "server.log"), logBytes);
   await writeFile(join(root, "build-info.txt"), buildInfoBytes);
   await writeFile(join(root, "screenshots", "full.png"), screenshotBytes);
@@ -350,12 +350,39 @@ test("measurement template CLI rejects screenshot bytes that are not a PNG", asy
   t.after(async () => rm(root, { recursive: true, force: true }));
   await prepareEvidence(root);
 
+  // Replace the PNG fixture and keep the evidence descriptor hash consistent.
+  const invalidScreenshotBytes = Buffer.from("not a PNG image");
+  await writeFile(join(root, "screenshots", "full.png"), invalidScreenshotBytes);
+  const report = JSON.parse(await readFile(join(root, reportPath), "utf8"));
+  report.artifacts.screenshots[0].sha256 = hash(invalidScreenshotBytes);
+  await writeFile(join(root, reportPath), JSON.stringify(report, null, 2) + "\n");
+
   const result = spawnSync(process.execPath, [
     measurementCliPath,
     "--evidence-root", root,
     "--report", reportPath,
-    "--viewport", "0,0,1280,960"
+    "--viewport", "0,0,1280,960",
+    "--output", "generated-measurements.json"
   ], { cwd: process.cwd(), encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /must be a PNG with an IHDR header/);
+});
+
+
+test("CLI rejects measurement dimensions that differ from the actual PNG screenshot", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-geometry-png-dimensions-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
+  measurements.screenshotWidth += 1;
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\n");
+
+  const result = spawnSync(process.execPath, [
+    cliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--measurements", measurementsPath
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /dimensions do not match the geometry measurement set/);
 });

@@ -139,3 +139,10 @@ npm run textdraw:geometry:measurements:create -- \\
 Replace the viewport example with the actual game viewport rectangle measured in screenshot pixels: `left,top,width,height`. The command does not infer the viewport from the image. All screenshots referenced by the six cases must be PNG files with identical dimensions, and the viewport must fit inside those dimensions.
 
 The generated file contains the report hash, full screenshot dimensions, viewport, and six case-to-screenshot mappings. The text and box rectangles are deliberately initialized to placeholder bounds (0,0,1,1). Replace every rectangle with manual pixel measurements from the matching screenshot before running `textdraw:geometry:analyze`. The command refuses to overwrite an existing output file and rejects screenshot hash mismatches, unknown screenshot IDs, invalid PNG headers, and inconsistent screenshot dimensions.
+
+
+### Calibration screenshot integrity
+
+The calibration analyzer reads the PNG IHDR dimensions from every screenshot referenced by the six measurement cases. Those dimensions must match `screenshotWidth` and `screenshotHeight` in the measurement set. Each measurement case must also reference the same screenshot ID assigned to that exact case in the evidence report; choosing a different valid screenshot ID is rejected. The analyzer still verifies each referenced screenshot's SHA-256 before reading its dimensions.
+
+The calibration path therefore requires PNG screenshots for the six measured cases. It does not rescale screenshots, infer dimensions from the measurement JSON, or silently accept mismatched screenshot mappings.
