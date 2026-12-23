@@ -73,7 +73,7 @@ test("blocks comparisons with different clients, source probes, or evidence sets
   const openMp = calibration("open.mp");
   openMp.target.clientVersion = "different client";
   openMp.target.sourceSha256 = "6".repeat(64);
-  openMp.measurement.measurementSetSha256 = "7".repeat(64);
+  openMp.measurementSetSha256 = "7".repeat(64);
   const result = compareTextDrawRuntimeConformance(samp, openMp);
   assert.equal(result.assessment.status, "blocked");
   assert.ok(result.assessment.blockers.some((item) => item.includes("Client versions must match")));
