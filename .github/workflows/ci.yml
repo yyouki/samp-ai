@@ -44,6 +44,9 @@ jobs:
       - name: Test TextDraw runtime evidence CLI
         run: node --test test/textdraw-runtime-evidence-cli.test.mjs
 
+      - name: Test TextDraw geometry calibration CLI
+        run: node --test test/textdraw-geometry-calibration-cli.test.mjs
+
       - name: Upload TypeScript build
         uses: actions/upload-artifact@v4
         with:
