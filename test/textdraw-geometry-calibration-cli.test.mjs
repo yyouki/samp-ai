@@ -268,3 +268,93 @@ test("CLI rejects output parent symlinks that escape the evidence directory", as
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Output path escapes the evidence root|Output directory symlink escapes/);
 });
+
+
+const measurementCliPath = resolve("scripts/create-textdraw-geometry-measurements.mjs");
+
+function createPng(width, height) {
+  const buffer = Buffer.alloc(33);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(buffer, 0);
+  buffer.writeUInt32BE(13, 8);
+  buffer.write("IHDR", 12, "ascii");
+  buffer.writeUInt32BE(width, 16);
+  buffer.writeUInt32BE(height, 20);
+  buffer[24] = 8; // Bit depth.
+  buffer[25] = 6; // RGBA color type.
+  return buffer;
+}
+
+async function replaceFixtureScreenshotWithPng(root, width = 1440, height = 1120) {
+  const screenshotBytes = createPng(width, height);
+  await writeFile(join(root, "screenshots", "full.png"), screenshotBytes);
+  const report = JSON.parse(await readFile(join(root, reportPath), "utf8"));
+  report.artifacts.screenshots[0].sha256 = hash(screenshotBytes);
+  const reportBytes = Buffer.from(JSON.stringify(report, null, 2) + "\n");
+  await writeFile(join(root, reportPath), reportBytes);
+  return reportBytes;
+}
+
+test("measurement template CLI binds the report, screenshot dimensions, viewport, and six cases", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-measurement-template-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  const reportBytes = await replaceFixtureScreenshotWithPng(root);
+
+  const output = execFileSync(process.execPath, [
+    measurementCliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--viewport", "100,80,1280,960"
+  ], { cwd: process.cwd(), encoding: "utf8" });
+
+  assert.match(output, /Screenshot dimensions: 1440x1120/);
+  assert.match(output, /Cases mapped: 6\/6/);
+  assert.match(output, /placeholders only/);
+  const measurements = JSON.parse(await readFile(join(root, "measurements.json"), "utf8"));
+  assert.equal(measurements.evidenceReportSha256, hash(reportBytes));
+  assert.equal(measurements.screenshotWidth, 1440);
+  assert.equal(measurements.screenshotHeight, 1120);
+  assert.deepEqual(measurements.gameViewportPx, { left: 100, top: 80, width: 1280, height: 960 });
+  assert.deepEqual(measurements.cases.map((item) => item.caseId), [
+    "global-left", "global-center", "global-right",
+    "player-left", "player-center", "player-right"
+  ]);
+  assert.ok(measurements.cases.every((item) => item.screenshotId === "full"));
+  assert.ok(measurements.cases.every((item) =>
+    item.textBoundsPx.width === 1 &&
+    item.textBoundsPx.height === 1 &&
+    item.boxBoundsPx.width === 1 &&
+    item.boxBoundsPx.height === 1
+  ));
+});
+
+test("measurement template CLI rejects a viewport outside the screenshot", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-measurement-viewport-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+  await replaceFixtureScreenshotWithPng(root);
+
+  const result = spawnSync(process.execPath, [
+    measurementCliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--viewport", "100,80,1400,960"
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /viewport must fit inside the screenshot dimensions/);
+});
+
+test("measurement template CLI rejects screenshot bytes that are not a PNG", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "samp-ai-measurement-non-png-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  await prepareEvidence(root);
+
+  const result = spawnSync(process.execPath, [
+    measurementCliPath,
+    "--evidence-root", root,
+    "--report", reportPath,
+    "--viewport", "0,0,1280,960"
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /must be a PNG with an IHDR header/);
+});
