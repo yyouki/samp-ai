@@ -198,8 +198,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           STAGE="$GITHUB_WORKSPACE/release-stage"
-          mkdir -p "$STAGE/samp-ai/adapters/pawn/source" "$STAGE/samp-ai/docs"
+          mkdir -p "$STAGE/samp-ai/adapters/pawn/source" "$STAGE/samp-ai/docs" "$STAGE/samp-ai/tools"
           cp -R dashboard "$STAGE/samp-ai/"
+          cp -R tools/textdraw-measurement-studio "$STAGE/samp-ai/tools/"
 
           cp package.json "$STAGE/samp-ai/"
           cp README.md "$STAGE/samp-ai/"
@@ -216,6 +217,7 @@ jobs:
           Pawn targets: SA-MP and open.mp
           Compiled Pawn artifacts: adapters/pawn/build/
           Standalone TextDraw probe: adapters/pawn/build/{samp,openmp}/textdraw_native_probe.amx
+          Offline TextDraw measurement studio: tools/textdraw-measurement-studio/
           TypeScript output: dist/
           This is a reference integration bundle, not a complete hosted AI application.
           EOF
