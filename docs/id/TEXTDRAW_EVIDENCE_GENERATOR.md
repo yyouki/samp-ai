@@ -146,3 +146,21 @@ File hasil berisi hash report, dimensi penuh screenshot, viewport, dan pemetaan 
 Analyzer kalibrasi membaca dimensi PNG IHDR langsung dari setiap screenshot yang dirujuk enam measurement case. Dimensi tersebut harus cocok dengan `screenshotWidth` dan `screenshotHeight` pada measurement set. Setiap measurement case juga wajib menggunakan screenshot ID yang sama dengan ID yang ditetapkan untuk kasus persis tersebut di evidence report; memilih screenshot ID lain yang valid tetap akan ditolak. Sebelum membaca dimensi, analyzer tetap memverifikasi SHA-256 setiap screenshot yang dirujuk.
 
 Karena itu, jalur kalibrasi memerlukan screenshot PNG untuk enam kasus yang diukur. Analyzer tidak mengubah skala screenshot, tidak menebak dimensi dari JSON pengukuran, dan tidak menerima pemetaan screenshot yang berbeda secara diam-diam.
+
+
+## Bandingkan kandidat kalibrasi SA-MP dan open.mp
+
+Bandingkan dua file kalibrasi hanya setelah kedua runtime memiliki log server nyata, provenance build CI, screenshot, enam pengukuran manual, dan 24 pemeriksaan visual bernilai pass. Simpan file dari evidence root yang terpisah; jangan memakai ulang atau mengganti label report dari runtime lain.
+
+Jalankan dari root repository:
+
+~~~bash
+npm run textdraw:runtime:conformance -- \\
+  --samp evidence/samp-037/geometry-calibration.json \\
+  --openmp evidence/openmp-14/geometry-calibration.json \\
+  --output evidence/runtime-conformance.json
+~~~
+
+Comparator mewajibkan hash evidence report dan measurement set yang berbeda, SHA-256 source probe yang sama, versi/platform client yang sama, serta dimensi screenshot dan viewport game yang sama. Comparator membandingkan empat transformasi affine dan offset origin box untuk alignment kiri/tengah/kanan. Ambang penyaringan awal adalah selisih slope 5%, selisih intercept 8 native unit, dan selisih setiap sumbu box offset 4 reference unit. Ini adalah ambang diagnostik, bukan toleransi produksi yang sudah disetujui berdasarkan pengujian empiris.
+
+Hasil `comparable` berarti seluruh prasyarat dan perbandingan lolos, `divergent` berarti kandidat yang valid berbeda melewati toleransi, dan `blocked` berarti evidence atau konteks client tidak dapat dibandingkan. Hasil comparable tetap tidak menggabungkan kedua profil, tidak membuktikan dukungan untuk client lain, dan tidak mengaktifkan operasi native TextDraw: `productionEnabled` tetap `false` dan review independen tetap diwajibkan.
