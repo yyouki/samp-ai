@@ -36,7 +36,7 @@ function ensureContained(root, candidate, label) {
 }
 
 async function readContainedJson(root, path, label) {
-  if (!path || isAbsolute(path) || path.includes("\\") || path.includes("\0")) {
+  if (!path || isAbsolute(path) || path.includes(String.fromCharCode(92)) || path.includes(String.fromCharCode(0))) {
     throw new Error(label + " must be a relative path using forward slashes.");
   }
   const candidate = resolve(root, path);
