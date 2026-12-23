@@ -79,3 +79,8 @@ Filterscript probe terpisah dijelaskan di [Panduan Pawn](PAWN_ADAPTER.md). Ini h
 ## Bukti conformance runtime
 
 Gunakan [alur bukti runtime Pawn](PAWN_ADAPTER.md#laporan-bukti-runtime-dengan-korelasi-run) setelah menjalankan probe terpisah. Validator laporan mencocokkan enam kasus alignment global/player dengan run log server yang tepat, memvalidasi hash artifact, dan merekam hasil pemeriksaan visual manual. Validator sengaja tidak membuat runtime geometry resolver dari koordinat contoh probe.
+
+
+## Kalibrasi geometri terukur
+
+[Panduan bukti runtime](TEXTDRAW_EVIDENCE_GENERATOR.md#ukur-dan-analisis-geometri-runtime) menjelaskan pengukuran enam kasus probe dan fit transformasi koordinat native untuk diagnosis. Hasil terikat pada report/build/client persis dan bukan production resolver.
