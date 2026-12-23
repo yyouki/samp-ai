@@ -84,3 +84,41 @@ Validator memeriksa ulang hash dan memastikan commit, versi compiler, source has
 Laporan versi satu yang dibuat sebelum provenance CI tersedia tetap didukung. Laporan baru dari CLI ini selalu menyertakan provenance build lengkap.
 
 Hash memeriksa integritas dan konsistensi file, bukan bukti kriptografis bahwa server atau screenshot autentik. Generator dan validator tidak menghitung geometri native, memeriksa piksel screenshot, atau mengaktifkan native TextDraw produksi. Jangan gunakan draft sebagai pengganti review manusia atau pengujian runtime langsung.
+
+
+## Ukur dan analisis geometri runtime
+
+Analyzer kalibrasi mengubah enam kasus screenshot yang **diukur secara manual** menjadi kandidat transformasi affine. Alat ini tidak memeriksa piksel secara otomatis dan tidak membuat production resolver. Measurement set terikat pada byte persis dari satu evidence report; report tersebut harus lolos pemeriksaan schema, log, screenshot, manifest build, generated source, dan hash AMX.
+
+Salin [geometry-measurements.template.json](../examples/textdraw/geometry-measurements.template.json) ke folder evidence sebagai \`measurements.json\`. Ganti setiap placeholder dengan hasil pengukuran dari screenshot yang cocok:
+
+- \`screenshotWidth\` dan \`screenshotHeight\`: dimensi penuh screenshot dalam piksel.
+- \`gameViewportPx\`: area viewport game yang terlihat di dalam screenshot. Nilai left/top boleh bukan nol saat screenshot memuat border atau letterbox.
+- \`evidenceReportSha256\`: SHA-256 dari byte persis \`report.json\`. Hitung setelah evidence report selesai.
+- \`screenshotId\` setiap kasus: ID yang sudah ada di \`report.json\`.
+- \`textBoundsPx\`: batas piksel rapat di sekitar glyph yang terlihat, tanpa box.
+- \`boxBoundsPx\`: batas luar box TextDraw yang terlihat.
+
+Gunakan screenshot dengan dimensi dan game viewport yang sama dalam satu measurement set. Ukur tepi glyph dan box dengan cara yang konsisten. Jangan memakai seluruh desktop atau area letterbox sebagai game viewport.
+
+Jalankan analyzer dari root repository:
+
+~~~bash
+npm run textdraw:geometry:analyze -- \\
+  --evidence-root evidence/samp-037 \\
+  --report report.json \\
+  --measurements measurements.json
+~~~
+
+Ambang default fit adalah residual absolut maksimum 8 native unit dan R² minimum 0.98. Ambang dapat diubah untuk diagnosis melalui \`--max-residual\` dan \`--min-r2\`; perubahan ambang tidak menggantikan visual review atau approval independen.
+
+Analyzer menormalisasi koordinat screenshot ke reference canvas 640×480 dan menghitung empat model affine least-squares:
+
+- anchor teks kiri/tengah/kanan yang terlihat → native \`TextDrawCreate\` X;
+- posisi atas glyph yang terlihat → native \`TextDrawCreate\` Y;
+- lebar box hasil pengukuran → native \`TextDrawTextSize\` X;
+- tinggi box hasil pengukuran → native \`TextDrawTextSize\` Y.
+
+Analyzer juga melaporkan offset origin box hasil pengukuran untuk alignment kiri, tengah, dan kanan. Setiap model menyertakan slope, intercept, R², RMSE, residual absolut maksimum, dan jumlah sampel.
+
+Hasil diberi status \`candidate\` hanya jika seluruh 24 field visual review pada evidence report bernilai \`pass\` dan keempat fit memenuhi ambang yang ditentukan. Selain itu statusnya \`diagnostic-only\`. Kandidat pun terikat pada server/client/build dan viewport persis yang tercatat dalam report, tetap membutuhkan review independen, dan memiliki \`productionEnabled: false\`. Hasil ini tidak terhubung ke \`compileTextDrawLayout\` dan tidak memanggil native SA-MP/open.mp. Jangan menerapkan profil ke versi runtime atau client lain tanpa pengukuran baru dan conformance test.
