@@ -318,6 +318,8 @@ export function compareTextDrawRuntimeConformance(
     }
   }
 
+  const preconditionBlockers = [...blockers];
+
   const modelComparisons = {} as TextDrawRuntimeConformanceResult["modelComparisons"];
   for (const name of MODEL_NAMES) {
     const sampFit = samp.models[name];
@@ -355,7 +357,7 @@ export function compareTextDrawRuntimeConformance(
     };
   }
 
-  if (blockers.length === 0) {
+  if (preconditionBlockers.length === 0) {
     for (const [name, comparison] of Object.entries(modelComparisons)) {
       if (!comparison.passesThresholds) {
         blockers.push(name + " transform differs beyond the configured cross-runtime tolerance.");
@@ -368,21 +370,10 @@ export function compareTextDrawRuntimeConformance(
     }
   }
 
-  const blocked = blockers.some((item) =>
-    item.includes("must use distinct") ||
-    item.includes("must match") ||
-    item.includes("must be") ||
-    item.includes("not a fully reviewed candidate") ||
-    item.includes("must match before") ||
-    item.includes("rectangles must match")
-  );
-  const comparisonsPass =
-    Object.values(modelComparisons).every((item) => item.passesThresholds) &&
-    Object.values(boxOffsetComparisons).every((item) => item.passesThresholds);
-  const status = blockers.length === 0
-    ? "comparable"
-    : blocked
-      ? "blocked"
+  const status = preconditionBlockers.length > 0
+    ? "blocked"
+    : blockers.length === 0
+      ? "comparable"
       : "divergent";
 
   return Object.freeze({
