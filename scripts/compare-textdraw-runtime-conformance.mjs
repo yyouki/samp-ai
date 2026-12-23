@@ -8,6 +8,9 @@ import { compareTextDrawRuntimeConformance } from "../dist/src/textdraw/runtime-
 
 const SCRIPT_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIRECTORY = resolve(SCRIPT_DIRECTORY, "..");
+const NEWLINE = String.fromCharCode(10);
+const BACKSLASH = String.fromCharCode(92);
+const NUL = String.fromCharCode(0);
 
 function parseArguments(argv) {
   const values = new Map();
@@ -36,7 +39,7 @@ function ensureContained(root, candidate, label) {
 }
 
 async function readContainedJson(root, path, label) {
-  if (!path || isAbsolute(path) || path.includes(String.fromCharCode(92)) || path.includes(String.fromCharCode(0))) {
+  if (!path || isAbsolute(path) || path.includes(BACKSLASH) || path.includes(NUL)) {
     throw new Error(label + " must be a relative path using forward slashes.");
   }
   const candidate = resolve(root, path);
@@ -53,7 +56,7 @@ function validateSchema(ajv, schema, value, label) {
     const details = (validate.errors ?? []).map((item) =>
       (item.instancePath || "/") + ": " + (item.message ?? "is invalid")
     );
-    throw new Error(label + " does not match its JSON Schema:\\n" + details.join("\\n"));
+    throw new Error(label + " does not match its JSON Schema: " + details.join("; "));
   }
 }
 
@@ -67,9 +70,9 @@ async function main() {
       "  npm run textdraw:runtime:conformance -- --samp <samp-calibration.json>",
       "    --openmp <openmp-calibration.json> [--output <comparison.json>]",
       "",
-      "Both calibrations must be based on separate real runtime evidence and the same client context.",
-      "The report is diagnostic only and never enables native operations."
-    ].join("\\n"));
+      "Both calibrations must use separate real runtime evidence and the same client context.",
+      "The result is diagnostic only and never enables native operations."
+    ].join(NEWLINE));
     return;
   }
 
@@ -93,14 +96,15 @@ async function main() {
   validateSchema(ajv, resultSchema, result, "Runtime conformance comparison");
 
   const output = parsed.values.get("--output") ?? "textdraw-runtime-conformance.json";
-  if (isAbsolute(output) || output.includes("\\") || output.includes("\\0")) {
+  if (isAbsolute(output) || output.includes(BACKSLASH) || output.includes(NUL)) {
     throw new Error("Output path must be relative and use forward slashes.");
   }
   const resolvedOutput = resolve(root, output);
   ensureContained(root, resolvedOutput, "Output path");
+  if (!output.endsWith(".json")) throw new Error("Output path must end in .json.");
   const parent = await realpath(dirname(resolvedOutput));
   ensureContained(root, parent, "Output directory symlink");
-  await writeFile(resolvedOutput, JSON.stringify(result, null, 2) + "\\n", { flag: "wx" });
+  await writeFile(resolvedOutput, JSON.stringify(result, null, 2) + NEWLINE, { flag: "wx" });
 
   console.log("[created] " + resolvedOutput);
   console.log("Comparison status: " + result.assessment.status);
