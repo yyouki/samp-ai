@@ -86,3 +86,8 @@ Hentikan server lokal dengan Ctrl+C setelah selesai.
 Measurement studio hanya mencatat rectangle yang dipilih operator manusia. Alat ini tidak dapat menentukan apakah screenshot merupakan rendering yang valid, apakah tepi box dipilih secara konsisten, atau apakah runtime berperilaku benar. Lengkapi semua field visual review di report.json secara terpisah.
 
 Hasil kalibrasi yang berhasil sekalipun tetap merupakan kandidat yang terikat pada evidence dan membutuhkan review independen. Hasil tersebut tidak mengaktifkan native geometry resolver atau native TextDraw create/show/update/destroy langsung pada server. Dapatkan evidence runtime SA-MP dan open.mp yang nyata dan terpisah sebelum membandingkan profil atau mengimplementasikan geometri native spesifik runtime.
+
+
+## Pembesar piksel
+
+Canvas pengukuran memiliki loupe piksel langsung. Gerakkan pointer di atas screenshot untuk memeriksa area 40 × 30 piksel sumber yang diperbesar ke canvas 320 × 240 (8× untuk dimensi screenshot normal). Grid dan piksel yang disorot membantu membedakan tepi glyph antialias serta batas box; coordinate readout tetap memakai ruang piksel screenshot asli. Loupe tidak mengubah gambar sumber dan tidak memilih pengukuran secara otomatis. Gambar serta konfirmasi setiap rectangle secara manual pada canvas utama.
