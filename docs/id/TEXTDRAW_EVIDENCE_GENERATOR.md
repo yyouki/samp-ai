@@ -155,10 +155,7 @@ Bandingkan dua file kalibrasi hanya setelah kedua runtime memiliki log server ny
 Jalankan dari root repository:
 
 ~~~bash
-npm run textdraw:runtime:conformance -- \\
-  --samp evidence/samp-037/geometry-calibration.json \\
-  --openmp evidence/openmp-14/geometry-calibration.json \\
-  --output evidence/runtime-conformance.json
+npm run textdraw:runtime:conformance -- --samp evidence/samp-037/geometry-calibration.json --openmp evidence/openmp-14/geometry-calibration.json --output evidence/runtime-conformance.json
 ~~~
 
 Comparator mewajibkan hash evidence report dan measurement set yang berbeda, SHA-256 source probe yang sama, versi/platform client yang sama, serta dimensi screenshot dan viewport game yang sama. Comparator membandingkan empat transformasi affine dan offset origin box untuk alignment kiri/tengah/kanan. Ambang penyaringan awal adalah selisih slope 5%, selisih intercept 8 native unit, dan selisih setiap sumbu box offset 4 reference unit. Ini adalah ambang diagnostik, bukan toleransi produksi yang sudah disetujui berdasarkan pengujian empiris.
