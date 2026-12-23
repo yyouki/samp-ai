@@ -166,7 +166,7 @@ function parseCalibration(value: unknown, label: string): CalibrationSnapshot {
     throw new Error(label + " runtime and buildTarget do not match.");
   }
   const target = {
-    runtime,
+    runtime: runtime as TextDrawRuntimeName,
     runtimeVersion: requireString(targetInput.runtimeVersion, label + ".target.runtimeVersion"),
     serverBuild: requireString(targetInput.serverBuild, label + ".target.serverBuild"),
     clientVersion: requireString(targetInput.clientVersion, label + ".target.clientVersion"),
@@ -320,7 +320,7 @@ export function compareTextDrawRuntimeConformance(
 
   const preconditionBlockers = [...blockers];
 
-  const modelComparisons = {} as TextDrawRuntimeConformanceResult["modelComparisons"];
+  const modelComparisons = {} as Record<ModelName, TextDrawRuntimeConformanceResult["modelComparisons"][ModelName]>;
   for (const name of MODEL_NAMES) {
     const sampFit = samp.models[name];
     const openMpFit = openMp.models[name];
@@ -342,7 +342,7 @@ export function compareTextDrawRuntimeConformance(
     };
   }
 
-  const boxOffsetComparisons = {} as TextDrawRuntimeConformanceResult["boxOffsetComparisons"];
+  const boxOffsetComparisons = {} as Record<Alignment, TextDrawRuntimeConformanceResult["boxOffsetComparisons"][Alignment]>;
   for (const alignment of ALIGNMENTS) {
     const sampOffset = samp.boxOriginOffsetsByAlignment[alignment];
     const openMpOffset = openMp.boxOriginOffsetsByAlignment[alignment];
