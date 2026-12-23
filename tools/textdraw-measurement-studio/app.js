@@ -192,8 +192,10 @@ async function selectCase(caseId) {
     drawCanvas();
     updateExportState();
     setStatus("Loaded " + caseId + " from screenshot " + entry.screenshotId + ".", "success");
+    return true;
   } catch (error) {
     setStatus(error instanceof Error ? error.message : String(error), "error");
+    return false;
   }
 }
 
@@ -313,7 +315,7 @@ async function loadEvidenceFolder(fileEntries) {
   byId("folder-name").textContent = report.environment?.runtime
     ? report.environment.runtime + " · " + report.environment.runtimeVersion + " · " + report.environment.clientVersion
     : "Runtime evidence loaded";
-  await selectCase(model.cases[0].caseId);
+  if (!(await selectCase(model.cases[0].caseId))) return;
   setStatus("Evidence folder loaded. Draw glyph and box rectangles for each of the six cases.", "success");
 }
 
@@ -333,7 +335,8 @@ function exportMeasurements() {
   anchor.href = url;
   anchor.download = "measurements.json";
   anchor.click();
-  URL.revokeObjectURL(url);
+  // Keep the object URL alive briefly so the browser can start the download.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   setStatus("Downloaded measurements.json. Replace the file in your evidence folder, then run the CLI analyzer to re-check all hashes and bounds.", "success");
 }
 
