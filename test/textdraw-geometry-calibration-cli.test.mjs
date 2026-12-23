@@ -375,7 +375,7 @@ test("CLI rejects pixel bounds outside the game viewport but inside the screensh
   await prepareEvidence(root);
   const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
   measurements.cases[0].textBoundsPx.left = 90; // Screenshot starts at 0; game viewport starts at 100.
-  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\\n");
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\n");
 
   const result = spawnSync(process.execPath, [
     cliPath,
@@ -393,7 +393,7 @@ test("CLI rejects untouched 1x1 template placeholders before fitting", async (t)
   await prepareEvidence(root);
   const measurements = JSON.parse(await readFile(join(root, measurementsPath), "utf8"));
   measurements.cases[0].textBoundsPx = { left: 100, top: 80, width: 1, height: 1 };
-  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\\n");
+  await writeFile(join(root, measurementsPath), JSON.stringify(measurements, null, 2) + "\n");
 
   const result = spawnSync(process.execPath, [
     cliPath,
