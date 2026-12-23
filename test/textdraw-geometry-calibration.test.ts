@@ -13,7 +13,7 @@ const nativeCases = [
   { caseId: "global-right", scope: "global", alignment: "right", createX: 585, createY: 235, textSizeX: 350, textSizeY: 315, handle: 12 },
   { caseId: "player-left", scope: "player", alignment: "left", createX: 55, createY: 310, textSizeX: 250, textSizeY: 145, handle: 1 },
   { caseId: "player-center", scope: "player", alignment: "center", createX: 320, createY: 365, textSizeX: 95, textSizeY: 40, handle: 2 },
-  { caseId: "player-right", scope: "player", alignment: "right", createX: 585, createY: 420, textSizeX: 350, textSizeY: 315, handle: 3 }
+  { caseId: "player-right", scope: "player", alignment: "right", createX: 585, createY: 400, textSizeX: 350, textSizeY: 315, handle: 3 }
 ] as const;
 
 function createReport() {
