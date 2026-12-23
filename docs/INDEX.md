@@ -16,7 +16,7 @@
 | PostgreSQL template storage | [Scoped Template Revisions and Publication](POSTGRESQL_MAPPING_TEMPLATES.md) |
 | Server-object inventory | [PostgreSQL Lifecycle Inventory](POSTGRESQL_SERVER_OBJECT_INVENTORY.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
-| TextDraw layout contract | [Screen-Space Layouts and Validation](TEXTDRAW_LAYOUTS.md) |
+| TextDraw layout contract and measured geometry | [Screen-Space Layouts, Validation, and Calibration](TEXTDRAW_LAYOUTS.md) |
 | TextDraw visual preview and editor | [Browser Preview, Local Editor, Canvas Interaction, and Undo/Redo](TEXTDRAW_PREVIEW.md) |
 | TextDraw persistence | [PostgreSQL Layout Revisions](POSTGRESQL_TEXTDRAW_REVISIONS.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |
