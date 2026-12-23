@@ -139,3 +139,10 @@ npm run textdraw:geometry:measurements:create -- \\
 Ganti contoh viewport dengan rectangle viewport game yang benar-benar diukur dalam piksel screenshot: `left,top,width,height`. CLI tidak menebak viewport dari gambar. Semua screenshot yang dirujuk enam kasus harus berupa PNG dengan dimensi identik, dan viewport harus berada di dalam batas dimensi tersebut.
 
 File hasil berisi hash report, dimensi penuh screenshot, viewport, dan pemetaan enam kasus ke screenshot ID. Rectangle teks dan box sengaja diisi placeholder (0,0,1,1). Ganti setiap rectangle dengan pengukuran piksel manual dari screenshot yang cocok sebelum menjalankan `textdraw:geometry:analyze`. CLI menolak menimpa file output yang sudah ada serta menolak hash screenshot yang tidak cocok, screenshot ID yang tidak dikenal, header PNG tidak valid, dan dimensi screenshot yang berbeda.
+
+
+### Integritas screenshot untuk kalibrasi
+
+Analyzer kalibrasi membaca dimensi PNG IHDR langsung dari setiap screenshot yang dirujuk enam measurement case. Dimensi tersebut harus cocok dengan `screenshotWidth` dan `screenshotHeight` pada measurement set. Setiap measurement case juga wajib menggunakan screenshot ID yang sama dengan ID yang ditetapkan untuk kasus persis tersebut di evidence report; memilih screenshot ID lain yang valid tetap akan ditolak. Sebelum membaca dimensi, analyzer tetap memverifikasi SHA-256 setiap screenshot yang dirujuk.
+
+Karena itu, jalur kalibrasi memerlukan screenshot PNG untuk enam kasus yang diukur. Analyzer tidak mengubah skala screenshot, tidak menebak dimensi dari JSON pengukuran, dan tidak menerima pemetaan screenshot yang berbeda secara diam-diam.
