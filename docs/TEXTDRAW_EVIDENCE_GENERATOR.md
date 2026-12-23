@@ -155,10 +155,7 @@ Only compare two calibration JSON files after both runtimes have their own real 
 Run the comparison from the repository root:
 
 ~~~bash
-npm run textdraw:runtime:conformance -- \\
-  --samp evidence/samp-037/geometry-calibration.json \\
-  --openmp evidence/openmp-14/geometry-calibration.json \\
-  --output evidence/runtime-conformance.json
+npm run textdraw:runtime:conformance -- --samp evidence/samp-037/geometry-calibration.json --openmp evidence/openmp-14/geometry-calibration.json --output evidence/runtime-conformance.json
 ~~~
 
 The comparator requires distinct evidence-report and measurement-set hashes, matching probe-source SHA-256, the same client version/platform, and the same screenshot and game-viewport dimensions. It compares the four affine transforms and the left/center/right box-origin offsets. Initial screening tolerances are 5% for slope difference, 8 native units for intercept difference, and 4 reference units for each box-offset axis. These are diagnostic thresholds, not empirically approved production tolerances.
