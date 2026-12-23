@@ -59,3 +59,5 @@ export * from "./security/postgres-host-admin-sessions.js";
 export * from "./security/oidc-host-admin-login.js";
 
 export * from "./textdraw/postgres-layout-revision-store.js";
+
+export * from "./textdraw/geometry-calibration.js";

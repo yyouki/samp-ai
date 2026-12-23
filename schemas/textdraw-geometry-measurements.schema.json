@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:samp-ai:schema:textdraw-geometry-measurements:1",
+  "title": "SAMP.AI TextDraw Geometry Pixel Measurements",
+  "description": "Six manually measured screenshot observations bound to one exact runtime evidence report. Measurements are diagnostic inputs, not automatic proof of native geometry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "measuredAt",
+    "measurementMethod",
+    "evidenceReportSha256",
+    "screenshotWidth",
+    "screenshotHeight",
+    "gameViewportPx",
+    "cases"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "measuredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "measurementMethod": {
+      "const": "pixel-ruler"
+    },
+    "evidenceReportSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "screenshotWidth": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32768
+    },
+    "screenshotHeight": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32768
+    },
+    "gameViewportPx": {
+      "$ref": "#/$defs/rect"
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caseId",
+          "screenshotId",
+          "textBoundsPx",
+          "boxBoundsPx"
+        ],
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "enum": [
+              "global-left",
+              "global-center",
+              "global-right",
+              "player-left",
+              "player-center",
+              "player-right"
+            ]
+          },
+          "screenshotId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "textBoundsPx": {
+            "$ref": "#/$defs/rect"
+          },
+          "boxBoundsPx": {
+            "$ref": "#/$defs/rect"
+          }
+        }
+      }
+    },
+    "operatorNotes": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left",
+        "top",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "left": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32768
+        },
+        "top": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32768
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32768
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32768
+        }
+      }
+    }
+  }
+}

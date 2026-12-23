@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:samp-ai:schema:textdraw-geometry-calibration:1",
+  "title": "SAMP.AI TextDraw Geometry Calibration Candidate",
+  "description": "An affine calibration candidate fitted from six manually measured TextDraw screenshots. This is not an approved runtime resolver.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "calibrationId",
+    "evidenceReportSha256",
+    "measurementSetSha256",
+    "target",
+    "measurement",
+    "models",
+    "boxOriginOffsetsByAlignment",
+    "assessment"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "calibrationId": {
+      "type": "string",
+      "pattern": "^textdraw-geometry-[a-f0-9]{12}$"
+    },
+    "evidenceReportSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "measurementSetSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime",
+        "runtimeVersion",
+        "serverBuild",
+        "clientVersion",
+        "clientPlatform",
+        "buildTarget",
+        "sourceCommit",
+        "sourceSha256"
+      ],
+      "properties": {
+        "runtime": {
+          "enum": [
+            "samp",
+            "open.mp"
+          ]
+        },
+        "runtimeVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serverBuild": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "clientVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clientPlatform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "buildTarget": {
+          "enum": [
+            "samp-compat",
+            "open.mp"
+          ]
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "probeArtifactSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measuredAt",
+        "screenshotWidth",
+        "screenshotHeight",
+        "gameViewportPx",
+        "measuredCaseCount"
+      ],
+      "properties": {
+        "measuredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "screenshotWidth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "screenshotHeight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "gameViewportPx": {
+          "$ref": "#/$defs/rect"
+        },
+        "measuredCaseCount": {
+          "const": 6
+        }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "createX",
+        "createY",
+        "textSizeX",
+        "textSizeY"
+      ],
+      "properties": {
+        "createX": {
+          "$ref": "#/$defs/fit"
+        },
+        "createY": {
+          "$ref": "#/$defs/fit"
+        },
+        "textSizeX": {
+          "$ref": "#/$defs/fit"
+        },
+        "textSizeY": {
+          "$ref": "#/$defs/fit"
+        }
+      }
+    },
+    "boxOriginOffsetsByAlignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left",
+        "center",
+        "right"
+      ],
+      "properties": {
+        "left": {
+          "$ref": "#/$defs/offset"
+        },
+        "center": {
+          "$ref": "#/$defs/offset"
+        },
+        "right": {
+          "$ref": "#/$defs/offset"
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "visualReviewPassed",
+        "fitQualityPassed",
+        "thresholds",
+        "blockers",
+        "requiresIndependentReview",
+        "productionEnabled"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "candidate",
+            "diagnostic-only"
+          ]
+        },
+        "visualReviewPassed": {
+          "type": "boolean"
+        },
+        "fitQualityPassed": {
+          "type": "boolean"
+        },
+        "thresholds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxAbsoluteResidualNativeUnits",
+            "minimumRSquared"
+          ],
+          "properties": {
+            "maxAbsoluteResidualNativeUnits": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 64
+            },
+            "minimumRSquared": {
+              "type": "number",
+              "minimum": 0.8,
+              "maximum": 1
+            }
+          }
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "requiresIndependentReview": {
+          "const": true
+        },
+        "productionEnabled": {
+          "const": false
+        }
+      }
+    }
+  },
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left",
+        "top",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "left": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32768
+        },
+        "top": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32768
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32768
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32768
+        }
+      }
+    },
+    "fit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input",
+        "output",
+        "slope",
+        "intercept",
+        "rSquared",
+        "rootMeanSquareErrorNativeUnits",
+        "maxAbsoluteResidualNativeUnits",
+        "distinctInputCount",
+        "sampleCount",
+        "passesThresholds"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        },
+        "slope": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "intercept": {
+          "type": "number"
+        },
+        "rSquared": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rootMeanSquareErrorNativeUnits": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxAbsoluteResidualNativeUnits": {
+          "type": "number",
+          "minimum": 0
+        },
+        "distinctInputCount": {
+          "type": "integer",
+          "minimum": 3
+        },
+        "sampleCount": {
+          "const": 6
+        },
+        "passesThresholds": {
+          "type": "boolean"
+        }
+      }
+    },
+    "offset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "xReferenceUnits",
+        "yReferenceUnits",
+        "sampleCount"
+      ],
+      "properties": {
+        "xReferenceUnits": {
+          "type": "number"
+        },
+        "yReferenceUnits": {
+          "type": "number"
+        },
+        "sampleCount": {
+          "const": 2
+        }
+      }
+    }
+  }
+}

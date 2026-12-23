@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2026-12-23T00:00:00.000Z",
+  "measurementMethod": "pixel-ruler",
+  "evidenceReportSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "screenshotWidth": 1,
+  "screenshotHeight": 1,
+  "gameViewportPx": {
+    "left": 0,
+    "top": 0,
+    "width": 1,
+    "height": 1
+  },
+  "cases": [
+    {
+      "caseId": "global-left",
+      "screenshotId": "full",
+      "textBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      },
+      "boxBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "caseId": "global-center",
+      "screenshotId": "full",
+      "textBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      },
+      "boxBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "caseId": "global-right",
+      "screenshotId": "full",
+      "textBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      },
+      "boxBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "caseId": "player-left",
+      "screenshotId": "full",
+      "textBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      },
+      "boxBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "caseId": "player-center",
+      "screenshotId": "full",
+      "textBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      },
+      "boxBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "caseId": "player-right",
+      "screenshotId": "full",
+      "textBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      },
+      "boxBoundsPx": {
+        "left": 0,
+        "top": 0,
+        "width": 1,
+        "height": 1
+      }
+    }
+  ],
+  "operatorNotes": "TEMPLATE ONLY. Replace every dimension and rectangle with measurements from the exact screenshot files. Set evidenceReportSha256 to the SHA-256 of the exact report.json bytes. These placeholder values are not valid calibration evidence."
+}

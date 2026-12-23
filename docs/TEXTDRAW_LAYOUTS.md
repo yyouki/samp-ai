@@ -79,3 +79,8 @@ The standalone probe filterscript is documented in [Pawn Adapter](PAWN_ADAPTER.m
 ## Runtime conformance evidence
 
 Use the [Pawn runtime evidence workflow](PAWN_ADAPTER.md#run-correlated-runtime-evidence-reports) after loading the standalone probe. The report validator checks the six global/player alignment cases against the exact server-log run, validates artifact hashes, and records manual visual verdicts. It deliberately does not derive a runtime geometry resolver from the probe's sample coordinates.
+
+
+## Measured geometry calibration
+
+The [runtime evidence guide](TEXTDRAW_EVIDENCE_GENERATOR.md#measure-and-analyze-runtime-geometry) explains how to measure all six probe cases and fit diagnostic native-coordinate transforms. The output is bound to one exact report/build/client and is not a production resolver.
