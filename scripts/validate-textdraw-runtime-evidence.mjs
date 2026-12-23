@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { validateTextDrawRuntimeEvidence } from "../dist/src/textdraw/runtime-evidence.js";
+import { parseTextDrawPawnBuildInfo } from "../dist/src/textdraw/build-provenance.js";
 
 const SCRIPT_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = resolve(SCRIPT_DIRECTORY, "../schemas/textdraw-runtime-evidence.schema.json");
@@ -15,7 +16,7 @@ function printUsage() {
     "Usage:",
     "  npm run textdraw:evidence:check -- <report.json> [--evidence-root <directory>] [--require-visual-pass]",
     "",
-    "The evidence root contains the server log and screenshot files referenced by the report.",
+    "The evidence root contains all server log, build-info, generated compiler input, AMX, and screenshot files referenced by the report.",
     "A structurally valid report can still have visualStatus=pending until a human reviews its screenshots."
   ].join("\n"));
 }
@@ -128,6 +129,44 @@ async function main() {
     "Server log"
   );
   const serverLogText = serverLogBuffer.toString("utf8");
+
+  if (report.artifacts.buildInfo) {
+    const buildInfoBuffer = await verifyEvidenceFile(
+      evidenceRoot,
+      report.artifacts.buildInfo,
+      "Build provenance"
+    );
+    const buildInfoText = new TextDecoder("utf-8", { fatal: true }).decode(buildInfoBuffer);
+    const provenance = parseTextDrawPawnBuildInfo(buildInfoText);
+    const target = provenance.targets[report.probe.buildTarget];
+    const compilerInputBuffer = await verifyEvidenceFile(
+      evidenceRoot,
+      report.artifacts.compilerInput,
+      "Generated Pawn compiler input"
+    );
+    const probeBinaryBuffer = await verifyEvidenceFile(
+      evidenceRoot,
+      report.artifacts.probeBinary,
+      "Compiled TextDraw probe"
+    );
+    const compilerInputSha256 = createHash("sha256").update(compilerInputBuffer).digest("hex");
+    const probeArtifactSha256 = createHash("sha256").update(probeBinaryBuffer).digest("hex");
+    const mismatches = [];
+    if (report.probe.sourceCommit !== provenance.sourceCommit) mismatches.push("sourceCommit");
+    if (report.probe.sourceSha256 !== provenance.probeSourceSha256) mismatches.push("sourceSha256");
+    if (report.probe.pawnCompilerVersion !== provenance.pawnCompilerVersion) mismatches.push("pawnCompilerVersion");
+    if (report.probe.compilerInputSha256 !== target.compilerInputSha256) mismatches.push("compilerInputSha256");
+    if (report.probe.probeArtifactSha256 !== target.artifactSha256) mismatches.push("probeArtifactSha256");
+    if (report.artifacts.compilerInput.path !== target.compilerInputPath) mismatches.push("compilerInput.path");
+    if (report.artifacts.compilerInput.sha256 !== compilerInputSha256) mismatches.push("compilerInput.sha256");
+    if (compilerInputSha256 !== target.compilerInputSha256) mismatches.push("compilerInput file hash");
+    if (report.artifacts.probeBinary.path !== target.artifactPath) mismatches.push("probeBinary.path");
+    if (report.artifacts.probeBinary.sha256 !== probeArtifactSha256) mismatches.push("probeBinary.sha256");
+    if (probeArtifactSha256 !== target.artifactSha256) mismatches.push("probeBinary file hash");
+    if (mismatches.length > 0) {
+      throw new Error("Report probe provenance does not match build-info.txt or its files: " + mismatches.join(", ") + ".");
+    }
+  }
 
   for (const screenshot of report.artifacts.screenshots) {
     await verifyEvidenceFile(evidenceRoot, screenshot, "Screenshot " + screenshot.id);

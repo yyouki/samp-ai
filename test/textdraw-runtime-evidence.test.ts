@@ -41,7 +41,9 @@ function createReport() {
       buildTarget: target,
       sourceCommit: reportSha,
       sourceSha256: probeSha,
-      pawnCompilerVersion: "3.10.11"
+      pawnCompilerVersion: "3.10.11",
+      compilerInputSha256: artifactSha,
+      probeArtifactSha256: "d".repeat(64)
     },
     environment: {
       runtime: "samp",
@@ -52,6 +54,9 @@ function createReport() {
     },
     artifacts: {
       serverLog: { path: "server.log", sha256: artifactSha },
+      buildInfo: { path: "build-info.txt", sha256: artifactSha },
+      compilerInput: { path: "samp/textdraw_native_probe.generated.pwn", sha256: artifactSha },
+      probeBinary: { path: "samp/textdraw_native_probe.amx", sha256: "d".repeat(64) },
       screenshots: [
         { id: "full-screen", path: "screenshots/full-screen.png", sha256: artifactSha }
       ]
@@ -224,4 +229,19 @@ test("checked-in evidence template and generated report match the versioned JSON
       cases: report.cases.slice(0, 5)
     }, "TextDraw runtime evidence")
   );
+});
+
+
+test("retains compatibility with earlier version-one reports without CI build provenance", () => {
+  const legacy = createReport();
+  Reflect.deleteProperty(legacy.probe, "compilerInputSha256");
+  Reflect.deleteProperty(legacy.probe, "probeArtifactSha256");
+  Reflect.deleteProperty(legacy.artifacts, "buildInfo");
+  Reflect.deleteProperty(legacy.artifacts, "compilerInput");
+  Reflect.deleteProperty(legacy.artifacts, "probeBinary");
+  assert.doesNotThrow(() =>
+    evidenceSchemaValidator.assert(evidenceSchema.$id, legacy, "Legacy TextDraw runtime evidence")
+  );
+  const result = validate(legacy);
+  assert.equal(result.valid, true, result.errors.join("\\n"));
 });

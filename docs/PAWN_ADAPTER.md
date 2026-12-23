@@ -257,3 +257,10 @@ Keep one report per runtime/client combination. A SA-MP report does not validate
 ## Generate a runtime evidence draft
 
 Use the log-derived report generator to populate a draft from one real probe run, calculate evidence-file hashes, and leave visual verdicts pending for manual review. Follow [TextDraw Evidence Report Generator](TEXTDRAW_EVIDENCE_GENERATOR.md). The tool does not inspect screenshots or infer native geometry.
+
+
+## CI build provenance for the native TextDraw probe
+
+The pinned build emits a `build-info.txt` manifest containing the source commit, Pawn compiler version, checked-in probe source SHA-256, target-specific generated compiler-input SHA-256 values, and final AMX SHA-256 values. The exact generated Pawn compiler input is preserved beside each target's `textdraw_native_probe.amx` in the `samp-ai-pawn-build` artifact. Keep the manifest and matching target folder from the same CI artifact together when producing a runtime evidence report.
+
+See [TextDraw Evidence Report Generator](TEXTDRAW_EVIDENCE_GENERATOR.md) for report generation and verification. The manifest ties the report to the CI build files; it is not a cryptographic attestation of server or client authenticity.

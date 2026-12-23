@@ -171,6 +171,24 @@ export function validateTextDrawRuntimeEvidence(
     errors.push("Probe metadata contains an invalid run ID, owner, build target, or source fingerprint.");
   }
 
+  const hasBuildProvenance =
+    Object.hasOwn(probeRecord, "compilerInputSha256") ||
+    Object.hasOwn(probeRecord, "probeArtifactSha256") ||
+    Object.hasOwn(artifactsRecord, "buildInfo") ||
+    Object.hasOwn(artifactsRecord, "compilerInput") ||
+    Object.hasOwn(artifactsRecord, "probeBinary");
+  if (
+    hasBuildProvenance &&
+    (
+      typeof probeRecord.compilerInputSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(probeRecord.compilerInputSha256) ||
+      typeof probeRecord.probeArtifactSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(probeRecord.probeArtifactSha256)
+    )
+  ) {
+    errors.push("Build provenance fingerprints must include compiler-input and final probe artifact SHA-256 values.");
+  }
+
   if (
     (runtime !== "samp" && runtime !== "open.mp") ||
     (runtime === "samp" && buildTarget !== "samp-compat") ||
@@ -211,6 +229,29 @@ export function validateTextDrawRuntimeEvidence(
     !/^[a-f0-9]{64}$/.test(serverLogArtifact.sha256)
   ) {
     errors.push("Server log artifact must contain a relative path and lowercase SHA-256.");
+  }
+
+  const buildInfoArtifact = artifactsRecord.buildInfo;
+  const compilerInputArtifact = artifactsRecord.compilerInput;
+  const probeBinaryArtifact = artifactsRecord.probeBinary;
+  if (
+    hasBuildProvenance &&
+    (
+      !isRecord(buildInfoArtifact) ||
+      typeof buildInfoArtifact.path !== "string" ||
+      typeof buildInfoArtifact.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(buildInfoArtifact.sha256) ||
+      !isRecord(compilerInputArtifact) ||
+      typeof compilerInputArtifact.path !== "string" ||
+      typeof compilerInputArtifact.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(compilerInputArtifact.sha256) ||
+      !isRecord(probeBinaryArtifact) ||
+      typeof probeBinaryArtifact.path !== "string" ||
+      typeof probeBinaryArtifact.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(probeBinaryArtifact.sha256)
+    )
+  ) {
+    errors.push("Build provenance, compiler input, and probe binary artifacts must contain relative paths and lowercase SHA-256 values.");
   }
 
   const caseKeys = new Set<string>();

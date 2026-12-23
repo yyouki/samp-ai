@@ -108,3 +108,10 @@ Simpan satu laporan untuk setiap kombinasi runtime/client. Laporan SA-MP tidak m
 ## Membuat draft laporan bukti runtime
 
 Gunakan generator laporan dari log untuk mengisi draft berdasarkan satu run probe nyata, menghitung hash file bukti, dan membiarkan verdict visual tetap pending sampai direview secara manual. Ikuti panduan [TextDraw Evidence Report Generator](TEXTDRAW_EVIDENCE_GENERATOR.md). Alat ini tidak memeriksa screenshot atau menyimpulkan geometri native.
+
+
+## Provenance build CI untuk probe native TextDraw
+
+Build yang dipatok menghasilkan manifest `build-info.txt` berisi source commit, versi Pawn compiler, SHA-256 source probe di repository, SHA-256 generated compiler input untuk setiap target, dan SHA-256 file AMX final. Generated Pawn compiler input yang tepat juga disimpan di samping `textdraw_native_probe.amx` setiap target dalam artifact `samp-ai-pawn-build`. Pertahankan manifest dan folder target dari artifact CI yang sama saat membuat laporan bukti runtime.
+
+Lihat [TextDraw Evidence Report Generator](TEXTDRAW_EVIDENCE_GENERATOR.md) untuk pembuatan dan verifikasi laporan. Manifest mengikat laporan ke file build CI; manifest bukan bukti kriptografis keaslian server atau client.
