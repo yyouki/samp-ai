@@ -204,6 +204,8 @@ async function main() {
   ensureRelativePath(outputPath, "Output path");
   const resolvedOutput = resolve(evidenceRoot, outputPath);
   assertContained(evidenceRoot, resolvedOutput, "Output path");
+  const outputParent = await realpath(dirname(resolvedOutput));
+  assertContained(evidenceRoot, outputParent, "Output directory symlink");
   await writeFile(resolvedOutput, JSON.stringify(result, null, 2) + "\n", { flag: "wx" });
 
   console.log("[created] " + resolvedOutput);
