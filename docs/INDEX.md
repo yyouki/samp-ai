@@ -9,6 +9,7 @@
 | Project overview | [README](../README.md) |
 | Installation | [SA-MP and open.mp](INSTALLATION.md) |
 | Pawn integration | [Pawn Adapter and TextDraw Probe](PAWN_ADAPTER.md) |
+| TextDraw runtime evidence workspaces | [Isolated Capture Workspaces](TEXTDRAW_RUNTIME_EVIDENCE_WORKSPACES.md) |
 | Build and GitHub Releases | [Releasing](RELEASING.md) |
 | Preview editing | [Mapping Preview Editor](MAPPING_PREVIEW_EDITOR.md) |
 | Mapping draft validation | [Catalog-Backed Draft Validation](MAPPING_DRAFT_VALIDATION.md) |

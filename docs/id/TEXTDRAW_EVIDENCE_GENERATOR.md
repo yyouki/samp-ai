@@ -168,3 +168,8 @@ Hasil `comparable` berarti seluruh prasyarat dan perbandingan lolos, `divergent`
 ## Pengukuran piksel melalui browser
 
 Antarmuka pengukuran screenshot lokal tersedia di [Studio Pengukuran Visual TextDraw](TEXTDRAW_MEASUREMENT_STUDIO.md). Alat ini mengedit JSON pengukuran enam kasus yang sama; CLI yang sudah ada tetap bertanggung jawab atas integritas evidence dan validasi akhir.
+
+
+## Siapkan workspace runtime live
+
+Gunakan perintah [Workspace Evidence Runtime TextDraw](TEXTDRAW_RUNTIME_EVIDENCE_WORKSPACES.md) untuk memverifikasi dan menyalin artifact probe CI ke folder capture SA-MP dan open.mp yang terpisah sebelum menjalankan pengujian server/client.

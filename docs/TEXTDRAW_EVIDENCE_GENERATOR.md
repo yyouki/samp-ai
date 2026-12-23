@@ -168,3 +168,8 @@ The result is `comparable` when all prerequisites and comparisons pass, `diverge
 ## Browser-based pixel measurement
 
 A local screenshot-measurement interface is available in the [TextDraw Visual Measurement Studio](TEXTDRAW_MEASUREMENT_STUDIO.md). It edits the same six-case measurement JSON while keeping the existing CLI responsible for evidence integrity and final validation.
+
+
+## Prepare a live runtime workspace
+
+Use the [TextDraw Runtime Evidence Workspaces](TEXTDRAW_RUNTIME_EVIDENCE_WORKSPACES.md) command to verify and copy the selected CI probe artifacts into independent SA-MP and open.mp capture folders before running either server/client test.
