@@ -93,7 +93,7 @@ async function main() {
   validateSchema(ajv, resultSchema, result, "Runtime conformance comparison");
 
   const output = parsed.values.get("--output") ?? "textdraw-runtime-conformance.json";
-  if (isAbsolute(output) || output.includes("\\\\") || output.includes("\\0")) {
+  if (isAbsolute(output) || output.includes("\\") || output.includes("\\0")) {
     throw new Error("Output path must be relative and use forward slashes.");
   }
   const resolvedOutput = resolve(root, output);
