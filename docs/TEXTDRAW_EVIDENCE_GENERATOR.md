@@ -146,3 +146,21 @@ The generated file contains the report hash, full screenshot dimensions, viewpor
 The calibration analyzer reads the PNG IHDR dimensions from every screenshot referenced by the six measurement cases. Those dimensions must match `screenshotWidth` and `screenshotHeight` in the measurement set. Each measurement case must also reference the same screenshot ID assigned to that exact case in the evidence report; choosing a different valid screenshot ID is rejected. The analyzer still verifies each referenced screenshot's SHA-256 before reading its dimensions.
 
 The calibration path therefore requires PNG screenshots for the six measured cases. It does not rescale screenshots, infer dimensions from the measurement JSON, or silently accept mismatched screenshot mappings.
+
+
+## Compare SA-MP and open.mp calibration candidates
+
+Only compare two calibration JSON files after both runtimes have their own real server log, CI build provenance, screenshots, six manual measurements, and 24 passing visual-review fields. Keep the files from separate evidence roots; do not reuse or relabel one runtime's report for the other.
+
+Run the comparison from the repository root:
+
+~~~bash
+npm run textdraw:runtime:conformance -- \\
+  --samp evidence/samp-037/geometry-calibration.json \\
+  --openmp evidence/openmp-14/geometry-calibration.json \\
+  --output evidence/runtime-conformance.json
+~~~
+
+The comparator requires distinct evidence-report and measurement-set hashes, matching probe-source SHA-256, the same client version/platform, and the same screenshot and game-viewport dimensions. It compares the four affine transforms and the left/center/right box-origin offsets. Initial screening tolerances are 5% for slope difference, 8 native units for intercept difference, and 4 reference units for each box-offset axis. These are diagnostic thresholds, not empirically approved production tolerances.
+
+The result is `comparable` when all prerequisites and comparisons pass, `divergent` when valid candidates differ beyond a comparison tolerance, or `blocked` when the evidence or client contexts cannot be compared. A comparable result still does not combine the two profiles, establish support for other clients, or enable native TextDraw operations: `productionEnabled` remains `false` and independent review remains required.
