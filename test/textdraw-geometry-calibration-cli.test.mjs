@@ -304,13 +304,14 @@ test("measurement template CLI binds the report, screenshot dimensions, viewport
     measurementCliPath,
     "--evidence-root", root,
     "--report", reportPath,
-    "--viewport", "100,80,1280,960"
+    "--viewport", "100,80,1280,960",
+    "--output", "generated-measurements.json"
   ], { cwd: process.cwd(), encoding: "utf8" });
 
   assert.match(output, /Screenshot dimensions: 1440x1120/);
   assert.match(output, /Cases mapped: 6\/6/);
   assert.match(output, /placeholders only/);
-  const measurements = JSON.parse(await readFile(join(root, "measurements.json"), "utf8"));
+  const measurements = JSON.parse(await readFile(join(root, "generated-measurements.json"), "utf8"));
   assert.equal(measurements.evidenceReportSha256, hash(reportBytes));
   assert.equal(measurements.screenshotWidth, 1440);
   assert.equal(measurements.screenshotHeight, 1120);
