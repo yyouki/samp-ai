@@ -165,7 +165,7 @@ test("rejects measurements bound to a different evidence report", () => {
 
 test("requires exactly one measurement for each global/player alignment", () => {
   const measurements = createMeasurements();
-  measurements.cases[5] = { ...measurements.cases[0], caseId: "global-left" };
+  measurements.cases[5] = { ...measurements.cases[0]!, caseId: "global-left" };
   assert.throws(
     () => analyzeTextDrawGeometryCalibration(
       createReport(), measurements, reportHash, measurementHash
@@ -176,7 +176,7 @@ test("requires exactly one measurement for each global/player alignment", () => 
 
 test("rejects measurements outside the screenshot viewport", () => {
   const measurements = createMeasurements();
-  measurements.cases[0].boxBoundsPx.left = 1430;
+  measurements.cases[0]!.boxBoundsPx.left = 1430;
   assert.throws(
     () => analyzeTextDrawGeometryCalibration(
       createReport(), measurements, reportHash, measurementHash
@@ -187,7 +187,7 @@ test("rejects measurements outside the screenshot viewport", () => {
 
 test("keeps incomplete visual reviews diagnostic-only", () => {
   const report = createReport();
-  report.cases[4].visualReview.box = "not-reviewed";
+  report.cases[4]!.visualReview.box = "not-reviewed";
   const result = analyzeTextDrawGeometryCalibration(
     report, createMeasurements(report), reportHash, measurementHash
   );
@@ -200,7 +200,7 @@ test("keeps incomplete visual reviews diagnostic-only", () => {
 test("marks a poor affine fit diagnostic-only instead of silently accepting it", () => {
   const report = createReport();
   const measurements = createMeasurements(report);
-  measurements.cases[5].textBoundsPx.left += 90;
+  measurements.cases[5]!.textBoundsPx.left += 90;
   const result = analyzeTextDrawGeometryCalibration(
     report, measurements, reportHash, measurementHash
   );
@@ -212,7 +212,7 @@ test("marks a poor affine fit diagnostic-only instead of silently accepting it",
 test("rejects geometry measurements for a different screenshot ID", () => {
   const report = createReport();
   const measurements = createMeasurements(report);
-  measurements.cases[0].screenshotId = "unknown";
+  measurements.cases[0]!.screenshotId = "unknown";
   assert.throws(
     () => analyzeTextDrawGeometryCalibration(
       report, measurements, reportHash, measurementHash
