@@ -18,7 +18,8 @@
     "textdraw:evidence:check": "npm run build && node scripts/validate-textdraw-runtime-evidence.mjs",
     "textdraw:evidence:create": "npm run build && node scripts/create-textdraw-runtime-evidence.mjs",
     "textdraw:geometry:measurements:create": "npm run build && node scripts/create-textdraw-geometry-measurements.mjs",
-    "textdraw:geometry:analyze": "npm run build && node scripts/analyze-textdraw-geometry-calibration.mjs"
+    "textdraw:geometry:analyze": "npm run build && node scripts/analyze-textdraw-geometry-calibration.mjs",
+    "textdraw:runtime:conformance": "npm run build && node scripts/compare-textdraw-runtime-conformance.mjs"
   },
   "dependencies": {
     "ajv": "^8.17.1",
