@@ -88,3 +88,14 @@ p { line-height: 1.5; }
   .measurement-values { grid-template-columns: 1fr; }
   .export-panel .button { width: 100%; }
 }
+
+
+.magnifier-panel { display: grid; gap: 10px; margin: 14px 0; padding: 13px; border: 1px solid var(--border); border-radius: 10px; background: #101a2a; }
+.magnifier-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.magnifier-heading strong { font-size: .8rem; }
+.magnifier-heading p { margin: 4px 0 0; }
+.pixel-coordinate-readout { flex: 0 0 auto; color: #d1e0f6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; }
+#pixel-magnifier { display: block; width: min(320px, 100%); height: auto; border: 1px solid #52647e; border-radius: 5px; background: #070d16; image-rendering: pixelated; }
+@media (max-width: 620px) {
+  .magnifier-heading { align-items: flex-start; flex-direction: column; gap: 6px; }
+}
