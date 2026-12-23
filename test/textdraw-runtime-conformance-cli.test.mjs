@@ -63,8 +63,8 @@ function calibration(runtime) {
 }
 
 async function setup(root) {
-  await writeFile(join(root, "samp.json"), JSON.stringify(calibration("samp"), null, 2) + "\\n");
-  await writeFile(join(root, "openmp.json"), JSON.stringify(calibration("open.mp"), null, 2) + "\\n");
+  await writeFile(join(root, "samp.json"), JSON.stringify(calibration("samp"), null, 2) + String.fromCharCode(10));
+  await writeFile(join(root, "openmp.json"), JSON.stringify(calibration("open.mp"), null, 2) + String.fromCharCode(10));
 }
 
 test("runtime conformance CLI writes a schema-valid comparison without enabling production", async (t) => {
