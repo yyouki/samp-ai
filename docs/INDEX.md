@@ -17,6 +17,7 @@
 | Server-object inventory | [PostgreSQL Lifecycle Inventory](POSTGRESQL_SERVER_OBJECT_INVENTORY.md) |
 | Mapping layout planning | [Anchor-relative Layout Planner](MAPPING_LAYOUT_PLANNER.md) |
 | TextDraw layout contract and measured geometry | [Screen-Space Layouts, Validation, and Calibration](TEXTDRAW_LAYOUTS.md) |
+| TextDraw screenshot measurements | [Visual Measurement Studio](TEXTDRAW_MEASUREMENT_STUDIO.md) |
 | TextDraw visual preview and editor | [Browser Preview, Local Editor, Canvas Interaction, and Undo/Redo](TEXTDRAW_PREVIEW.md) |
 | TextDraw persistence | [PostgreSQL Layout Revisions](POSTGRESQL_TEXTDRAW_REVISIONS.md) |
 | Task queue storage | [Task Queue Storage](TASK_QUEUE_STORAGE.md) |

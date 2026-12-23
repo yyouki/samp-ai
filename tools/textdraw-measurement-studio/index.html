@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>SAMP.AI · TextDraw Measurement Studio</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">SAMP.AI · OFFLINE EVIDENCE TOOL</p>
+        <h1>TextDraw Measurement Studio</h1>
+        <p class="intro">Measure visible glyph and TextDraw box bounds directly on the exact runtime screenshots.</p>
+      </div>
+      <p class="privacy-note">Local only · No uploads · No server writes</p>
+    </header>
+
+    <section class="load-panel" aria-labelledby="load-heading">
+      <div>
+        <h2 id="load-heading">1. Open an evidence folder</h2>
+        <p class="muted">Choose the folder containing report.json, measurements.json, and the screenshots referenced by the report.</p>
+      </div>
+      <label class="folder-picker">
+        <span>Select evidence folder</span>
+        <input id="folder-input" type="file" webkitdirectory directory multiple>
+      </label>
+    </section>
+
+    <p id="status" class="status" role="status" aria-live="polite" data-kind="info">Start by selecting a verified evidence folder and its generated measurements.json template.</p>
+
+    <section id="workspace" class="workspace" hidden>
+      <div class="workspace-heading">
+        <div>
+          <p class="eyebrow">2. MEASURE SIX CASES</p>
+          <h2 id="folder-name">Runtime evidence</h2>
+        </div>
+        <p id="completion-count" class="completion-count">0 / 6 cases complete</p>
+      </div>
+
+      <div class="workspace-grid">
+        <aside class="side-panel">
+          <h3>Cases</h3>
+          <nav id="case-list" class="case-list" aria-label="TextDraw evidence cases"></nav>
+
+          <div class="side-divider"></div>
+          <h3>Game viewport</h3>
+          <p class="muted small">The dashed cyan outline is the declared game area inside the full screenshot. Keep it identical for all six cases.</p>
+          <div class="viewport-grid">
+            <label>Left <input id="viewport-left" type="number" min="0" max="32768" step="1"></label>
+            <label>Top <input id="viewport-top" type="number" min="0" max="32768" step="1"></label>
+            <label>Width <input id="viewport-width" type="number" min="1" max="32768" step="1"></label>
+            <label>Height <input id="viewport-height" type="number" min="1" max="32768" step="1"></label>
+          </div>
+          <button id="apply-viewport" class="button button--secondary" type="button">Apply viewport</button>
+        </aside>
+
+        <section class="measure-panel" aria-labelledby="case-heading">
+          <div class="measure-heading">
+            <div>
+              <p class="eyebrow">CURRENT SCREENSHOT CASE</p>
+              <h3 id="case-heading">Global · Left</h3>
+              <p id="image-caption" class="muted small">Screenshot details appear after loading.</p>
+            </div>
+            <button id="clear-rectangle" class="button button--quiet" type="button">Clear selected rectangle</button>
+          </div>
+
+          <div class="tool-row" role="group" aria-label="Measurement rectangle type">
+            <button id="tool-text" class="tool-button is-active" type="button" aria-pressed="true">Glyph bounds</button>
+            <button id="tool-box" class="tool-button" type="button" aria-pressed="false">Box bounds</button>
+            <span id="active-tool-label" class="tool-help">Draw tight bounds around visible glyphs</span>
+          </div>
+
+          <div class="canvas-frame">
+            <canvas id="measurement-canvas" width="640" height="480" aria-label="Screenshot measurement surface"></canvas>
+          </div>
+
+          <div class="measurement-values">
+            <div>
+              <strong>Glyph rectangle</strong>
+              <output id="text-rect-value">Not measured</output>
+            </div>
+            <div>
+              <strong>TextDraw box rectangle</strong>
+              <output id="box-rect-value">Not measured</output>
+            </div>
+          </div>
+          <p class="muted small instructions">Drag from one visible edge to the opposite edge. Measure the glyphs tightly without including the background box; measure the box by its outer visible edges. The screenshot remains at its original pixel dimensions while the display scales to fit the page.</p>
+
+          <div class="export-panel">
+            <div>
+              <h3>3. Export measurements</h3>
+              <p id="export-hint" class="muted small">Complete both rectangles for all six cases and keep them inside the game viewport.</p>
+            </div>
+            <button id="export-button" class="button button--primary" type="button" disabled>Download measurements.json</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <footer class="footer">
+      This tool only edits pixel rectangles in the local measurement JSON. It does not inspect pixels automatically, verify file hashes, decide visual correctness, calculate native geometry, or contact SA-MP/open.mp. Run the repository CLI analyzer afterward; it rechecks report, log, screenshot, build provenance, dimensions, viewport bounds, and measurement validity.
+    </footer>
+  </main>
+</body>
+</html>
