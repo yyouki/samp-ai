@@ -171,7 +171,7 @@ function parseCalibration(value: unknown, label: string): CalibrationSnapshot {
     serverBuild: requireString(targetInput.serverBuild, label + ".target.serverBuild"),
     clientVersion: requireString(targetInput.clientVersion, label + ".target.clientVersion"),
     clientPlatform: requireString(targetInput.clientPlatform, label + ".target.clientPlatform"),
-    buildTarget,
+    buildTarget: buildTarget as "samp-compat" | "open.mp",
     sourceSha256: requireString(targetInput.sourceSha256, label + ".target.sourceSha256", /^[a-f0-9]{64}$/)
   };
 
