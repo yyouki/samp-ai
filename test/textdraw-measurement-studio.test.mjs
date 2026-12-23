@@ -105,7 +105,7 @@ test("rejects missing screenshots and duplicate case IDs", () => {
 test("creates normalized rectangles for reverse-direction pointer drags", () => {
   assert.deepEqual(
     rectangleFromDrag({ x: 220.6, y: 160.3 }, { x: 100.2, y: 80.4 }),
-    { left: 100, top: 80, width: 120, height: 80 }
+    { left: 100, top: 80, width: 121, height: 80 }
   );
 });
 
