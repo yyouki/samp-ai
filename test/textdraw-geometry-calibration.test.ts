@@ -13,7 +13,7 @@ const nativeCases = [
   { caseId: "global-right", scope: "global", alignment: "right", createX: 585, createY: 235, textSizeX: 350, textSizeY: 315, handle: 12 },
   { caseId: "player-left", scope: "player", alignment: "left", createX: 55, createY: 310, textSizeX: 250, textSizeY: 145, handle: 1 },
   { caseId: "player-center", scope: "player", alignment: "center", createX: 320, createY: 365, textSizeX: 95, textSizeY: 40, handle: 2 },
-  { caseId: "player-right", scope: "player", alignment: "right", createX: 585, createY: 420, textSizeX: 350, textSizeY: 315, handle: 3 }
+  { caseId: "player-right", scope: "player", alignment: "right", createX: 585, createY: 400, textSizeX: 350, textSizeY: 315, handle: 3 }
 ] as const;
 
 function createReport() {
@@ -182,6 +182,31 @@ test("rejects measurements outside the screenshot viewport", () => {
       createReport(), measurements, reportHash, measurementHash
     ),
     /extends outside the screenshot dimensions/
+  );
+});
+
+test("rejects pixel measurements outside the actual game viewport even when inside the screenshot", () => {
+  const measurements = createMeasurements();
+  // This coordinate is inside the full image but outside the viewport's left edge.
+  measurements.cases[0]!.textBoundsPx.left = 90;
+  assert.throws(
+    () => analyzeTextDrawGeometryCalibration(
+      createReport(), measurements, reportHash, measurementHash
+    ),
+    /textBoundsPx extends outside the game viewport/
+  );
+});
+
+test("rejects generated 1x1 placeholder rectangles before fitting", () => {
+  const measurements = createMeasurements();
+  measurements.cases[0]!.textBoundsPx = {
+    left: 100, top: 80, width: 1, height: 1
+  };
+  assert.throws(
+    () => analyzeTextDrawGeometryCalibration(
+      createReport(), measurements, reportHash, measurementHash
+    ),
+    /still contains placeholder bounds; manually measure/
   );
 });
 

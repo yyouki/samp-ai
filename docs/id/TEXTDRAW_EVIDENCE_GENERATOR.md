@@ -147,6 +147,8 @@ Analyzer kalibrasi membaca dimensi PNG IHDR langsung dari setiap screenshot yang
 
 Karena itu, jalur kalibrasi memerlukan screenshot PNG untuk enam kasus yang diukur. Analyzer tidak mengubah skala screenshot, tidak menebak dimensi dari JSON pengukuran, dan tidak menerima pemetaan screenshot yang berbeda secara diam-diam.
 
+Setiap rectangle teks dan box yang diukur wajib berada di dalam viewport game yang dideklarasikan, bukan sekadar di dalam screenshot penuh. Analyzer menolak rectangle placeholder 1×1 dari generator (atau rectangle dengan lebar atau tinggi satu piksel atau kurang), sehingga template yang belum diisi tidak dianggap sebagai data pengukuran.
+
 
 ## Bandingkan kandidat kalibrasi SA-MP dan open.mp
 
