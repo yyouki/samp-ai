@@ -78,6 +78,17 @@
             <canvas id="measurement-canvas" width="640" height="480" aria-label="Screenshot measurement surface"></canvas>
           </div>
 
+          <section class="magnifier-panel" aria-labelledby="magnifier-heading">
+            <div class="magnifier-heading">
+              <div>
+                <strong id="magnifier-heading">Pixel magnifier · 8×</strong>
+                <p class="muted small">Move the pointer over the screenshot to inspect individual source pixels.</p>
+              </div>
+              <output id="pixel-coordinate-readout" class="pixel-coordinate-readout">No screenshot selected</output>
+            </div>
+            <canvas id="pixel-magnifier" width="320" height="240" aria-label="Eight times screenshot pixel magnifier"></canvas>
+          </section>
+
           <div class="measurement-values">
             <div>
               <strong>Glyph rectangle</strong>

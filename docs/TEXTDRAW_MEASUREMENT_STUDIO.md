@@ -86,3 +86,8 @@ Stop the local server with Ctrl+C when finished.
 The measurement studio only records rectangles selected by a human operator. It cannot determine whether a screenshot is a valid rendering, whether a box edge was selected consistently, or whether a runtime behaved correctly. Complete all visual review fields in report.json separately.
 
 Even a successful calibration result is an evidence-bound candidate that requires independent review. It does not activate a native geometry resolver or enable live TextDraw create/show/update/destroy calls. Obtain separate, real SA-MP and open.mp runtime evidence before comparing profiles or implementing runtime-specific native geometry.
+
+
+## Pixel magnifier
+
+The measurement canvas has a live pixel loupe. Move the pointer over the screenshot to inspect a 40 × 30 source-pixel region enlarged to a 320 × 240 canvas (8× for the normal screenshot dimensions). The grid and highlighted pixel help distinguish antialiased glyph edges and box boundaries; the coordinate readout uses the original screenshot pixel space. The loupe never modifies the source image or selects measurements automatically. Draw and confirm each rectangle manually on the main canvas.

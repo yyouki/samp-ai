@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   collectMeasurementErrors,
+  getMagnifierSourceRect,
   indexEvidenceFiles,
   normalizeSelectedFilePath,
   rectangleFromDrag,
@@ -100,6 +101,31 @@ test("rejects missing screenshots and duplicate case IDs", () => {
     () => validateStudioInputs(duplicateReport, measurements, indexEvidenceFiles(files)),
     /duplicate, or unknown case ID/
   );
+});
+
+test("centers the pixel magnifier and clamps its source window at screenshot edges", () => {
+  assert.deepEqual(
+    getMagnifierSourceRect({ x: 200, y: 200 }, 500, 400),
+    { left: 180, top: 185, width: 40, height: 30 }
+  );
+  assert.deepEqual(
+    getMagnifierSourceRect({ x: 0, y: 0 }, 500, 400),
+    { left: 0, top: 0, width: 40, height: 30 }
+  );
+  assert.deepEqual(
+    getMagnifierSourceRect({ x: 499, y: 399 }, 500, 400),
+    { left: 460, top: 370, width: 40, height: 30 }
+  );
+  assert.deepEqual(
+    getMagnifierSourceRect({ x: 5, y: 5 }, 20, 15),
+    { left: 0, top: 0, width: 20, height: 15 }
+  );
+});
+
+test("rejects invalid pixel magnifier dimensions and coordinates", () => {
+  assert.throws(() => getMagnifierSourceRect({ x: Number.NaN, y: 1 }, 100, 100), /finite positive values/);
+  assert.throws(() => getMagnifierSourceRect({ x: 1, y: 1 }, 0, 100), /finite positive values/);
+  assert.throws(() => getMagnifierSourceRect({ x: 1, y: 1 }, 100, 100, 0, 30), /finite positive values/);
 });
 
 test("creates normalized rectangles for reverse-direction pointer drags", () => {

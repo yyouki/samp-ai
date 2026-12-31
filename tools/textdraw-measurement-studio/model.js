@@ -212,3 +212,25 @@ export function validateViewport(measurements, values) {
 }
 
 export { EXPECTED_CASE_IDS };
+
+
+export function getMagnifierSourceRect(point, imageWidth, imageHeight, sourceWidth = 40, sourceHeight = 30) {
+  if (
+    !point || !isFiniteNumber(point.x) || !isFiniteNumber(point.y) ||
+    !Number.isSafeInteger(imageWidth) || imageWidth < 1 ||
+    !Number.isSafeInteger(imageHeight) || imageHeight < 1 ||
+    !Number.isSafeInteger(sourceWidth) || sourceWidth < 1 ||
+    !Number.isSafeInteger(sourceHeight) || sourceHeight < 1
+  ) {
+    throw new Error("Magnifier coordinates and dimensions must be finite positive values.");
+  }
+
+  const width = Math.min(sourceWidth, imageWidth);
+  const height = Math.min(sourceHeight, imageHeight);
+  const centerX = Math.max(0, Math.min(imageWidth - 1, Math.floor(point.x)));
+  const centerY = Math.max(0, Math.min(imageHeight - 1, Math.floor(point.y)));
+  const left = Math.max(0, Math.min(imageWidth - width, centerX - Math.floor(width / 2)));
+  const top = Math.max(0, Math.min(imageHeight - height, centerY - Math.floor(height / 2)));
+
+  return Object.freeze({ left, top, width, height });
+}

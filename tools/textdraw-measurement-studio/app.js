@@ -1,5 +1,6 @@
 import {
   collectMeasurementErrors,
+  getMagnifierSourceRect,
   indexEvidenceFiles,
   rectangleFromDrag,
   validateImageDimensions,
@@ -25,7 +26,8 @@ const state = {
   activeCaseId: null,
   activeTool: "textBoundsPx",
   images: new Map(),
-  drag: null
+  drag: null,
+  lastPointer: null
 };
 
 function setStatus(message, kind = "info") {
@@ -154,6 +156,72 @@ function drawCanvas() {
   }
 }
 
+function drawMagnifier(point = null) {
+  const canvas = byId("pixel-magnifier");
+  const context = canvas.getContext("2d");
+  const item = currentCase();
+  const loaded = item && state.images.get(item.screenshotId);
+  if (!loaded) {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    byId("pixel-coordinate-readout").textContent = "No screenshot selected";
+    return;
+  }
+
+  const viewport = state.measurements.gameViewportPx;
+  const position = point ?? state.lastPointer ?? {
+    x: viewport.left + viewport.width / 2,
+    y: viewport.top + viewport.height / 2
+  };
+  state.lastPointer = position;
+  const source = getMagnifierSourceRect(
+    position,
+    loaded.image.naturalWidth,
+    loaded.image.naturalHeight
+  );
+
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingEnabled = false;
+  context.drawImage(
+    loaded.image,
+    source.left, source.top, source.width, source.height,
+    0, 0, canvas.width, canvas.height
+  );
+
+  const scaleX = canvas.width / source.width;
+  const scaleY = canvas.height / source.height;
+  context.save();
+  context.strokeStyle = "rgba(255,255,255,.22)";
+  context.lineWidth = 1;
+  for (let x = 0; x <= source.width; x += 1) {
+    const lineX = Math.round(x * scaleX) + 0.5;
+    context.beginPath();
+    context.moveTo(lineX, 0);
+    context.lineTo(lineX, canvas.height);
+    context.stroke();
+  }
+  for (let y = 0; y <= source.height; y += 1) {
+    const lineY = Math.round(y * scaleY) + 0.5;
+    context.beginPath();
+    context.moveTo(0, lineY);
+    context.lineTo(canvas.width, lineY);
+    context.stroke();
+  }
+
+  // Highlight the source pixel under the pointer without changing the screenshot.
+  const pixelX = Math.max(0, Math.min(loaded.image.naturalWidth - 1, Math.floor(position.x)));
+  const pixelY = Math.max(0, Math.min(loaded.image.naturalHeight - 1, Math.floor(position.y)));
+  const highlightX = (pixelX - source.left) * scaleX;
+  const highlightY = (pixelY - source.top) * scaleY;
+  context.strokeStyle = "#ff7777";
+  context.lineWidth = 2;
+  context.strokeRect(highlightX + 1, highlightY + 1, Math.max(1, scaleX - 2), Math.max(1, scaleY - 2));
+  context.restore();
+
+  byId("pixel-coordinate-readout").textContent =
+    "x=" + pixelX + ", y=" + pixelY + " · " +
+    scaleX.toFixed(1) + "× / " + scaleY.toFixed(1) + "×";
+}
+
 async function loadImage(caseEntry) {
   const cached = state.images.get(caseEntry.screenshotId);
   if (cached) return cached;
@@ -190,6 +258,10 @@ async function selectCase(caseId) {
     renderCaseList();
     updateRectReadout();
     drawCanvas();
+    drawMagnifier({
+      x: state.measurements.gameViewportPx.left + state.measurements.gameViewportPx.width / 2,
+      y: state.measurements.gameViewportPx.top + state.measurements.gameViewportPx.height / 2
+    });
     updateExportState();
     setStatus("Loaded " + caseId + " from screenshot " + entry.screenshotId + ".", "success");
     return true;
@@ -211,22 +283,31 @@ function pointerPosition(event) {
 function beginDrag(event) {
   if (!state.model || !state.activeCaseId || event.button !== 0) return;
   const canvas = byId("measurement-canvas");
-  state.drag = { pointerId: event.pointerId, start: pointerPosition(event), current: pointerPosition(event) };
+  const position = pointerPosition(event);
+  state.drag = { pointerId: event.pointerId, start: position, current: position };
   canvas.setPointerCapture(event.pointerId);
   drawCanvas();
+  drawMagnifier(position);
 }
 
 function moveDrag(event) {
-  if (!state.drag || event.pointerId !== state.drag.pointerId) return;
-  state.drag.current = pointerPosition(event);
+  const position = pointerPosition(event);
+  if (!state.drag || event.pointerId !== state.drag.pointerId) {
+    drawMagnifier(position);
+    return;
+  }
+  state.drag.current = position;
   drawCanvas();
+  drawMagnifier(position);
 }
 
 function finishDrag(event) {
   if (!state.drag || event.pointerId !== state.drag.pointerId) return;
   state.drag.current = pointerPosition(event);
   const rectangle = rectangleFromDrag(state.drag.start, state.drag.current);
+  const finalPointer = state.drag.current;
   state.drag = null;
+  drawMagnifier(finalPointer);
   if (rectangle.width <= 1 || rectangle.height <= 1) {
     setStatus("Rectangle is too small. Drag a visible edge-to-edge selection larger than one pixel.", "error");
     drawCanvas();

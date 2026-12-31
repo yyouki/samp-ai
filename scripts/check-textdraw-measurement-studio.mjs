@@ -17,11 +17,18 @@ const [html, app, model, server, css] = await Promise.all([
 assert.match(html, /<script type="module" src="\.\/app\.js"><\/script>/);
 assert.match(html, /webkitdirectory/);
 assert.match(html, /id="measurement-canvas"/);
+assert.match(html, /id="pixel-magnifier"/);
+assert.match(html, /id="pixel-coordinate-readout"/);
+assert.match(html, /8×/);
 assert.match(html, /id="export-button"/);
 assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc=)/i);
 assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
 assert.match(app, /validateStudioInputs/);
 assert.match(app, /collectMeasurementErrors/);
+assert.match(app, /drawMagnifier/);
+assert.match(app, /imageSmoothingEnabled = false/);
+assert.match(app, /pixel-coordinate-readout/);
+assert.match(model, /getMagnifierSourceRect/);
 assert.match(app, /URL\.createObjectURL/);
 assert.match(app, /anchor\.download = "measurements\.json"/);
 assert.match(app, /The analyzer will still verify/);
