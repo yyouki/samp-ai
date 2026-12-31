@@ -234,3 +234,79 @@ export function getMagnifierSourceRect(point, imageWidth, imageHeight, sourceWid
 
   return Object.freeze({ left, top, width, height });
 }
+
+
+function cloneHistorySnapshot(snapshot) {
+  try {
+    const copy = structuredClone(snapshot);
+    JSON.stringify(copy); // History snapshots must remain JSON-compatible.
+    return copy;
+  } catch {
+    throw new Error("History snapshots must be structured-cloneable JSON objects.");
+  }
+}
+
+export function createSnapshotHistory(initialSnapshot, maxEntries = 100) {
+  if (!isRecord(initialSnapshot)) {
+    throw new Error("Initial history snapshot must be an object.");
+  }
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 1000) {
+    throw new Error("History limit must be an integer between 1 and 1000.");
+  }
+
+  let current = cloneHistorySnapshot(initialSnapshot);
+  let currentKey = JSON.stringify(current);
+  const past = [];
+  const future = [];
+
+  return Object.freeze({
+    canUndo() {
+      return past.length > 0;
+    },
+    canRedo() {
+      return future.length > 0;
+    },
+    current() {
+      return cloneHistorySnapshot(current);
+    },
+    commit(nextSnapshot) {
+      if (!isRecord(nextSnapshot)) {
+        throw new Error("History snapshot must be an object.");
+      }
+      const next = cloneHistorySnapshot(nextSnapshot);
+      const nextKey = JSON.stringify(next);
+      if (nextKey === currentKey) return false;
+
+      past.push(current);
+      if (past.length > maxEntries) past.shift();
+      current = next;
+      currentKey = nextKey;
+      future.length = 0;
+      return true;
+    },
+    undo() {
+      if (past.length === 0) return null;
+      future.push(current);
+      current = past.pop();
+      currentKey = JSON.stringify(current);
+      return cloneHistorySnapshot(current);
+    },
+    redo() {
+      if (future.length === 0) return null;
+      past.push(current);
+      if (past.length > maxEntries) past.shift();
+      current = future.pop();
+      currentKey = JSON.stringify(current);
+      return cloneHistorySnapshot(current);
+    },
+    reset(nextSnapshot) {
+      if (!isRecord(nextSnapshot)) {
+        throw new Error("History snapshot must be an object.");
+      }
+      current = cloneHistorySnapshot(nextSnapshot);
+      currentKey = JSON.stringify(current);
+      past.length = 0;
+      future.length = 0;
+    }
+  });
+}

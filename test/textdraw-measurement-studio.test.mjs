@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   collectMeasurementErrors,
+  createSnapshotHistory,
   getMagnifierSourceRect,
   indexEvidenceFiles,
   normalizeSelectedFilePath,
@@ -126,6 +127,57 @@ test("rejects invalid pixel magnifier dimensions and coordinates", () => {
   assert.throws(() => getMagnifierSourceRect({ x: Number.NaN, y: 1 }, 100, 100), /finite positive values/);
   assert.throws(() => getMagnifierSourceRect({ x: 1, y: 1 }, 0, 100), /finite positive values/);
   assert.throws(() => getMagnifierSourceRect({ x: 1, y: 1 }, 100, 100, 0, 30), /finite positive values/);
+});
+
+test("tracks measurement snapshots with undo, redo, and defensive copies", () => {
+  const initial = { viewport: { left: 0 }, cases: [{ id: "global-left", bounds: { width: 1 } }] };
+  const history = createSnapshotHistory(initial, 3);
+  initial.cases[0].bounds.width = 99;
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.canRedo(), false);
+  assert.equal(history.current().cases[0].bounds.width, 1);
+
+  const first = { viewport: { left: 10 }, cases: [{ id: "global-left", bounds: { width: 20 } }] };
+  assert.equal(history.commit(first), true);
+  first.cases[0].bounds.width = 500;
+  assert.equal(history.current().cases[0].bounds.width, 20);
+  assert.equal(history.commit(history.current()), false);
+
+  assert.deepEqual(history.undo(), {
+    viewport: { left: 0 },
+    cases: [{ id: "global-left", bounds: { width: 1 } }]
+  });
+  assert.equal(history.canRedo(), true);
+  const restored = history.redo();
+  assert.equal(restored.cases[0].bounds.width, 20);
+  restored.cases[0].bounds.width = -1;
+  assert.equal(history.current().cases[0].bounds.width, 20);
+});
+
+test("clears redo after a new edit and enforces the bounded undo limit", () => {
+  const history = createSnapshotHistory({ value: 0 }, 2);
+  history.commit({ value: 1 });
+  history.commit({ value: 2 });
+  history.commit({ value: 3 });
+  assert.equal(history.undo().value, 2);
+  assert.equal(history.undo().value, 1);
+  assert.equal(history.undo(), null);
+
+  history.undo(); // A no-op at the oldest retained state; the next commit must discard redo.
+  assert.equal(history.commit({ value: 7 }), true);
+  assert.equal(history.canRedo(), false);
+  assert.equal(history.redo(), null);
+});
+
+test("resets snapshot history and rejects invalid history limits", () => {
+  const history = createSnapshotHistory({ value: 0 });
+  history.commit({ value: 1 });
+  history.reset({ value: 9 });
+  assert.equal(history.current().value, 9);
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.canRedo(), false);
+  assert.throws(() => createSnapshotHistory({}, 0), /between 1 and 1000/);
+  assert.throws(() => createSnapshotHistory(null), /must be an object/);
 });
 
 test("creates normalized rectangles for reverse-direction pointer drags", () => {

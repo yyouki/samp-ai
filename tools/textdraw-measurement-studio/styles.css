@@ -99,3 +99,11 @@ p { line-height: 1.5; }
 @media (max-width: 620px) {
   .magnifier-heading { align-items: flex-start; flex-direction: column; gap: 6px; }
 }
+
+
+.history-controls { display: inline-flex; flex: 0 0 auto; gap: 7px; }
+.history-controls .button { min-height: 38px; }
+@media (max-width: 620px) {
+  .history-controls { width: 100%; }
+  .history-controls .button { flex: 1 1 0; }
+}

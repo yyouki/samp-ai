@@ -91,3 +91,10 @@ Hasil kalibrasi yang berhasil sekalipun tetap merupakan kandidat yang terikat pa
 ## Pembesar piksel
 
 Canvas pengukuran memiliki loupe piksel langsung. Gerakkan pointer di atas screenshot untuk memeriksa area 40 × 30 piksel sumber yang diperbesar ke canvas 320 × 240 (8× untuk dimensi screenshot normal). Grid dan piksel yang disorot membantu membedakan tepi glyph antialias serta batas box; coordinate readout tetap memakai ruang piksel screenshot asli. Loupe tidak mengubah gambar sumber dan tidak memilih pengukuran secara otomatis. Gambar serta konfirmasi setiap rectangle secara manual pada canvas utama.
+
+
+## Undo dan redo
+
+Studio menyimpan maksimal 100 state pengukuran terakhir di memori untuk sesi halaman yang sedang terbuka. Menggambar rectangle valid, menghapus rectangle terpilih, dan menerapkan perubahan viewport yang valid masing-masing membuat satu entri history. Mengganti kasus atau tool pengukuran tidak membuat entri.
+
+Gunakan tombol **Undo** dan **Redo**, atau tekan **Ctrl/Cmd+Z** untuk undo, **Ctrl/Cmd+Y** untuk redo, atau **Ctrl/Cmd+Shift+Z** untuk redo. Shortcut diabaikan saat fokus berada pada input atau field yang dapat diedit. History hanya berlaku pada halaman yang sedang dibuka dan direset ketika folder evidence lain dimuat atau halaman di-refresh. Export hanya berisi state pengukuran saat ini; metadata history tidak ditulis ke measurements.json.
