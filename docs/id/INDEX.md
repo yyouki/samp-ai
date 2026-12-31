@@ -9,6 +9,7 @@
 | Ringkasan proyek | [README](README.md) | [README](../../README.md) |
 | Instalasi | [SA-MP/open.mp](INSTALLATION.md) | [Installation](../INSTALLATION.md) |
 | Pawn adapter | [Panduan Pawn dan Probe TextDraw](PAWN_ADAPTER.md) | [Pawn Adapter](../PAWN_ADAPTER.md) |
+| Workspace evidence runtime TextDraw | [Workspace Terpisah](TEXTDRAW_RUNTIME_EVIDENCE_WORKSPACES.md) | [Runtime Evidence Workspaces](../TEXTDRAW_RUNTIME_EVIDENCE_WORKSPACES.md) |
 | Build dan release | [Panduan release](RELEASING.md) | [Releasing](../RELEASING.md) |
 | Preview editor | [Orkestrasi editor](MAPPING_PREVIEW_EDITOR.md) | [Preview Editor](../MAPPING_PREVIEW_EDITOR.md) |
 | Validasi draft mapping | [Validasi Berbasis Katalog](MAPPING_DRAFT_VALIDATION.md) | [Catalog-Backed Draft Validation](../MAPPING_DRAFT_VALIDATION.md) |

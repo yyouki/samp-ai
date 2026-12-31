@@ -44,6 +44,9 @@ jobs:
       - name: Test TextDraw runtime evidence CLI
         run: node --test test/textdraw-runtime-evidence-cli.test.mjs
 
+      - name: Test TextDraw runtime evidence workspace preparation
+        run: node --test test/textdraw-runtime-evidence-workspace.test.mjs
+
       - name: Test TextDraw geometry calibration CLI
         run: node --test test/textdraw-geometry-calibration-cli.test.mjs
 
