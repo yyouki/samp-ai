@@ -69,6 +69,25 @@ function sha256(content) {
   return createHash("sha256").update(content).digest("hex");
 }
 
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function readPngDimensions(buffer, label) {
+  if (
+    buffer.length < 24 ||
+    !buffer.subarray(0, 8).equals(PNG_SIGNATURE) ||
+    buffer.readUInt32BE(8) !== 13 ||
+    buffer.toString("ascii", 12, 16) !== "IHDR"
+  ) {
+    throw new Error(label + " must be a PNG with a valid IHDR header.");
+  }
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  if (width < 1 || height < 1 || width > 32768 || height > 32768) {
+    throw new Error(label + " has unsupported PNG dimensions.");
+  }
+  return { width, height };
+}
+
 function ensureRelativePath(path, label) {
   if (
     typeof path !== "string" || path.length === 0 || isAbsolute(path) ||
@@ -121,12 +140,42 @@ function validateSchema(ajv, schema, value, label) {
   }
 }
 
-async function verifyRuntimeEvidence(root, report, reportObject) {
+async function verifyRuntimeEvidence(root, report, reportObject, measurements) {
   const serverLogBuffer = await verifyDescriptor(root, report.artifacts.serverLog, "Server log");
   const serverLogText = new TextDecoder("utf-8", { fatal: true }).decode(serverLogBuffer);
 
+  const screenshotBuffers = new Map();
   for (const screenshot of report.artifacts.screenshots) {
-    await verifyDescriptor(root, screenshot, "Screenshot " + screenshot.id);
+    const buffer = await verifyDescriptor(root, screenshot, "Screenshot " + screenshot.id);
+    if (screenshotBuffers.has(screenshot.id)) {
+      throw new Error("Runtime evidence contains duplicate screenshot ID: " + screenshot.id + ".");
+    }
+    screenshotBuffers.set(screenshot.id, buffer);
+  }
+
+  const evidenceCasesById = new Map(report.cases.map((item) => [item.caseId, item]));
+  for (const measuredCase of measurements.cases) {
+    const evidenceCase = evidenceCasesById.get(measuredCase.caseId);
+    if (!evidenceCase || evidenceCase.screenshotId !== measuredCase.screenshotId) {
+      throw new Error(
+        "Measurement " + measuredCase.caseId +
+        " references a different screenshot from its runtime evidence case."
+      );
+    }
+    const screenshotBuffer = screenshotBuffers.get(measuredCase.screenshotId);
+    if (!screenshotBuffer) {
+      throw new Error("Measurement " + measuredCase.caseId + " references an unknown screenshot ID.");
+    }
+    const dimensions = readPngDimensions(screenshotBuffer, "Screenshot " + measuredCase.screenshotId);
+    if (
+      dimensions.width !== measurements.screenshotWidth ||
+      dimensions.height !== measurements.screenshotHeight
+    ) {
+      throw new Error(
+        "Screenshot " + measuredCase.screenshotId +
+        " dimensions do not match the geometry measurement set."
+      );
+    }
   }
 
   if (!report.artifacts.buildInfo || !report.artifacts.compilerInput || !report.artifacts.probeBinary) {
@@ -188,7 +237,7 @@ async function main() {
   validateSchema(ajv, evidenceSchema, report, "Runtime evidence report");
   validateSchema(ajv, measurementsSchema, measurements, "Geometry measurement set");
 
-  await verifyRuntimeEvidence(evidenceRoot, report, report);
+  await verifyRuntimeEvidence(evidenceRoot, report, report, measurements);
   const reportHash = sha256(reportBuffer);
   const measurementHash = sha256(measurementsBuffer);
   const result = analyzeTextDrawGeometryCalibration(

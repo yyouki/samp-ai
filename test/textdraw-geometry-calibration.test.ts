@@ -220,3 +220,22 @@ test("rejects geometry measurements for a different screenshot ID", () => {
     /unknown screenshot ID/
   );
 });
+
+
+test("rejects a measurement assigned to a different valid screenshot than its evidence case", () => {
+  const report = createReport();
+  report.artifacts.screenshots.push({
+    id: "alternate",
+    path: "screenshots/alternate.png",
+    sha256: "4".repeat(64)
+  });
+  report.cases[0]!.screenshotId = "alternate";
+  const measurements = createMeasurements(report);
+  // "full" is a valid report screenshot, but not the screenshot assigned to this case.
+  assert.throws(
+    () => analyzeTextDrawGeometryCalibration(
+      report, measurements, reportHash, measurementHash
+    ),
+    /references a different screenshot from its runtime evidence case/
+  );
+});
