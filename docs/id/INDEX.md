@@ -17,6 +17,7 @@
 | Inventaris server object | [Lifecycle dan Audit PostgreSQL](POSTGRESQL_SERVER_OBJECT_INVENTORY.md) | [PostgreSQL Object Inventory](../POSTGRESQL_SERVER_OBJECT_INVENTORY.md) |
 | Perencana layout mapping | [Layout berbasis anchor](MAPPING_LAYOUT_PLANNER.md) |
 | Kontrak layout dan kalibrasi geometri TextDraw | [Layout Screen-Space, Validasi, dan Kalibrasi](TEXTDRAW_LAYOUTS.md) | [TextDraw Layouts](../TEXTDRAW_LAYOUTS.md) |
+| Pengukuran screenshot TextDraw | [Studio Pengukuran Visual](TEXTDRAW_MEASUREMENT_STUDIO.md) | [Visual Measurement Studio](../TEXTDRAW_MEASUREMENT_STUDIO.md) |
 | Preview dan editor visual TextDraw | [Preview, Editor Lokal, Interaksi Canvas, dan Undo/Redo](TEXTDRAW_PREVIEW.md) | [TextDraw Visual Preview](../TEXTDRAW_PREVIEW.md) |
 | Penyimpanan revision TextDraw | [Revision Layout PostgreSQL](POSTGRESQL_TEXTDRAW_REVISIONS.md) | [PostgreSQL TextDraw Revisions](../POSTGRESQL_TEXTDRAW_REVISIONS.md) |
 | Penyimpanan task queue | [Penyimpanan Task Queue](TASK_QUEUE_STORAGE.md) | [Task Queue Storage](../TASK_QUEUE_STORAGE.md) |

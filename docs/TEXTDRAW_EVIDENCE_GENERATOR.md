@@ -163,3 +163,8 @@ npm run textdraw:runtime:conformance -- --samp evidence/samp-037/geometry-calibr
 The comparator requires distinct evidence-report and measurement-set hashes, matching probe-source SHA-256, the same client version/platform, and the same screenshot and game-viewport dimensions. It compares the four affine transforms and the left/center/right box-origin offsets. Initial screening tolerances are 5% for slope difference, 8 native units for intercept difference, and 4 reference units for each box-offset axis. These are diagnostic thresholds, not empirically approved production tolerances.
 
 The result is `comparable` when all prerequisites and comparisons pass, `divergent` when valid candidates differ beyond a comparison tolerance, or `blocked` when the evidence or client contexts cannot be compared. A comparable result still does not combine the two profiles, establish support for other clients, or enable native TextDraw operations: `productionEnabled` remains `false` and independent review remains required.
+
+
+## Browser-based pixel measurement
+
+A local screenshot-measurement interface is available in the [TextDraw Visual Measurement Studio](TEXTDRAW_MEASUREMENT_STUDIO.md). It edits the same six-case measurement JSON while keeping the existing CLI responsible for evidence integrity and final validation.

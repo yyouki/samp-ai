@@ -163,3 +163,8 @@ npm run textdraw:runtime:conformance -- --samp evidence/samp-037/geometry-calibr
 Comparator mewajibkan hash evidence report dan measurement set yang berbeda, SHA-256 source probe yang sama, versi/platform client yang sama, serta dimensi screenshot dan viewport game yang sama. Comparator membandingkan empat transformasi affine dan offset origin box untuk alignment kiri/tengah/kanan. Ambang penyaringan awal adalah selisih slope 5%, selisih intercept 8 native unit, dan selisih setiap sumbu box offset 4 reference unit. Ini adalah ambang diagnostik, bukan toleransi produksi yang sudah disetujui berdasarkan pengujian empiris.
 
 Hasil `comparable` berarti seluruh prasyarat dan perbandingan lolos, `divergent` berarti kandidat yang valid berbeda melewati toleransi, dan `blocked` berarti evidence atau konteks client tidak dapat dibandingkan. Hasil comparable tetap tidak menggabungkan kedua profil, tidak membuktikan dukungan untuk client lain, dan tidak mengaktifkan operasi native TextDraw: `productionEnabled` tetap `false` dan review independen tetap diwajibkan.
+
+
+## Pengukuran piksel melalui browser
+
+Antarmuka pengukuran screenshot lokal tersedia di [Studio Pengukuran Visual TextDraw](TEXTDRAW_MEASUREMENT_STUDIO.md). Alat ini mengedit JSON pengukuran enam kasus yang sama; CLI yang sudah ada tetap bertanggung jawab atas integritas evidence dan validasi akhir.
