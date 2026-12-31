@@ -163,7 +163,7 @@ test("clears redo after a new edit and enforces the bounded undo limit", () => {
   assert.equal(history.undo().value, 1);
   assert.equal(history.undo(), null);
 
-  history.undo(); // Move to value 0, then create a new branch of edits.
+  history.undo(); // A no-op at the oldest retained state; the next commit must discard redo.
   assert.equal(history.commit({ value: 7 }), true);
   assert.equal(history.canRedo(), false);
   assert.equal(history.redo(), null);
