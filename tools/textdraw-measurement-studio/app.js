@@ -1,5 +1,6 @@
 import {
   collectMeasurementErrors,
+  createSnapshotHistory,
   getMagnifierSourceRect,
   indexEvidenceFiles,
   rectangleFromDrag,
@@ -27,7 +28,8 @@ const state = {
   activeTool: "textBoundsPx",
   images: new Map(),
   drag: null,
-  lastPointer: null
+  lastPointer: null,
+  history: null
 };
 
 function setStatus(message, kind = "info") {
@@ -38,6 +40,86 @@ function setStatus(message, kind = "info") {
 
 function currentCase() {
   return state.measurements?.cases.find((item) => item.caseId === state.activeCaseId) ?? null;
+}
+
+function captureMeasurementSnapshot() {
+  return {
+    gameViewportPx: { ...state.measurements.gameViewportPx },
+    cases: state.measurements.cases.map((item) => ({
+      caseId: item.caseId,
+      textBoundsPx: item.textBoundsPx ? { ...item.textBoundsPx } : item.textBoundsPx,
+      boxBoundsPx: item.boxBoundsPx ? { ...item.boxBoundsPx } : item.boxBoundsPx
+    }))
+  };
+}
+
+function updateHistoryButtons() {
+  byId("undo-button").disabled = !state.history?.canUndo();
+  byId("redo-button").disabled = !state.history?.canRedo();
+}
+
+function commitMeasurementSnapshot() {
+  if (!state.history) return;
+  if (state.history.commit(captureMeasurementSnapshot())) {
+    delete state.measurements.measuredAt; // A changed measurement must receive a fresh export timestamp.
+  }
+  updateHistoryButtons();
+}
+
+function restoreMeasurementSnapshot(snapshot) {
+  state.drag = null;
+  state.measurements.gameViewportPx = { ...snapshot.gameViewportPx };
+  const casesById = new Map(snapshot.cases.map((item) => [item.caseId, item]));
+  for (const item of state.measurements.cases) {
+    const saved = casesById.get(item.caseId);
+    if (!saved) continue;
+    item.textBoundsPx = saved.textBoundsPx ? { ...saved.textBoundsPx } : saved.textBoundsPx;
+    item.boxBoundsPx = saved.boxBoundsPx ? { ...saved.boxBoundsPx } : saved.boxBoundsPx;
+  }
+  delete state.measurements.measuredAt;
+  updateViewportFields();
+  renderCaseList();
+  updateRectReadout();
+  drawCanvas();
+  drawMagnifier();
+  updateExportState();
+  updateHistoryButtons();
+}
+
+function undoMeasurement() {
+  const snapshot = state.history?.undo();
+  if (!snapshot) return;
+  restoreMeasurementSnapshot(snapshot);
+  setStatus("Undid the last measurement or viewport change.", "info");
+}
+
+function redoMeasurement() {
+  const snapshot = state.history?.redo();
+  if (!snapshot) return;
+  restoreMeasurementSnapshot(snapshot);
+  setStatus("Redid the measurement or viewport change.", "info");
+}
+
+function handleHistoryShortcut(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || !state.history) return;
+  if (event.target instanceof Element &&
+      event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+
+  const key = event.key.toLowerCase();
+  if (key === "z" && event.shiftKey) {
+    if (state.history.canRedo()) {
+      event.preventDefault();
+      redoMeasurement();
+    }
+  } else if (key === "y" && !event.shiftKey) {
+    if (state.history.canRedo()) {
+      event.preventDefault();
+      redoMeasurement();
+    }
+  } else if (key === "z" && !event.shiftKey && state.history.canUndo()) {
+    event.preventDefault();
+    undoMeasurement();
+  }
 }
 
 function isMeasured(rectangle) {
@@ -318,6 +400,7 @@ function finishDrag(event) {
   try {
     validateMeasurementRect(rectangle, state.activeCaseId + "." + state.activeTool, state.measurements.gameViewportPx);
     item[state.activeTool] = rectangle;
+    commitMeasurementSnapshot();
     renderCaseList();
     updateRectReadout();
     updateExportState();
@@ -342,6 +425,7 @@ function clearActiveRectangle() {
   const item = currentCase();
   if (!item) return;
   item[state.activeTool] = { left: 0, top: 0, width: 1, height: 1 };
+  commitMeasurementSnapshot();
   renderCaseList();
   updateRectReadout();
   updateExportState();
@@ -358,6 +442,7 @@ function applyViewport() {
       height: byId("viewport-height").value
     });
     state.measurements.gameViewportPx = viewport;
+    commitMeasurementSnapshot();
     renderCaseList();
     drawCanvas();
     updateExportState();
@@ -375,6 +460,8 @@ async function loadEvidenceFolder(fileEntries) {
   state.report = null;
   state.measurements = null;
   state.activeCaseId = null;
+  state.history = null;
+  updateHistoryButtons();
 
   const filesByPath = indexEvidenceFiles(fileEntries);
   const reportFile = filesByPath.get("report.json");
@@ -391,6 +478,8 @@ async function loadEvidenceFolder(fileEntries) {
   state.report = report;
   state.measurements = measurements;
   state.model = model;
+  state.history = createSnapshotHistory(captureMeasurementSnapshot());
+  updateHistoryButtons();
   updateViewportFields();
   byId("workspace").hidden = false;
   byId("folder-name").textContent = report.environment?.runtime
@@ -434,6 +523,9 @@ byId("folder-input").addEventListener("change", async (event) => {
 
 byId("tool-text").addEventListener("click", () => setActiveTool("textBoundsPx"));
 byId("tool-box").addEventListener("click", () => setActiveTool("boxBoundsPx"));
+byId("undo-button").addEventListener("click", undoMeasurement);
+byId("redo-button").addEventListener("click", redoMeasurement);
+window.addEventListener("keydown", handleHistoryShortcut);
 byId("clear-rectangle").addEventListener("click", clearActiveRectangle);
 byId("apply-viewport").addEventListener("click", applyViewport);
 byId("export-button").addEventListener("click", exportMeasurements);
