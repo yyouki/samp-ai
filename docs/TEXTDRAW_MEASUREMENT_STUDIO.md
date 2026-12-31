@@ -91,3 +91,10 @@ Even a successful calibration result is an evidence-bound candidate that require
 ## Pixel magnifier
 
 The measurement canvas has a live pixel loupe. Move the pointer over the screenshot to inspect a 40 × 30 source-pixel region enlarged to a 320 × 240 canvas (8× for the normal screenshot dimensions). The grid and highlighted pixel help distinguish antialiased glyph edges and box boundaries; the coordinate readout uses the original screenshot pixel space. The loupe never modifies the source image or selects measurements automatically. Draw and confirm each rectangle manually on the main canvas.
+
+
+## Undo and redo
+
+The studio keeps up to 100 recent measurement states in memory for the current page session. Drawing a valid rectangle, clearing the selected rectangle, and applying a valid viewport change each create a history entry. Changing the selected case or measurement tool does not.
+
+Use the **Undo** and **Redo** buttons, or press **Ctrl/Cmd+Z** to undo, **Ctrl/Cmd+Y** to redo, or **Ctrl/Cmd+Shift+Z** to redo. Shortcuts are ignored while an input or editable field has focus. The history is local to the open page and is reset when another evidence folder is loaded or the page is refreshed. Export contains only the current measurement state; history metadata is not written to measurements.json.
