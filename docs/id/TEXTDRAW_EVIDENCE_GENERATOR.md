@@ -122,3 +122,20 @@ Analyzer menormalisasi koordinat screenshot ke reference canvas 640×480 dan men
 Analyzer juga melaporkan offset origin box hasil pengukuran untuk alignment kiri, tengah, dan kanan. Setiap model menyertakan slope, intercept, R², RMSE, residual absolut maksimum, dan jumlah sampel.
 
 Hasil diberi status \`candidate\` hanya jika seluruh 24 field visual review pada evidence report bernilai \`pass\` dan keempat fit memenuhi ambang yang ditentukan. Selain itu statusnya \`diagnostic-only\`. Kandidat pun terikat pada server/client/build dan viewport persis yang tercatat dalam report, tetap membutuhkan review independen, dan memiliki \`productionEnabled: false\`. Hasil ini tidak terhubung ke \`compileTextDrawLayout\` dan tidak memanggil native SA-MP/open.mp. Jangan menerapkan profil ke versi runtime atau client lain tanpa pengukuran baru dan conformance test.
+
+
+## Buat template pengukuran
+
+Setelah evidence report selesai dan diverifikasi, CLI dapat menyiapkan JSON pengukuran enam kasus. CLI membaca dimensi PNG dari screenshot yang dirujuk enam kasus pada report, memasangkan setiap kasus dengan screenshot ID yang sudah ada, dan menghitung SHA-256 dari byte persis report. CLI juga memverifikasi korelasi report/log dan provenance build CI, termasuk generated Pawn input serta artifact AMX.
+
+~~~bash
+npm run textdraw:geometry:measurements:create -- \\
+  --evidence-root evidence/samp-037 \\
+  --report report.json \\
+  --viewport 100,80,1280,960 \\
+  --output measurements.json
+~~~
+
+Ganti contoh viewport dengan rectangle viewport game yang benar-benar diukur dalam piksel screenshot: `left,top,width,height`. CLI tidak menebak viewport dari gambar. Semua screenshot yang dirujuk enam kasus harus berupa PNG dengan dimensi identik, dan viewport harus berada di dalam batas dimensi tersebut.
+
+File hasil berisi hash report, dimensi penuh screenshot, viewport, dan pemetaan enam kasus ke screenshot ID. Rectangle teks dan box sengaja diisi placeholder (0,0,1,1). Ganti setiap rectangle dengan pengukuran piksel manual dari screenshot yang cocok sebelum menjalankan `textdraw:geometry:analyze`. CLI menolak menimpa file output yang sudah ada serta menolak hash screenshot yang tidak cocok, screenshot ID yang tidak dikenal, header PNG tidak valid, dan dimensi screenshot yang berbeda.

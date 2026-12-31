@@ -122,3 +122,20 @@ The analyzer normalizes screenshot coordinates to the 640×480 reference canvas 
 It also reports the measured box-origin offsets for left, center, and right alignment. Each model includes slope, intercept, R², RMSE, maximum absolute residual, and sample count.
 
 A result is labeled \`candidate\` only when all 24 visual-review fields in the evidence report are \`pass\` and all four fits meet the configured thresholds. Otherwise it is \`diagnostic-only\`. Even a candidate is tied to the exact server/client/build and viewport recorded in the report, requires independent review, and has \`productionEnabled: false\`. It is not wired into \`compileTextDrawLayout\` and it does not call SA-MP/open.mp natives. Do not generalize a profile to other runtime or client versions without fresh measurements and conformance tests.
+
+
+## Generate a measurement template
+
+After the evidence report is finalized and verified, the CLI can prepare the six-case measurement JSON. It reads PNG dimensions from the screenshots referenced by the six report cases, maps each case to its existing screenshot ID, and calculates the SHA-256 of the exact report bytes. It also verifies report/log correlation and the CI build provenance, including the generated Pawn input and AMX artifact.
+
+~~~bash
+npm run textdraw:geometry:measurements:create -- \\
+  --evidence-root evidence/samp-037 \\
+  --report report.json \\
+  --viewport 100,80,1280,960 \\
+  --output measurements.json
+~~~
+
+Replace the viewport example with the actual game viewport rectangle measured in screenshot pixels: `left,top,width,height`. The command does not infer the viewport from the image. All screenshots referenced by the six cases must be PNG files with identical dimensions, and the viewport must fit inside those dimensions.
+
+The generated file contains the report hash, full screenshot dimensions, viewport, and six case-to-screenshot mappings. The text and box rectangles are deliberately initialized to placeholder bounds (0,0,1,1). Replace every rectangle with manual pixel measurements from the matching screenshot before running `textdraw:geometry:analyze`. The command refuses to overwrite an existing output file and rejects screenshot hash mismatches, unknown screenshot IDs, invalid PNG headers, and inconsistent screenshot dimensions.
